@@ -1,4 +1,7 @@
+import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/http.dart' as http;
+import '../../../../core/config/api_config.dart';
 import '../../../profile/presentation/controllers/profile_controller.dart';
 import '../../data/mock_live_data.dart';
 import '../../domain/models/live_stream_card_model.dart';
@@ -14,7 +17,7 @@ class HomeState {
   const HomeState({
     this.selectedCategoryIndex = 0,
     this.categories = MockLiveData.categories,
-    this.stories = MockLiveData.stories,
+    this.stories = const [],
     this.allStreams = const [],
     this.isLoading = false,
   });
@@ -45,7 +48,42 @@ class HomeState {
 
 class HomeController extends StateNotifier<HomeState> {
   final Ref? _ref;
-  HomeController([this._ref]) : super(const HomeState());
+  HomeController([this._ref]) : super(const HomeState()) {
+    fetchLiveRooms();
+  }
+
+  Future<void> fetchLiveRooms() async {
+    state = state.copyWith(isLoading: true);
+    try {
+      final url = Uri.parse('${ApiConfig.baseUrl}/api/live/rooms?status_filter=all');
+      final res = await http.get(url).timeout(const Duration(seconds: 15));
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        if (data is Map<String, dynamic> && data['rooms'] is List) {
+          final rooms = (data['rooms'] as List).map((r) {
+            final cover = r['coverUrl']?.toString() ?? '';
+            final avatar = r['hostAvatar']?.toString() ?? '';
+            return LiveStreamCardModel(
+              id: r['id']?.toString() ?? '',
+              streamerName: r['hostName']?.toString() ?? 'Host',
+              streamerBio: r['title']?.toString() ?? '',
+              coverImageUrl: cover.isNotEmpty ? cover : null,
+              streamerAvatarUrl: avatar.isNotEmpty ? avatar : null,
+              viewersCount: '${r['viewerCount'] ?? 0}',
+              diamondsCount: '${r['totalGiftsDiamonds'] ?? 0}',
+              likesCount: '${r['likesCount'] ?? 0}',
+              isLive: r['status'] == 'live',
+              category: r['category']?.toString() ?? 'Popular',
+              tags: [r['category']?.toString() ?? 'Live', if (r['allowPk'] == true) 'PK Battle'],
+            );
+          }).toList();
+          state = state.copyWith(allStreams: rooms, isLoading: false);
+          return;
+        }
+      }
+    } catch (_) {}
+    state = state.copyWith(isLoading: false);
+  }
 
   void selectCategory(int index) {
     if (state.selectedCategoryIndex != index) {

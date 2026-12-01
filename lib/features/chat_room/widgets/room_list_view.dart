@@ -107,14 +107,56 @@ class _RoomListViewState extends State<RoomListView> {
           ),
         Expanded(
           child: rooms.isEmpty
-              ? const Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.search_off_rounded, color: LuxeColors.textDim, size: 48),
-                      SizedBox(height: 10),
-                      Text('No chat rooms found', style: TextStyle(color: LuxeColors.textMuted, fontSize: 15)),
-                    ],
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 32),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 80,
+                          height: 80,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: LuxeColors.panel.withValues(alpha: 0.5),
+                            border: Border.all(
+                              color: LuxeColors.purple.withValues(alpha: 0.35),
+                              width: 1.5,
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: LuxeColors.purple.withValues(alpha: 0.15),
+                                blurRadius: 20,
+                              ),
+                            ],
+                          ),
+                          child: const Icon(
+                            Icons.mic_none_rounded,
+                            color: LuxeColors.gold,
+                            size: 38,
+                          ),
+                        ),
+                        const SizedBox(height: 18),
+                        const Text(
+                          'No Active Party Rooms',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        const Text(
+                          'Be the first to start an audio party room! Hang out with friends and listen to music together.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: LuxeColors.textMuted,
+                            fontSize: 13,
+                            height: 1.4,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 )
               : ListView.separated(

@@ -1,33 +1,79 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/constants/app_assets.dart';
+import '../../../../core/services/session_storage.dart';
+import '../../../auth/presentation/controllers/auth_controller.dart';
 import '../../../profile/presentation/controllers/profile_controller.dart';
+import '../../data/posts_repository.dart';
 import '../../domain/models/post_comment.dart';
 
-/// Comments for one Explore item (keyed by its id).
-///
-/// Comments live in memory on this phone for now; they need a backend endpoint to be
-/// shared between users.
+/// Real-time Comments controller for an Explore video post (keyed by video ID).
+/// Synchronizes directly with the MySQL database via FastAPI comments APIs.
 class CommentsController extends StateNotifier<List<PostComment>> {
   final Ref _ref;
+  final String itemId;
+  final PostsRepository _repo = PostsRepository.create();
 
-  CommentsController(this._ref, String itemId, {required bool seed}) : super(seed ? _seedFor(itemId) : const []);
+  CommentsController(this._ref, this.itemId, {required bool seed}) : super(const []) {
+    loadRealComments();
+  }
 
-  void add(String text) {
+  Future<void> loadRealComments() async {
+    try {
+      String? token = _ref.read(authControllerProvider).accessToken;
+      if (token == null || token.isEmpty) {
+        token = await SessionStorage.getAccessToken();
+      }
+      final currentUserId = _ref.read(authControllerProvider).currentUser?.id;
+      final serverComments = await _repo.fetchComments(
+        itemId,
+        token: token,
+        currentUserId: currentUserId,
+      );
+      state = serverComments;
+    } catch (_) {}
+  }
+
+  Future<void> add(String text) async {
     final trimmed = text.trim();
     if (trimmed.isEmpty) return;
+
     final profile = _ref.read(profileControllerProvider).profile;
-    state = [
-      PostComment(
-        id: 'c_${DateTime.now().microsecondsSinceEpoch}',
-        authorName: profile.username,
-        authorAvatar: profile.avatarUrl.isNotEmpty ? profile.avatarUrl : AppAssets.status5,
-        text: trimmed,
-        createdAt: DateTime.now(),
-        isMine: true,
-      ),
-      ...state,
-    ];
+    final tempId = 'temp_${DateTime.now().microsecondsSinceEpoch}';
+
+    // Optimistic UI insert
+    final optimisticComment = PostComment(
+      id: tempId,
+      authorName: profile.username.isNotEmpty ? profile.username : 'You',
+      authorAvatar: profile.avatarUrl.isNotEmpty ? profile.avatarUrl : AppAssets.status5,
+      text: trimmed,
+      createdAt: DateTime.now(),
+      isMine: true,
+    );
+    state = [optimisticComment, ...state];
+
+    try {
+      String? token = _ref.read(authControllerProvider).accessToken;
+      if (token == null || token.isEmpty) {
+        token = await SessionStorage.getAccessToken();
+      }
+      final currentUserId = _ref.read(authControllerProvider).currentUser?.id;
+      final realComment = await _repo.addComment(
+        itemId,
+        trimmed,
+        token: token,
+        currentUserId: currentUserId,
+      );
+
+      // Replace optimistic comment with confirmed server comment
+      state = [
+        for (final c in state)
+          if (c.id == tempId) realComment else c,
+      ];
+    } catch (_) {
+      // Keep optimistic or reload
+      loadRealComments();
+    }
   }
 
   void toggleLike(String id) {
@@ -38,36 +84,6 @@ class CommentsController extends StateNotifier<List<PostComment>> {
   }
 
   void delete(String id) => state = state.where((c) => c.id != id).toList();
-
-  static const _samples = [
-    ('priya_vibes', AppAssets.avatarPriya, 'This is so beautiful 😍🔥'),
-    ('karthik.k', AppAssets.avatarKarthik, 'Bro this edit is next level 👏'),
-    ('neha_official', AppAssets.avatarNeha, 'Which song is this? Need it 🎶'),
-    ('diya_dreams', AppAssets.avatarDiya, 'Can’t stop watching this 😂❤️'),
-    ('arun_tivoo', AppAssets.avatarArun, 'Goals!! 🙌'),
-    ('sneha.s', AppAssets.avatarSneha, 'Love the vibe ✨'),
-    ('meena_live', AppAssets.avatarMeena, 'Going live later? I’ll join 💛'),
-  ];
-
-  /// A few sample comments so demo videos don't look empty (same ones every time).
-  static List<PostComment> _seedFor(String itemId) {
-    final h = itemId.codeUnits.fold<int>(7, (a, b) => (a * 31 + b) & 0x7fffffff);
-    final count = 3 + h % 4;
-    return [
-      for (var i = 0; i < count; i++)
-        () {
-          final s = _samples[(h + i * 3) % _samples.length];
-          return PostComment(
-            id: '${itemId}_seed_$i',
-            authorName: s.$1,
-            authorAvatar: s.$2,
-            text: s.$3,
-            createdAt: DateTime.now().subtract(Duration(minutes: 7 + (h >> i) % 600 + i * 45)),
-            likes: (h >> (i + 2)) % 240,
-          );
-        }(),
-    ];
-  }
 }
 
 /// Arguments: (item id, whether to add sample comments).

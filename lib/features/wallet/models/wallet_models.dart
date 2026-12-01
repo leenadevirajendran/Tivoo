@@ -77,6 +77,9 @@ class WalletState {
   final List<WalletTransaction> transactions;
   final List<BankAccount> bankAccounts;
   final int selectedBankIndex;
+  final bool isLoading;
+  final String? errorMessage;
+  final List<StarPackage> packages;
 
   const WalletState({
     required this.starBalance,
@@ -84,6 +87,9 @@ class WalletState {
     required this.transactions,
     required this.bankAccounts,
     this.selectedBankIndex = 0,
+    this.isLoading = false,
+    this.errorMessage,
+    this.packages = const [],
   });
 
   BankAccount? get primaryBank =>
@@ -105,6 +111,9 @@ class WalletState {
     List<WalletTransaction>? transactions,
     List<BankAccount>? bankAccounts,
     int? selectedBankIndex,
+    bool? isLoading,
+    String? errorMessage,
+    List<StarPackage>? packages,
   }) {
     return WalletState(
       starBalance: starBalance ?? this.starBalance,
@@ -112,6 +121,9 @@ class WalletState {
       transactions: transactions ?? this.transactions,
       bankAccounts: bankAccounts ?? this.bankAccounts,
       selectedBankIndex: selectedBankIndex ?? this.selectedBankIndex,
+      isLoading: isLoading ?? this.isLoading,
+      errorMessage: errorMessage ?? this.errorMessage,
+      packages: packages ?? this.packages,
     );
   }
 }

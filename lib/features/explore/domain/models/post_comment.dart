@@ -22,6 +22,28 @@ class PostComment {
     this.isMine = false,
   });
 
+  factory PostComment.fromJson(Map<String, dynamic> json, {String? currentUserId, String? baseUrl}) {
+    final uid = json['userId']?.toString() ?? '';
+    var avatar = json['authorAvatar']?.toString() ?? '';
+    if (baseUrl != null && avatar.startsWith('/')) {
+      avatar = '$baseUrl$avatar';
+    }
+    return PostComment(
+      id: json['id']?.toString() ?? '',
+      authorName: (json['authorUsername']?.toString().isNotEmpty == true)
+          ? json['authorUsername'].toString()
+          : (json['authorName']?.toString() ?? 'User'),
+      authorAvatar: avatar,
+      text: json['text']?.toString() ?? '',
+      createdAt: json['createdAt'] != null
+          ? (DateTime.tryParse(json['createdAt'].toString())?.toLocal() ?? DateTime.now())
+          : DateTime.now(),
+      likes: (json['likesCount'] as num?)?.toInt() ?? 0,
+      isLiked: json['liked'] == true,
+      isMine: currentUserId != null && currentUserId.isNotEmpty && uid == currentUserId,
+    );
+  }
+
   PostComment copyWith({int? likes, bool? isLiked}) => PostComment(
     id: id,
     authorName: authorName,

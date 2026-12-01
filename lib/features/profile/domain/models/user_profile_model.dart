@@ -1,3 +1,5 @@
+import '../../../../core/config/api_config.dart';
+
 enum ProfileMediaType { video, image }
 
 class ProfileMediaPost {
@@ -131,14 +133,23 @@ class UserProfileModel {
     Map<String, dynamic> json, {
     List<ProfileMediaPost> posts = const [],
   }) {
+    String avatar = json['avatarUrl']?.toString() ?? '';
+    if (avatar.startsWith('/')) {
+      avatar = '${ApiConfig.baseUrl}$avatar';
+    }
+    String cover = json['coverBackgroundUrl']?.toString() ?? '';
+    if (cover.startsWith('/')) {
+      cover = '${ApiConfig.baseUrl}$cover';
+    }
+
     return UserProfileModel(
       id: json['id']?.toString() ?? '',
       name: json['name']?.toString() ?? 'User',
       username: json['username']?.toString() ?? '',
       bio: json['bio']?.toString() ?? '',
       aboutMe: json['aboutMe']?.toString() ?? '',
-      avatarUrl: json['avatarUrl']?.toString() ?? '',
-      coverBackgroundUrl: json['coverBackgroundUrl']?.toString() ?? '',
+      avatarUrl: avatar,
+      coverBackgroundUrl: cover,
       email: json['email']?.toString() ?? '',
       phoneNumber: json['phoneNumber']?.toString() ?? '',
       roles: (json['roles'] as List<dynamic>?)?.map((e) => e.toString()).toList() ??

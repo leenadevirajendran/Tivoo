@@ -51,11 +51,12 @@ class PostsController extends StateNotifier<PostsState> {
     refresh();
   }
 
-  Future<void> refresh() async {
+  Future<void> refresh({String feedType = 'for_you'}) async {
     state = state.copyWith(isLoading: true, clearError: true);
     try {
+      final token = _ref.read(authControllerProvider).accessToken;
       final id = state.myId ?? await _repo.deviceId();
-      final posts = await _repo.fetchFeed();
+      final posts = await _repo.fetchFeed(feedType: feedType, token: token);
       if (!mounted) return;
       state = state.copyWith(posts: posts, myId: id, isLoading: false);
     } catch (e) {

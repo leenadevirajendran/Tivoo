@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import 'package:tivoo/features/explore/domain/models/video_post.dart';
+import 'package:tivoo/features/explore/domain/models/post_comment.dart';
 import 'package:tivoo/features/explore/data/local_posts_repository.dart';
 import 'package:tivoo/features/explore/data/posts_repository.dart';
 
@@ -45,11 +46,74 @@ class RemotePostsRepository implements PostsRepository {
   }
 
   @override
-  Future<List<VideoPost>> fetchFeed() async {
-    final res = await _client.get(_uri('/api/videos')).timeout(const Duration(seconds: 20));
+  Future<List<VideoPost>> fetchFeed({String feedType = 'for_you', String? token}) async {
+    final path = feedType == 'following' ? '/api/feed/following' : '/api/feed/for-you';
+    final headers = <String, String>{};
+    if (token != null && token.isNotEmpty) {
+      headers['Authorization'] = 'Bearer $token';
+    }
+    try {
+      final res = await _client.get(_uri(path), headers: headers).timeout(const Duration(seconds: 15));
+      if (res.statusCode == 200) {
+        final body = jsonDecode(res.body) as Map<String, dynamic>;
+        final list = (body['videos'] as List<dynamic>?) ?? [];
+        if (list.isNotEmpty) {
+          return list.map((e) => _parse(e as Map<String, dynamic>)).toList();
+        }
+      }
+    } catch (_) {}
+
+    // Fallback to /api/videos general feed
+    final fallback = await _client.get(_uri('/api/videos'), headers: headers).timeout(const Duration(seconds: 20));
+    if (fallback.statusCode != 200) _fail(fallback);
+    final body = jsonDecode(fallback.body) as Map<String, dynamic>;
+    return (body['videos'] as List<dynamic>).map((e) => _parse(e as Map<String, dynamic>)).toList();
+  }
+
+  @override
+  Future<Map<String, dynamic>> toggleLike(String videoId, {String? token}) async {
+    final headers = <String, String>{'Content-Type': 'application/json'};
+    if (token != null && token.isNotEmpty) {
+      headers['Authorization'] = 'Bearer $token';
+    }
+    final res = await _client.post(_uri('/api/videos/$videoId/like'), headers: headers).timeout(const Duration(seconds: 15));
+    if (res.statusCode != 200) _fail(res);
+    return jsonDecode(res.body) as Map<String, dynamic>;
+  }
+
+  @override
+  Future<void> recordView(String videoId) async {
+    try {
+      await _client.post(_uri('/api/videos/$videoId/view')).timeout(const Duration(seconds: 10));
+    } catch (_) {}
+  }
+
+  @override
+  Future<List<PostComment>> fetchComments(String videoId, {String? token, String? currentUserId}) async {
+    final headers = <String, String>{};
+    if (token != null && token.isNotEmpty) {
+      headers['Authorization'] = 'Bearer $token';
+    }
+    final res = await _client.get(_uri('/api/videos/$videoId/comments'), headers: headers).timeout(const Duration(seconds: 15));
     if (res.statusCode != 200) _fail(res);
     final body = jsonDecode(res.body) as Map<String, dynamic>;
-    return (body['videos'] as List<dynamic>).map((e) => _parse(e as Map<String, dynamic>)).toList();
+    final items = body['comments'] as List<dynamic>? ?? [];
+    return items.map((c) => PostComment.fromJson(c as Map<String, dynamic>, currentUserId: currentUserId, baseUrl: baseUrl)).toList();
+  }
+
+  @override
+  Future<PostComment> addComment(String videoId, String text, {String? token, String? currentUserId}) async {
+    final headers = <String, String>{'Content-Type': 'application/json'};
+    if (token != null && token.isNotEmpty) {
+      headers['Authorization'] = 'Bearer $token';
+    }
+    final res = await _client.post(
+      _uri('/api/videos/$videoId/comments'),
+      headers: headers,
+      body: jsonEncode({'text': text}),
+    ).timeout(const Duration(seconds: 15));
+    if (res.statusCode != 200 && res.statusCode != 201) _fail(res);
+    return PostComment.fromJson(jsonDecode(res.body) as Map<String, dynamic>, currentUserId: currentUserId, baseUrl: baseUrl);
   }
 
   @override

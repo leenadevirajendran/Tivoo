@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
@@ -211,38 +212,54 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
     if (!_formKey.currentState!.validate()) return;
 
     setState(() => _isLoading = true);
-    await Future.delayed(const Duration(milliseconds: 400));
 
-    ref.read(profileControllerProvider.notifier).updateProfile(
-          name: _nameController.text.trim(),
-          username: _usernameController.text.trim(),
-          bio: _bioController.text.trim(),
-          phoneNumber: _phoneController.text.trim(),
-          email: _emailController.text.trim(),
-          avatarUrl: _avatarUrl,
-        );
+    final controller = ref.read(profileControllerProvider.notifier);
+    final success = await controller.saveProfile(
+      name: _nameController.text.trim(),
+      username: _usernameController.text.trim(),
+      bio: _bioController.text.trim(),
+    );
+
+    if (_avatarUrl.isNotEmpty &&
+        !_avatarUrl.startsWith('http') &&
+        !_avatarUrl.startsWith('assets/')) {
+      final file = File(_avatarUrl);
+      if (await file.exists()) {
+        await controller.uploadAvatar(file);
+      }
+    }
 
     setState(() => _isLoading = false);
 
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          backgroundColor: AppColors.cardBackground,
-          behavior: SnackBarBehavior.floating,
-          content: Row(
-            children: const [
-              Icon(Icons.check_circle_rounded, color: AppColors.primaryYellow),
-              SizedBox(width: 10),
-              Text(
-                'Profile updated successfully! ✨',
-                style: TextStyle(color: AppColors.textPrimary),
-              ),
-            ],
+      if (success) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: AppColors.cardBackground,
+            behavior: SnackBarBehavior.floating,
+            content: Row(
+              children: const [
+                Icon(Icons.check_circle_rounded, color: AppColors.primaryYellow),
+                SizedBox(width: 10),
+                Text(
+                  'Profile updated successfully! ✨',
+                  style: TextStyle(color: AppColors.textPrimary),
+                ),
+              ],
+            ),
+            duration: const Duration(seconds: 2),
           ),
-          duration: const Duration(seconds: 2),
-        ),
-      );
-      Navigator.pop(context);
+        );
+        Navigator.pop(context);
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            backgroundColor: Color(0xFFFF453A),
+            behavior: SnackBarBehavior.floating,
+            content: Text('Failed to update profile. Please check connection.'),
+          ),
+        );
+      }
     }
   }
 

@@ -1,11 +1,15 @@
+import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/http.dart' as http;
+import '../../../../core/config/api_config.dart';
+import '../../../../core/services/session_storage.dart';
+import '../../../auth/presentation/controllers/auth_controller.dart';
 import '../../domain/models/follow_relationship.dart';
 import 'profile_controller.dart';
 
-/// Centralized frontend-only in-memory state manager for follow relationships
-/// across all feed cards, user profiles, livestreams, and reels.
+/// Centralized state manager for follow relationships synchronized with backend APIs.
 ///
-/// Implements the 3 frontend states:
+/// Implements the 3 states:
 /// - Follow ([FollowStatus.notFollowing])
 /// - Requested ([FollowStatus.requested])
 /// - Following ([FollowStatus.following] / [FollowStatus.mutual])
@@ -14,9 +18,15 @@ class FollowController extends StateNotifier<Map<String, FollowRelationship>> {
 
   FollowController([this._ref]) : super({});
 
+  Future<String?> _getToken() async {
+    String? token = _ref?.read(authControllerProvider).accessToken;
+    if (token == null || token.isEmpty) {
+      token = await SessionStorage.getAccessToken();
+    }
+    return token;
+  }
+
   /// Pure, non-mutating query for the relationship state of [userId].
-  ///
-  /// Safe to call inside [Widget.build] because it does NOT mutate state.
   FollowRelationship getRelationship(
     String userId, {
     String? defaultName,
@@ -32,108 +42,176 @@ class FollowController extends StateNotifier<Map<String, FollowRelationship>> {
         ? FollowStatus.following
         : FollowStatus.notFollowing;
 
-    final baseCount = initialFollowers ?? 120400;
+    final baseCount = initialFollowers ?? 0;
 
     return FollowRelationship(
       userId: userId,
       userName: defaultName ?? 'Creator',
       userAvatar: defaultAvatar ?? '',
       status: initialStatus,
-      theyFollowMe: true,
+      theyFollowMe: false,
       followerCount: initialStatus == FollowStatus.following ? baseCount + 1 : baseCount,
     );
   }
 
-  /// Taps [Follow]: Transitions state directly to [FollowStatus.requested].
-  /// Saves this state in the shared in-memory state manager by target user ID.
-  void sendFollowRequest(
+  /// Taps [Follow]: Calls backend POST /api/follows/{user_id}.
+  Future<void> sendFollowRequest(
     String userId, {
     String? targetName,
     String? targetAvatar,
     int? initialFollowers,
     void Function(String message)? onStatusNotify,
-  }) {
-    final current = getRelationship(
+  }) async {
+    final previous = getRelationship(
       userId,
       defaultName: targetName,
       defaultAvatar: targetAvatar,
       initialFollowers: initialFollowers,
     );
 
-    final updated = current.copyWith(
+    // Optimistic UI update
+    final optimistic = previous.copyWith(
       status: FollowStatus.requested,
       requestedAt: DateTime.now(),
-      userName: targetName ?? current.userName,
-      userAvatar: targetAvatar ?? current.userAvatar,
+      userName: targetName ?? previous.userName,
+      userAvatar: targetAvatar ?? previous.userAvatar,
     );
+    state = {...state, userId: optimistic};
+    onStatusNotify?.call('Sending follow request...');
 
-    state = {...state, userId: updated};
-    onStatusNotify?.call('Requested to follow ${updated.userName} ⏳');
+    try {
+      final token = await _getToken();
+      final url = Uri.parse('${ApiConfig.baseUrl}/api/follows/$userId');
+      final res = await http.post(
+        url,
+        headers: {
+          'Content-Type': 'application/json',
+          if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+        },
+      ).timeout(const Duration(seconds: 15));
+
+      if (res.statusCode == 200 || res.statusCode == 201) {
+        final data = jsonDecode(res.body);
+        final serverRel = FollowRelationship.fromJson(data);
+        state = {...state, userId: serverRel};
+        if (serverRel.status == FollowStatus.following || serverRel.status == FollowStatus.mutual) {
+          _ref?.read(profileControllerProvider.notifier).modifyFollowing(1);
+          onStatusNotify?.call('Following ${serverRel.userName}!');
+        } else {
+          onStatusNotify?.call('Follow request sent ⏳');
+        }
+      } else {
+        // Rollback on server error
+        state = {...state, userId: previous};
+        String msg = 'Failed to follow';
+        try {
+          final errBody = jsonDecode(res.body);
+          if (errBody is Map && errBody['detail'] != null) {
+            msg = errBody['detail'].toString();
+          }
+        } catch (_) {}
+        onStatusNotify?.call(msg);
+      }
+    } catch (_) {
+      state = {...state, userId: previous};
+      onStatusNotify?.call('Network error. Could not follow.');
+    }
   }
 
-  /// Taps [Requested]: Cancels the pending request and returns to [FollowStatus.notFollowing].
-  void cancelFollowRequest(
+  /// Taps [Requested]: Cancels the pending request via backend DELETE /api/follows/{user_id}.
+  Future<void> cancelFollowRequest(
     String userId, {
     void Function(String message)? onStatusNotify,
-  }) {
-    final current = state[userId] ?? getRelationship(userId);
-
-    final updated = current.copyWith(
-      status: FollowStatus.notFollowing,
-      requestedAt: null,
-    );
-
-    state = {...state, userId: updated};
-    onStatusNotify?.call('Follow request canceled');
+  }) async {
+    await unfollow(userId, onStatusNotify: onStatusNotify);
   }
 
-  /// Taps [Following]: Unfollows the target user and returns to [FollowStatus.notFollowing].
-  void unfollow(
+  /// Taps [Following]: Unfollows via backend DELETE /api/follows/{user_id}.
+  Future<void> unfollow(
     String userId, {
     void Function(String message)? onStatusNotify,
-  }) {
-    final current = state[userId] ?? getRelationship(userId);
-    final wasFollowing = current.isFollowingOrMutual;
+  }) async {
+    final previous = state[userId] ?? getRelationship(userId);
+    final wasFollowing = previous.isFollowingOrMutual;
 
-    final updated = current.copyWith(
+    // Optimistic UI update
+    final optimistic = previous.copyWith(
       status: FollowStatus.notFollowing,
-      followerCount: (current.followerCount - 1).clamp(0, 9999999),
+      followerCount: (previous.followerCount - 1).clamp(0, 9999999),
       followedAt: null,
       requestedAt: null,
     );
-
-    state = {...state, userId: updated};
-
-    if (wasFollowing && _ref != null) {
-      _ref.read(profileControllerProvider.notifier).modifyFollowing(-1);
+    state = {...state, userId: optimistic};
+    if (wasFollowing) {
+      _ref?.read(profileControllerProvider.notifier).modifyFollowing(-1);
     }
+    onStatusNotify?.call('Unfollowing...');
 
-    onStatusNotify?.call('Unfollowed ${current.userName}');
+    try {
+      final token = await _getToken();
+      final url = Uri.parse('${ApiConfig.baseUrl}/api/follows/$userId');
+      final res = await http.delete(
+        url,
+        headers: {
+          'Content-Type': 'application/json',
+          if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+        },
+      ).timeout(const Duration(seconds: 15));
+
+      if (res.statusCode == 200 || res.statusCode == 204) {
+        if (res.body.isNotEmpty) {
+          final data = jsonDecode(res.body);
+          final serverRel = FollowRelationship.fromJson(data);
+          state = {...state, userId: serverRel};
+        }
+        onStatusNotify?.call('Unfollowed ${previous.userName}');
+      } else {
+        // Rollback
+        state = {...state, userId: previous};
+        if (wasFollowing) {
+          _ref?.read(profileControllerProvider.notifier).modifyFollowing(1);
+        }
+        onStatusNotify?.call('Failed to unfollow');
+      }
+    } catch (_) {
+      state = {...state, userId: previous};
+      if (wasFollowing) {
+        _ref?.read(profileControllerProvider.notifier).modifyFollowing(1);
+      }
+      onStatusNotify?.call('Network error. Could not unfollow.');
+    }
   }
 
-  /// Optional simulation method: Allows client to preview [FollowStatus.following] in UI review.
-  void acceptRequest(
+  /// Accepts an incoming follow request via backend POST /api/follows/{requester_id}/accept.
+  Future<void> acceptRequest(
     String userId, {
     void Function(String message)? onStatusNotify,
-  }) {
-    final current = state[userId] ?? getRelationship(userId);
+  }) async {
+    try {
+      final token = await _getToken();
+      final url = Uri.parse('${ApiConfig.baseUrl}/api/follows/$userId/accept');
+      final res = await http.post(
+        url,
+        headers: {
+          'Content-Type': 'application/json',
+          if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+        },
+      ).timeout(const Duration(seconds: 15));
 
-    final updated = current.copyWith(
-      status: FollowStatus.following,
-      followedAt: DateTime.now(),
-      followerCount: current.followerCount + 1,
-    );
-
-    state = {...state, userId: updated};
-
-    if (_ref != null) {
-      _ref.read(profileControllerProvider.notifier).modifyFollowing(1);
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        final serverRel = FollowRelationship.fromJson(data);
+        state = {...state, userId: serverRel};
+        onStatusNotify?.call('Accepted follow request from ${serverRel.userName}');
+      } else {
+        onStatusNotify?.call('Failed to accept request');
+      }
+    } catch (_) {
+      onStatusNotify?.call('Network error. Could not accept request.');
     }
-
-    onStatusNotify?.call('Now following ${current.userName}!');
   }
 
-  /// Blocks a user (optional safety feature).
+  /// Blocks a user.
   void blockUser(
     String userId, {
     void Function(String message)? onStatusNotify,
@@ -155,7 +233,7 @@ class FollowController extends StateNotifier<Map<String, FollowRelationship>> {
     onStatusNotify?.call('Blocked ${updated.userName}');
   }
 
-  /// Unblocks a user, returning them to notFollowing state.
+  /// Unblocks a user.
   void unblockUser(
     String userId, {
     void Function(String message)? onStatusNotify,
@@ -189,7 +267,7 @@ class FollowController extends StateNotifier<Map<String, FollowRelationship>> {
   }
 }
 
-/// Shared provider for global in-memory follow relationships.
+/// Shared provider for global follow relationships.
 final followControllerProvider =
     StateNotifierProvider<FollowController, Map<String, FollowRelationship>>((ref) {
   return FollowController(ref);

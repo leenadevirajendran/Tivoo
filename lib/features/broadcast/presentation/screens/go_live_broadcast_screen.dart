@@ -1,14 +1,18 @@
 import 'dart:async';
-import 'dart:math';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import 'package:permission_handler/permission_handler.dart';
 
+import '../../../../core/config/api_config.dart';
 import '../../../../core/constants/app_assets.dart';
+import '../../../../core/services/session_storage.dart';
+import '../../../../core/services/tivoo_websocket_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/theme/luxe_theme.dart';
@@ -52,6 +56,7 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
   // Broadcast state
   bool _isLive = false;
   String? _currentStreamId;
+  TivooWebSocketClient? _liveWsClient;
   Uint8List? _coverBytes;
   late final TextEditingController _titleController;
   String _selectedCategory = 'Popular';
@@ -61,9 +66,8 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
   // Live metrics
   Timer? _viewerTimer;
   Timer? _elapsedTimer;
-  int _viewerCount = 1240;
+  int _viewerCount = 1;
   Duration _elapsed = Duration.zero;
-  final _random = Random();
 
   @override
   void initState() {
@@ -153,17 +157,66 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
     }
   }
 
-  void _startGoLive() {
+  Future<void> _startGoLive() async {
     final user = ref.read(authControllerProvider).currentUser;
     final streamerName = (user?.name.isNotEmpty == true)
         ? user!.name
-        : ((user?.username.isNotEmpty == true) ? user!.username : 'Leena');
+        : ((user?.username.isNotEmpty == true) ? user!.username : 'Creator');
 
     final title = _titleController.text.trim().isNotEmpty
         ? _titleController.text.trim()
         : '$streamerName\'s Live Stream ✨';
 
-    final streamId = 'live_${DateTime.now().millisecondsSinceEpoch}';
+    String? token = ref.read(authControllerProvider).accessToken;
+    if (token == null || token.isEmpty) {
+      token = await SessionStorage.getAccessToken();
+    }
+
+    String streamId = 'live_${DateTime.now().millisecondsSinceEpoch}';
+
+    // 1. Create real room on the backend
+    try {
+      final url = Uri.parse('${ApiConfig.baseUrl}/api/live/rooms');
+      final res = await http.post(
+        url,
+        headers: {
+          'Content-Type': 'application/json',
+          if (token != null) 'Authorization': 'Bearer $token',
+        },
+        body: jsonEncode({
+          'title': title,
+          'category': _selectedCategory,
+          'allowPk': true,
+        }),
+      ).timeout(const Duration(seconds: 15));
+
+      if (res.statusCode == 200 || res.statusCode == 201) {
+        final data = jsonDecode(res.body);
+        if (data is Map<String, dynamic> && data['id'] != null) {
+          streamId = data['id'].toString();
+
+          // Start room in MySQL
+          final startUrl = Uri.parse('${ApiConfig.baseUrl}/api/live/rooms/$streamId/start');
+          await http.post(
+            startUrl,
+            headers: {
+              'Content-Type': 'application/json',
+              if (token != null) 'Authorization': 'Bearer $token',
+            },
+          ).timeout(const Duration(seconds: 10));
+
+          // Fetch host RTC publisher token
+          final hostTokenUrl = Uri.parse('${ApiConfig.baseUrl}/api/live/rooms/$streamId/host-token');
+          await http.post(
+            hostTokenUrl,
+            headers: {
+              'Content-Type': 'application/json',
+              if (token != null) 'Authorization': 'Bearer $token',
+            },
+          ).timeout(const Duration(seconds: 10));
+        }
+      }
+    } catch (_) {}
 
     final stream = LiveStreamCardModel(
       id: streamId,
@@ -175,31 +228,39 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
       coverAssetPath: _coverBytes == null ? AppAssets.avatarPriya : null,
       streamTitle: title,
       category: _selectedCategory,
-      viewersCount: '1.2K',
+      viewersCount: '1',
       diamondsCount: '0',
       isLive: true,
-      heatScore: 950,
+      heatScore: 100,
       tags: [_selectedCategory, 'Live', 'Tivoo'],
-      badge: 'Trending',
+      badge: 'Live',
     );
 
     // Register live stream so it appears in the main live screen!
     ref.read(homeControllerProvider.notifier).addLiveStream(stream);
 
+    // Connect to WebSocket /ws/live/{room_id} for real live viewers count & real comments
+    _liveWsClient?.dispose();
+    _liveWsClient = TivooWebSocketClient(
+      path: '/ws/live/$streamId',
+      token: token,
+      onEvent: (event, data) {
+        if (!mounted) return;
+        if (event == 'live.viewer_count' && data is Map<String, dynamic>) {
+          final count = (data['count'] as num?)?.toInt() ?? _viewerCount;
+          setState(() => _viewerCount = count);
+        }
+      },
+    );
+
     setState(() {
       _isLive = true;
       _currentStreamId = streamId;
       _elapsed = Duration.zero;
-      _viewerCount = 1240;
+      _viewerCount = 1;
     });
 
-    _viewerTimer = Timer.periodic(const Duration(seconds: 3), (_) {
-      if (!mounted) return;
-      setState(() {
-        _viewerCount = max(100, _viewerCount + _random.nextInt(17) - 7);
-      });
-    });
-
+    _elapsedTimer?.cancel();
     _elapsedTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
       setState(() => _elapsed += const Duration(seconds: 1));
@@ -412,6 +473,8 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
             ),
             onPressed: () {
               if (_currentStreamId != null) {
+                _endLiveStreamBackend(_currentStreamId!);
+                _liveWsClient?.dispose();
                 ref.read(homeControllerProvider.notifier).removeLiveStream(_currentStreamId!);
               }
               Navigator.of(ctx).pop();
@@ -448,9 +511,27 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
     }
   }
 
+  Future<void> _endLiveStreamBackend(String roomId) async {
+    try {
+      String? token = ref.read(authControllerProvider).accessToken;
+      if (token == null || token.isEmpty) {
+        token = await SessionStorage.getAccessToken();
+      }
+      final endUrl = Uri.parse('${ApiConfig.baseUrl}/api/live/rooms/$roomId/end');
+      await http.post(
+        endUrl,
+        headers: {
+          'Content-Type': 'application/json',
+          if (token != null) 'Authorization': 'Bearer $token',
+        },
+      ).timeout(const Duration(seconds: 10));
+    } catch (_) {}
+  }
+
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _liveWsClient?.dispose();
     _viewerTimer?.cancel();
     _elapsedTimer?.cancel();
     _cameraController?.dispose();

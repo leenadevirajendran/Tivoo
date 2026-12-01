@@ -95,6 +95,49 @@ class FollowRelationship {
     );
   }
 
+  factory FollowRelationship.fromJson(Map<String, dynamic> json) {
+    FollowStatus parseStatus(String? val) {
+      switch (val) {
+        case 'requested':
+          return FollowStatus.requested;
+        case 'following':
+          return FollowStatus.following;
+        case 'mutual':
+          return FollowStatus.mutual;
+        case 'blocked':
+          return FollowStatus.blocked;
+        default:
+          return FollowStatus.notFollowing;
+      }
+    }
+
+    return FollowRelationship(
+      userId: json['userId']?.toString() ?? '',
+      userName: json['userName']?.toString() ?? json['userFullName']?.toString() ?? '',
+      userAvatar: json['userAvatar']?.toString() ?? '',
+      status: parseStatus(json['status']?.toString()),
+      theyFollowMe: json['theyFollowMe'] == true,
+      followerCount: (json['followerCount'] as num?)?.toInt() ?? 0,
+      isCloseFriend: json['isCloseFriend'] == true,
+      isMuted: json['isMuted'] == true,
+      requestedAt: json['requestedAt'] != null ? DateTime.tryParse(json['requestedAt'].toString()) : null,
+      followedAt: json['followedAt'] != null ? DateTime.tryParse(json['followedAt'].toString()) : null,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'userId': userId,
+    'userName': userName,
+    'userAvatar': userAvatar,
+    'status': status.name,
+    'theyFollowMe': theyFollowMe,
+    'followerCount': followerCount,
+    'isCloseFriend': isCloseFriend,
+    'isMuted': isMuted,
+    'requestedAt': requestedAt?.toIso8601String(),
+    'followedAt': followedAt?.toIso8601String(),
+  };
+
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||

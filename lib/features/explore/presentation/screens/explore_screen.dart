@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/services/reel_video_manager.dart';
-import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/responsive.dart';
 import '../../../home/presentation/controllers/home_controller.dart';
 import '../../domain/models/explore_stream_model.dart';
@@ -10,6 +9,7 @@ import '../../domain/models/video_post.dart';
 import '../controllers/explore_controller.dart';
 import '../controllers/posts_controller.dart';
 import '../widgets/explore_header.dart';
+import '../widgets/upload_video_sheet.dart';
 import '../widgets/explore_reel_card.dart';
 
 ExploreStreamModel _postToExploreModel(VideoPost post) {
@@ -69,7 +69,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
               p.authorName.toLowerCase().contains(query) ||
               p.authorUsername.toLowerCase().contains(query),
         );
-    return [...posts.map(_postToExploreModel), ...ref.read(exploreStreamsProvider)];
+    return posts.map(_postToExploreModel).toList();
   }
 
   /// Plays the visible video and warms up its neighbours for instant swiping.
@@ -162,17 +162,32 @@ class _EmptyState extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(Icons.videocam_off_outlined, color: Colors.white54, size: 48),
+          const Icon(Icons.videocam_outlined, color: Color(0xFFFFD600), size: 56),
           const SizedBox(height: 16),
           const Text(
-            'No videos found',
-            style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w700),
+            'No Reels Yet',
+            style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w700),
           ),
-          const SizedBox(height: 12),
-          TextButton.icon(
-            onPressed: onClear,
-            icon: const Icon(Icons.refresh_rounded, color: AppColors.primaryYellow, size: 18),
-            label: const Text('Clear search', style: TextStyle(color: AppColors.primaryYellow)),
+          const SizedBox(height: 8),
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 40),
+            child: Text(
+              'Be the first to share a moment! Record or upload a video directly to TiVOO.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Colors.white60, fontSize: 13),
+            ),
+          ),
+          const SizedBox(height: 20),
+          ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFFFD600),
+              foregroundColor: Colors.black,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+            ),
+            onPressed: () => UploadVideoSheet.show(context),
+            icon: const Icon(Icons.add_circle_outline, size: 20),
+            label: const Text('Create First Reel', style: TextStyle(fontWeight: FontWeight.bold)),
           ),
         ],
       ),

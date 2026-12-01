@@ -3,10 +3,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:video_player/video_player.dart';
 
 import 'package:tivoo/core/services/reel_video_manager.dart';
+import 'package:tivoo/core/services/session_storage.dart';
 import 'package:tivoo/core/theme/luxe_theme.dart';
 import 'package:tivoo/core/utils/video_source.dart';
 import 'package:tivoo/core/widgets/custom_avatar.dart';
 import 'package:tivoo/core/widgets/tivoo_share_sheet.dart';
+import 'package:tivoo/features/explore/data/posts_repository.dart';
 import 'package:tivoo/features/explore/domain/models/video_post.dart';
 import 'package:tivoo/features/explore/presentation/controllers/posts_controller.dart';
 import 'package:tivoo/features/explore/presentation/widgets/comments_sheet.dart';
@@ -162,7 +164,10 @@ class _PostPageState extends State<_PostPage> {
         .then((_) {
           if (!mounted) return;
           _c.setLooping(true);
-          if (widget.isActive) _c.play();
+          if (widget.isActive) {
+            _c.play();
+            PostsRepository.create().recordView(widget.post.id);
+          }
           setState(() {
             _ready = true;
             _error = false;
@@ -202,10 +207,25 @@ class _PostPageState extends State<_PostPage> {
     super.dispose();
   }
 
-  void _toggleLike() => setState(() {
-        _liked = !_liked;
-        _likes += _liked ? 1 : -1;
-      });
+  void _toggleLike() {
+    setState(() {
+      _liked = !_liked;
+      _likes += _liked ? 1 : -1;
+    });
+
+    () async {
+      try {
+        final token = await SessionStorage.getAccessToken();
+        final res = await PostsRepository.create().toggleLike(widget.post.id, token: token);
+        if (mounted && res['likesCount'] != null) {
+          setState(() {
+            _likes = (res['likesCount'] as num).toInt();
+            _liked = res['liked'] == true;
+          });
+        }
+      } catch (_) {}
+    }();
+  }
 
   @override
   Widget build(BuildContext context) {

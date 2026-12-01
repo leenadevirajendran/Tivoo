@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
+import '../../../leaderboard/presentation/controllers/leaderboard_controller.dart';
+import '../../../leaderboard/presentation/widgets/leaderboard_sheet.dart';
 
-class TopGifterBanner extends StatelessWidget {
+class TopGifterBanner extends ConsumerWidget {
   final VoidCallback? onViewRankTap;
 
   const TopGifterBanner({
@@ -11,7 +14,9 @@ class TopGifterBanner extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final lbState = ref.watch(leaderboardControllerProvider);
+    final topGifters = lbState.topGifters;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       decoration: BoxDecoration(
@@ -105,52 +110,61 @@ class TopGifterBanner extends StatelessWidget {
                     ),
                     const SizedBox(height: 8),
 
-                    // Avatar Stack
+                    // Real Avatar Stack from Backend
                     Row(
                       children: [
-                        _buildAvatar(
-                            'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=100&auto=format&fit=crop&q=80'),
-                        Transform.translate(
-                          offset: const Offset(-8, 0),
-                          child: _buildAvatar(
-                              'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80'),
-                        ),
-                        Transform.translate(
-                          offset: const Offset(-16, 0),
-                          child: _buildAvatar(
-                              'https://images.unsplash.com/photo-1517841905240-472988babdf9?w=100&auto=format&fit=crop&q=80'),
-                        ),
-                        Transform.translate(
-                          offset: const Offset(-24, 0),
-                          child: Container(
-                            width: 22,
-                            height: 22,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: const Color(0xFF2A2A3C),
-                              border: Border.all(color: Colors.white, width: 1),
-                            ),
-                            child: const Center(
-                              child: Text(
-                                '+24',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 8.5,
-                                  fontWeight: FontWeight.w700,
+                        if (topGifters.isNotEmpty)
+                          _buildAvatar(topGifters[0].avatarUrl.isNotEmpty
+                              ? topGifters[0].avatarUrl
+                              : 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=100&auto=format&fit=crop&q=80')
+                        else
+                          _buildAvatar('https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=100&auto=format&fit=crop&q=80'),
+                        if (topGifters.length > 1)
+                          Transform.translate(
+                            offset: const Offset(-8, 0),
+                            child: _buildAvatar(topGifters[1].avatarUrl.isNotEmpty
+                                ? topGifters[1].avatarUrl
+                                : 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80'),
+                          ),
+                        if (topGifters.length > 2)
+                          Transform.translate(
+                            offset: const Offset(-16, 0),
+                            child: _buildAvatar(topGifters[2].avatarUrl.isNotEmpty
+                                ? topGifters[2].avatarUrl
+                                : 'https://images.unsplash.com/photo-1517841905240-472988babdf9?w=100&auto=format&fit=crop&q=80'),
+                          ),
+                        if (topGifters.length > 3)
+                          Transform.translate(
+                            offset: const Offset(-24, 0),
+                            child: Container(
+                              width: 22,
+                              height: 22,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: const Color(0xFF2A2A3C),
+                                border: Border.all(color: Colors.white, width: 1),
+                              ),
+                              child: Center(
+                                child: Text(
+                                  '+${topGifters.length - 3}',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 8.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
                                 ),
                               ),
                             ),
                           ),
-                        ),
                       ],
                     ),
                   ],
                 ),
               ),
 
-              // Right View Rank Button
+              // Right View Rank Button -> Opens real LeaderboardSheet
               GestureDetector(
-                onTap: onViewRankTap,
+                onTap: onViewRankTap ?? () => LeaderboardSheet.show(context),
                 child: Container(
                   padding:
                       const EdgeInsets.symmetric(horizontal: 14, vertical: 8),

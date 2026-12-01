@@ -338,6 +338,31 @@ class PkExploreSheet extends StatelessWidget {
     bool isUpcoming = false,
     bool isResults = false,
   }) {
+    if (battles.isEmpty) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.sports_kabaddi_rounded, color: Colors.white38, size: 48),
+            const SizedBox(height: 12),
+            Text(
+              isOngoing
+                  ? 'No Active PK Battles'
+                  : isUpcoming
+                      ? 'No Scheduled Battles'
+                      : 'No Battle Results Yet',
+              style: const TextStyle(color: Colors.white70, fontSize: 16, fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              'Challenge another streamer or join the queue!',
+              style: TextStyle(color: Colors.white38, fontSize: 12),
+            ),
+          ],
+        ),
+      );
+    }
+
     return ListView.separated(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
       physics: const BouncingScrollPhysics(),

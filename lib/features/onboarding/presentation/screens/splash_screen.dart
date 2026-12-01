@@ -1,19 +1,69 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/constants/app_assets.dart';
 import '../../../../core/constants/app_strings.dart';
+import '../../../../core/services/session_storage.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/utils/responsive.dart';
 import '../../../../core/widgets/animated_gradient_background.dart';
 import '../../../../core/widgets/gradient_button.dart';
 import '../../../../core/widgets/tivoo_logo.dart';
+import '../../../auth/presentation/controllers/auth_controller.dart';
 import '../../../auth/presentation/screens/login_screen.dart';
 import '../../../auth/presentation/screens/register_screen.dart';
+import '../../../root/presentation/main_navigation_screen.dart';
 import '../widgets/chat_bubble_widget.dart';
 
-class SplashScreen extends StatelessWidget {
+class SplashScreen extends ConsumerStatefulWidget {
   const SplashScreen({super.key});
+
+  @override
+  ConsumerState<SplashScreen> createState() => _SplashScreenState();
+}
+
+class _SplashScreenState extends ConsumerState<SplashScreen> {
+  @override
+  void initState() {
+    super.initState();
+    _checkExistingSession();
+  }
+
+  Future<void> _checkExistingSession() async {
+    // Smooth splash presentation delay
+    await Future.delayed(const Duration(milliseconds: 1100));
+    if (!mounted) return;
+
+    final authState = ref.read(authControllerProvider);
+    if (authState.isAuthenticated && authState.accessToken != null && authState.accessToken!.isNotEmpty) {
+      _navigateToHome();
+      return;
+    }
+
+    // Check disk storage directly
+    final token = await SessionStorage.getAccessToken();
+    if (token != null && token.isNotEmpty && mounted) {
+      final restored = await ref.read(authControllerProvider.notifier).restoreSession();
+      if (!mounted) return;
+      if (restored) {
+        _navigateToHome();
+      }
+    }
+  }
+
+  void _navigateToHome() {
+    Navigator.of(context).pushReplacement(
+      PageRouteBuilder(
+        pageBuilder: (context, animation, secondaryAnimation) =>
+            const MainNavigationScreen(),
+        transitionsBuilder: (context, animation, secondaryAnimation, child) {
+          return FadeTransition(opacity: animation, child: child);
+        },
+        transitionDuration: const Duration(milliseconds: 450),
+      ),
+    );
+  }
 
   void _navigateToLogin(BuildContext context) {
     Navigator.of(context).pushReplacement(

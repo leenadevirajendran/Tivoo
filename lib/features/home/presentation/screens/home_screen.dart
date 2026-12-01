@@ -7,6 +7,8 @@ import '../controllers/home_controller.dart';
 import '../widgets/home_header.dart';
 import '../widgets/home_hero_banner.dart';
 import '../widgets/popular_taalmil_view.dart';
+import '../../../activity/presentation/controllers/activity_controller.dart';
+import '../../../activity/presentation/screens/activity_screen.dart';
 import '../../../broadcast/presentation/screens/go_live_broadcast_screen.dart';
 import '../../../chat_room/chat_room_party_screen.dart';
 import '../../../wallet/presentation/screens/wallet_screen.dart';
@@ -59,6 +61,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         ? ([...streams]..sort((a, b) => (b.heatScore ?? 0).compareTo(a.heatScore ?? 0)))
         : streams;
 
+    final notifCount = ref.watch(activityControllerProvider).allActivities.length;
+
     return Scaffold(
       backgroundColor: kHomeNavy,
       body: Stack(
@@ -73,10 +77,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(14, 18, 14, 14),
                     child: HomeHeader(
-                      notificationCount: 5,
+                      notificationCount: notifCount,
                       onSearchTap: () => _toast('Search people, live streams & tags'),
                       onWalletTap: () => WalletScreen.push(context),
-                      onNotificationsTap: () => _toast('Notifications'),
+                      onNotificationsTap: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(builder: (_) => const ActivityScreen()),
+                        );
+                      },
                       onGoLiveTap: _openGoLive,
                     ),
                   ),

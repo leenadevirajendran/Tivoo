@@ -4,6 +4,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'controllers/pk_battle_controller.dart';
 import 'core/pk_feed_data.dart';
 import 'core/pk_models.dart';
 import 'lobby/pk_home_screen.dart';
@@ -48,6 +49,11 @@ class _PkBattleLiveScreenState extends ConsumerState<PkBattleLiveScreen> {
       _currentPage = 0;
     }
     _pageController = PageController(initialPage: _currentPage);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _feed.isNotEmpty) {
+        ref.read(pkBattleControllerProvider.notifier).connectBattleWebSocket(_feed[_currentPage].match.id);
+      }
+    });
   }
 
   @override
@@ -59,6 +65,9 @@ class _PkBattleLiveScreenState extends ConsumerState<PkBattleLiveScreen> {
   void _onPageChanged(int index) {
     if (_currentPage != index) {
       setState(() => _currentPage = index);
+      if (_feed.isNotEmpty && index < _feed.length) {
+        ref.read(pkBattleControllerProvider.notifier).connectBattleWebSocket(_feed[index].match.id);
+      }
     }
   }
 

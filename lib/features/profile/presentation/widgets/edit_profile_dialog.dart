@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/gradient_button.dart';
@@ -6,14 +7,14 @@ import '../../domain/models/user_profile_model.dart';
 
 class EditProfileDialog extends StatefulWidget {
   final UserProfileModel profile;
-  final Function({required String name, required String username, required String bio, required String aboutMe}) onSave;
+  final FutureOr<void> Function({required String name, required String username, required String bio, required String aboutMe}) onSave;
 
   const EditProfileDialog({super.key, required this.profile, required this.onSave});
 
   static void show(
     BuildContext context, {
     required UserProfileModel profile,
-    required Function({required String name, required String username, required String bio, required String aboutMe})
+    required FutureOr<void> Function({required String name, required String username, required String bio, required String aboutMe})
     onSave,
   }) {
     showModalBottomSheet(
@@ -33,6 +34,7 @@ class _EditProfileDialogState extends State<EditProfileDialog> {
   late TextEditingController _usernameController;
   late TextEditingController _bioController;
   late TextEditingController _aboutMeController;
+  bool _isSaving = false;
 
   @override
   void initState() {
@@ -101,18 +103,29 @@ class _EditProfileDialogState extends State<EditProfileDialog> {
 
               const SizedBox(height: 20),
               GradientButton(
-                text: 'Save Changes',
+                text: _isSaving ? 'Saving Changes...' : 'Save Changes',
+                isLoading: _isSaving,
                 height: 48,
                 borderRadius: 24,
-                onPressed: () {
-                  widget.onSave(
-                    name: _nameController.text.trim(),
-                    username: _usernameController.text.trim(),
-                    bio: _bioController.text.trim(),
-                    aboutMe: _aboutMeController.text.trim(),
-                  );
-                  Navigator.pop(context);
-                },
+                onPressed: _isSaving
+                    ? null
+                    : () async {
+                        setState(() => _isSaving = true);
+                        final nav = Navigator.of(context);
+                        try {
+                          await widget.onSave(
+                            name: _nameController.text.trim(),
+                            username: _usernameController.text.trim(),
+                            bio: _bioController.text.trim(),
+                            aboutMe: _aboutMeController.text.trim(),
+                          );
+                        } finally {
+                          if (mounted) {
+                            setState(() => _isSaving = false);
+                            nav.pop();
+                          }
+                        }
+                      },
               ),
             ],
           ),

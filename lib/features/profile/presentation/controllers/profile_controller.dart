@@ -1,7 +1,10 @@
 import 'dart:convert';
+import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import '../../../../core/config/api_config.dart';
+import '../../../../core/services/session_storage.dart';
+import '../../../auth/presentation/controllers/auth_controller.dart';
 import '../../data/mock_profile_data.dart';
 import '../../domain/models/user_profile_model.dart';
 
@@ -39,7 +42,14 @@ class ProfileState {
 }
 
 class ProfileController extends StateNotifier<ProfileState> {
-  ProfileController() : super(ProfileState(profile: MockProfileData.emptyProfile));
+  final Ref _ref;
+
+  ProfileController(this._ref) : super(ProfileState(profile: MockProfileData.emptyProfile)) {
+    final token = _ref.read(authControllerProvider).accessToken;
+    if (token != null && token.isNotEmpty) {
+      fetchMyProfile(token: token);
+    }
+  }
 
   void setProfile(UserProfileModel profile) {
     state = state.copyWith(profile: profile);
@@ -47,21 +57,137 @@ class ProfileController extends StateNotifier<ProfileState> {
 
   Future<void> fetchMyProfile({String? token}) async {
     try {
+      String? effectiveToken = (token != null && token.isNotEmpty)
+          ? token
+          : _ref.read(authControllerProvider).accessToken;
+
+      if (effectiveToken == null || effectiveToken.isEmpty) {
+        effectiveToken = await SessionStorage.getAccessToken();
+      }
+
       final url = Uri.parse('${ApiConfig.baseUrl}/api/profiles/me');
       final headers = <String, String>{'Content-Type': 'application/json'};
-      if (token != null && token.isNotEmpty) {
-        headers['Authorization'] = 'Bearer $token';
+      if (effectiveToken != null && effectiveToken.isNotEmpty) {
+        headers['Authorization'] = 'Bearer $effectiveToken';
       }
-      final res = await http.get(url, headers: headers);
+      final res = await http.get(url, headers: headers).timeout(const Duration(seconds: 15));
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        if (data is Map<String, dynamic>) {
+          List<ProfileMediaPost> realPosts = const [];
+          try {
+            final userId = data['id']?.toString() ?? '';
+            if (userId.isNotEmpty) {
+              final postsUrl = Uri.parse('${ApiConfig.baseUrl}/api/videos?author_id=$userId');
+              final postsRes = await http.get(postsUrl).timeout(const Duration(seconds: 10));
+              if (postsRes.statusCode == 200) {
+                final postsData = jsonDecode(postsRes.body);
+                if (postsData is Map<String, dynamic> && postsData['videos'] is List) {
+                  realPosts = (postsData['videos'] as List).map((v) {
+                    final thumb = v['thumbnailUrl']?.toString() ?? '';
+                    final video = v['videoUrl']?.toString() ?? '';
+                    return ProfileMediaPost(
+                      id: v['id']?.toString() ?? '',
+                      type: ProfileMediaType.video,
+                      title: (v['caption']?.toString().isNotEmpty == true) ? v['caption'].toString() : 'Reel',
+                      mediaUrl: thumb.isNotEmpty ? thumb : video,
+                      duration: '${(v['durationSeconds'] as num?)?.toInt() ?? 0}s',
+                      viewsCount: '${v['views'] ?? 0}',
+                      likesCount: '${v['likes'] ?? 0}',
+                      createdAt: DateTime.tryParse(v['createdAt']?.toString() ?? '') ?? DateTime.now(),
+                    );
+                  }).toList();
+                }
+              }
+            }
+          } catch (_) {}
+
+          state = state.copyWith(
+            profile: UserProfileModel.fromJson(data, posts: realPosts),
+          );
+        }
+      }
+    } catch (_) {}
+  }
+
+  /// Persists name, username, bio, and aboutMe to the backend via PATCH /api/profiles/me.
+  Future<bool> saveProfile({
+    String? name,
+    String? username,
+    String? bio,
+    String? aboutMe,
+  }) async {
+    String? token = _ref.read(authControllerProvider).accessToken;
+    if (token == null || token.isEmpty) {
+      token = await SessionStorage.getAccessToken();
+    }
+    if (token == null || token.isEmpty) return false;
+
+    try {
+      final cleanUsername = username?.replaceAll('@', '').trim();
+      final body = <String, dynamic>{};
+      if (name != null && name.trim().isNotEmpty) body['name'] = name.trim();
+      if (cleanUsername != null && cleanUsername.isNotEmpty) body['username'] = cleanUsername;
+      if (bio != null) body['bio'] = bio.trim();
+      if (aboutMe != null) body['aboutMe'] = aboutMe.trim();
+
+      final res = await http
+          .patch(
+            Uri.parse('${ApiConfig.baseUrl}/api/profiles/me'),
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer $token',
+            },
+            body: jsonEncode(body),
+          )
+          .timeout(const Duration(seconds: 15));
+
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
         if (data is Map<String, dynamic>) {
           state = state.copyWith(
             profile: UserProfileModel.fromJson(data, posts: state.profile.posts),
           );
+          return true;
         }
       }
     } catch (_) {}
+    return false;
+  }
+
+  /// Uploads avatar image file directly to backend storage via POST /api/profiles/me/avatar.
+  Future<bool> uploadAvatar(File imageFile) async {
+    String? token = _ref.read(authControllerProvider).accessToken;
+    if (token == null || token.isEmpty) {
+      token = await SessionStorage.getAccessToken();
+    }
+    if (token == null || token.isEmpty) return false;
+
+    state = state.copyWith(isUploading: true);
+    try {
+      final request = http.MultipartRequest(
+        'POST',
+        Uri.parse('${ApiConfig.baseUrl}/api/profiles/me/avatar'),
+      );
+      request.headers['Authorization'] = 'Bearer $token';
+      request.files.add(await http.MultipartFile.fromPath('file', imageFile.path));
+
+      final streamedRes = await request.send().timeout(const Duration(seconds: 30));
+      final res = await http.Response.fromStream(streamedRes);
+
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        if (data is Map<String, dynamic>) {
+          state = state.copyWith(
+            profile: UserProfileModel.fromJson(data, posts: state.profile.posts),
+            isUploading: false,
+          );
+          return true;
+        }
+      }
+    } catch (_) {}
+    state = state.copyWith(isUploading: false);
+    return false;
   }
 
   void selectTab(int index) {
@@ -136,5 +262,5 @@ class ProfileController extends StateNotifier<ProfileState> {
 }
 
 final profileControllerProvider = StateNotifierProvider<ProfileController, ProfileState>((ref) {
-  return ProfileController();
+  return ProfileController(ref);
 });

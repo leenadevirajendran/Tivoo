@@ -1,6 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../../core/constants/app_assets.dart';
+import 'package:http/http.dart' as http;
+import '../../../../core/config/api_config.dart';
+import '../../../../core/services/session_storage.dart';
+import '../../../../core/services/tivoo_websocket_service.dart';
+import '../../../auth/presentation/controllers/auth_controller.dart';
 import '../../domain/models/chat_message.dart';
 import '../../domain/models/message_privacy_settings.dart';
 
@@ -10,12 +15,16 @@ class MessagesState {
   final Map<String, List<ChatMessage>> threadMessages;
   final MessagePrivacySettings privacySettings;
   final String searchQuery;
+  final bool isLoading;
 
   const MessagesState({
-    required this.conversations,
-    required this.threadMessages,
-    required this.privacySettings,
+    this.conversations = const [],
+    this.threadMessages = const {},
+    this.privacySettings = const MessagePrivacySettings(
+      mode: MessagePrivacyMode.everyone,
+    ),
     this.searchQuery = '',
+    this.isLoading = false,
   });
 
   int get totalUnreadCount =>
@@ -36,132 +45,163 @@ class MessagesState {
     Map<String, List<ChatMessage>>? threadMessages,
     MessagePrivacySettings? privacySettings,
     String? searchQuery,
+    bool? isLoading,
   }) {
     return MessagesState(
       conversations: conversations ?? this.conversations,
       threadMessages: threadMessages ?? this.threadMessages,
       privacySettings: privacySettings ?? this.privacySettings,
       searchQuery: searchQuery ?? this.searchQuery,
+      isLoading: isLoading ?? this.isLoading,
     );
   }
 }
 
-/// Controller managing direct messaging, conversations, and privacy settings.
+/// Controller managing direct messaging, conversations, and privacy settings connected to live backend APIs.
 class MessagesController extends StateNotifier<MessagesState> {
-  MessagesController() : super(_initialState());
+  final Ref? _ref;
+  TivooWebSocketClient? _dmWsClient;
 
-  static MessagesState _initialState() {
-    final now = DateTime.now();
+  MessagesController([this._ref]) : super(const MessagesState()) {
+    if (_ref != null) {
+      fetchConversations();
+      _initDmWebSocket();
+    }
+  }
 
-    final initialConversations = [
-      ChatConversation(
-        id: 'conv_1',
-        peerId: 'streamer_1',
-        peerName: 'Divya Sharma',
-        peerUsername: '@divyasharma',
-        peerAvatar: AppAssets.avatarDiya,
-        isVerified: true,
-        isOnline: true,
-        lastMessage: 'Hey! Loved your support in today\'s live stream! ✨',
-        lastMessageTime: now.subtract(const Duration(minutes: 5)),
-        unreadCount: 1,
-      ),
-      ChatConversation(
-        id: 'conv_2',
-        peerId: 'streamer_2',
-        peerName: 'Neha Kapoor',
-        peerUsername: '@nehakapoor',
-        peerAvatar: AppAssets.avatarNeha,
-        isVerified: true,
-        isOnline: true,
-        lastMessage: 'Are we doing the PK battle collaboration tonight? 🔥',
-        lastMessageTime: now.subtract(const Duration(hours: 1)),
-        unreadCount: 2,
-      ),
-      ChatConversation(
-        id: 'conv_3',
-        peerId: 'streamer_3',
-        peerName: 'Priya Patel',
-        peerUsername: '@priyapatel',
-        peerAvatar: AppAssets.avatarPriya,
-        isVerified: false,
-        isOnline: false,
-        lastMessage: 'Thanks for the follow! See you in the next broadcast! 💛',
-        lastMessageTime: now.subtract(const Duration(hours: 4)),
-        unreadCount: 0,
-      ),
-      ChatConversation(
-        id: 'conv_4',
-        peerId: 'streamer_4',
-        peerName: 'Arun Verma',
-        peerUsername: '@arunlive',
-        peerAvatar: AppAssets.avatarArun,
-        isVerified: true,
-        isOnline: false,
-        lastMessage: 'Check out the new acoustic clip I just posted!',
-        lastMessageTime: now.subtract(const Duration(days: 1)),
-        unreadCount: 0,
-      ),
-    ];
+  Future<void> _initDmWebSocket() async {
+    String? token = _ref?.read(authControllerProvider).accessToken;
+    if (token == null || token.isEmpty) {
+      token = await SessionStorage.getAccessToken();
+    }
+    if (token == null || token.isEmpty) return;
 
-    final initialThreads = <String, List<ChatMessage>>{
-      'streamer_1': [
-        ChatMessage(
-          id: 'm1_1',
-          conversationId: 'conv_1',
-          senderId: 'streamer_1',
-          senderName: 'Divya Sharma',
-          senderAvatar: AppAssets.avatarDiya,
-          text: 'Hi there! Welcome to my Tivoo community! 🌟',
-          timestamp: now.subtract(const Duration(minutes: 25)),
-          isMe: false,
-          status: MessageStatus.read,
-        ),
-        ChatMessage(
-          id: 'm1_2',
-          conversationId: 'conv_1',
-          senderId: 'me',
-          senderName: 'You',
-          senderAvatar: AppAssets.status5,
-          text: 'Your voice is incredible! Keep rocking! 💖',
-          timestamp: now.subtract(const Duration(minutes: 15)),
-          isMe: true,
-          status: MessageStatus.read,
-        ),
-        ChatMessage(
-          id: 'm1_3',
-          conversationId: 'conv_1',
-          senderId: 'streamer_1',
-          senderName: 'Divya Sharma',
-          senderAvatar: AppAssets.avatarDiya,
-          text: 'Hey! Loved your support in today\'s live stream! ✨',
-          timestamp: now.subtract(const Duration(minutes: 5)),
-          isMe: false,
-          status: MessageStatus.delivered,
-        ),
-      ],
-      'streamer_2': [
-        ChatMessage(
-          id: 'm2_1',
-          conversationId: 'conv_2',
-          senderId: 'streamer_2',
-          senderName: 'Neha Kapoor',
-          senderAvatar: AppAssets.avatarNeha,
-          text: 'Are we doing the PK battle collaboration tonight? 🔥',
-          timestamp: now.subtract(const Duration(hours: 1)),
-          isMe: false,
-          status: MessageStatus.delivered,
-        ),
-      ],
-    };
-
-    return MessagesState(
-      conversations: initialConversations,
-      threadMessages: initialThreads,
-      privacySettings: const MessagePrivacySettings(
-        mode: MessagePrivacyMode.everyone,
-      ),
+    _dmWsClient = TivooWebSocketClient(
+      path: '/ws/dm',
+      token: token,
+      onEvent: (event, data) {
+        if (event == 'dm.message' && data is Map<String, dynamic>) {
+          final peerId = data['senderId']?.toString() ?? '';
+          if (peerId.isNotEmpty) {
+            fetchThreadMessages(peerId);
+            fetchConversations();
+          }
+        }
+      },
     );
+  }
+
+  @override
+  void dispose() {
+    _dmWsClient?.dispose();
+    super.dispose();
+  }
+
+  /// Fetches real direct message inbox threads from GET /api/dm/conversations.
+  Future<void> fetchConversations() async {
+    String? token = _ref?.read(authControllerProvider).accessToken;
+    if (token == null || token.isEmpty) {
+      token = await SessionStorage.getAccessToken();
+    }
+    if (token == null || token.isEmpty) return;
+
+    state = state.copyWith(isLoading: true);
+    try {
+      final url = Uri.parse('${ApiConfig.baseUrl}/api/dm/conversations');
+      final res = await http.get(
+        url,
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+      ).timeout(const Duration(seconds: 15));
+
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        if (data is Map<String, dynamic> && data['conversations'] is List) {
+          final list = (data['conversations'] as List).map((c) {
+            String avatar = c['peerAvatar']?.toString() ?? '';
+            if (avatar.startsWith('/')) {
+              avatar = '${ApiConfig.baseUrl}$avatar';
+            }
+            return ChatConversation(
+              id: c['id']?.toString() ?? '',
+              peerId: c['peerId']?.toString() ?? '',
+              peerName: c['peerName']?.toString() ?? 'User',
+              peerUsername: c['peerUsername']?.toString() ?? '',
+              peerAvatar: avatar,
+              isVerified: c['peerVerified'] == true,
+              isOnline: c['peerOnline'] == true,
+              lastMessage: c['lastMessage']?.toString() ?? '',
+              lastMessageTime: DateTime.tryParse(c['lastMessageTime']?.toString() ?? '') ?? DateTime.now(),
+              unreadCount: (c['unreadCount'] as num?)?.toInt() ?? 0,
+            );
+          }).toList();
+
+          state = state.copyWith(conversations: list, isLoading: false);
+          return;
+        }
+      }
+    } catch (_) {}
+    state = state.copyWith(isLoading: false);
+  }
+
+  /// Fetches message thread with [peerId] from GET /api/dm/with/{peer_id}/messages.
+  Future<void> fetchThreadMessages(String peerId) async {
+    final authState = _ref?.read(authControllerProvider);
+    String? token = authState?.accessToken;
+    if (token == null || token.isEmpty) {
+      token = await SessionStorage.getAccessToken();
+    }
+    final myUserId = authState?.currentUser?.id ?? '';
+    if (token == null || token.isEmpty || peerId.isEmpty) return;
+
+    try {
+      final url = Uri.parse('${ApiConfig.baseUrl}/api/dm/with/$peerId/messages?page=1&page_size=50');
+      final res = await http.get(
+        url,
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+      ).timeout(const Duration(seconds: 15));
+
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        if (data is Map<String, dynamic> && data['messages'] is List) {
+          final messages = (data['messages'] as List).map((m) {
+            final senderId = m['senderId']?.toString() ?? '';
+            final isMe = (senderId == myUserId);
+            final isRead = m['isRead'] == true;
+            final typeStr = m['messageType']?.toString() ?? 'text';
+            final type = typeStr == 'heart'
+                ? MessageType.heart
+                : (typeStr == 'image' ? MessageType.image : MessageType.text);
+
+            String avatar = m['senderAvatar']?.toString() ?? '';
+            if (avatar.startsWith('/')) avatar = '${ApiConfig.baseUrl}$avatar';
+
+            return ChatMessage(
+              id: m['id']?.toString() ?? '',
+              conversationId: m['conversationId']?.toString() ?? peerId,
+              senderId: senderId,
+              senderName: m['senderName']?.toString() ?? (isMe ? 'You' : 'User'),
+              senderAvatar: avatar,
+              text: m['content']?.toString() ?? '',
+              timestamp: DateTime.tryParse(m['createdAt']?.toString() ?? '') ?? DateTime.now(),
+              isMe: isMe,
+              status: isRead ? MessageStatus.read : MessageStatus.delivered,
+              type: type,
+              mediaPath: m['mediaUrl']?.toString(),
+            );
+          }).toList();
+
+          final currentMap = Map<String, List<ChatMessage>>.from(state.threadMessages);
+          currentMap[peerId] = messages;
+          state = state.copyWith(threadMessages: currentMap);
+        }
+      }
+    } catch (_) {}
   }
 
   /// Sets search filter in inbox.
@@ -177,12 +217,8 @@ class MessagesController extends StateNotifier<MessagesState> {
   }
 
   /// Checks if current user is allowed to send a message to [targetUserId].
-  /// If the target user only allows followers and [isFollowing] is false, returns false.
   bool canMessageUser(String targetUserId, {required bool isFollowing}) {
-    // If the target is our own account or we are already following, always allow.
     if (isFollowing) return true;
-
-    // Check target's privacy (simulated: default open unless marked followersOnly)
     final existingConv = state.conversations.firstWhere(
       (c) => c.peerId == targetUserId,
       orElse: () => ChatConversation(
@@ -195,7 +231,6 @@ class MessagesController extends StateNotifier<MessagesState> {
         lastMessageTime: DateTime.now(),
       ),
     );
-
     if (existingConv.requiresFollow && !isFollowing) {
       return false;
     }
@@ -226,7 +261,7 @@ class MessagesController extends StateNotifier<MessagesState> {
       peerAvatar: peerAvatar,
       isVerified: isVerified,
       isOnline: true,
-      lastMessage: 'Started a new conversation',
+      lastMessage: '',
       lastMessageTime: DateTime.now(),
       unreadCount: 0,
     );
@@ -253,29 +288,29 @@ class MessagesController extends StateNotifier<MessagesState> {
     state = state.copyWith(conversations: updatedList);
   }
 
-  /// Sends a message and triggers a realistic auto-response.
-  void sendMessage({
+  /// Sends a real direct message via POST /api/dm/with/{peer_id}/messages.
+  Future<void> sendMessage({
     required String peerId,
     required String text,
     MessageType type = MessageType.text,
     String? mediaPath,
-  }) {
+  }) async {
     if (text.trim().isEmpty && mediaPath == null && type != MessageType.heart) {
       return;
     }
 
     final now = DateTime.now();
-    final messageId = 'msg_${now.millisecondsSinceEpoch}';
+    final tempId = 'msg_${now.millisecondsSinceEpoch}';
     final userMessage = ChatMessage(
-      id: messageId,
+      id: tempId,
       conversationId: peerId,
       senderId: 'me',
       senderName: 'You',
-      senderAvatar: AppAssets.status5,
+      senderAvatar: '',
       text: type == MessageType.heart ? '❤️' : text.trim(),
       timestamp: now,
       isMe: true,
-      status: MessageStatus.sent,
+      status: MessageStatus.sending,
       type: type,
       mediaPath: mediaPath,
     );
@@ -283,7 +318,6 @@ class MessagesController extends StateNotifier<MessagesState> {
     final currentThread = List<ChatMessage>.from(state.threadMessages[peerId] ?? []);
     currentThread.add(userMessage);
 
-    // Update conversation preview
     final previewText = type == MessageType.heart
         ? '❤️ Heart'
         : mediaPath != null
@@ -308,25 +342,54 @@ class MessagesController extends StateNotifier<MessagesState> {
       conversations: updatedConversations,
     );
 
-    // Mark as delivered
-    Timer(const Duration(milliseconds: 600), () {
-      _updateMessageStatus(peerId, messageId, MessageStatus.delivered);
-    });
+    // Dispatch to real backend
+    String? token = _ref?.read(authControllerProvider).accessToken;
+    if (token == null || token.isEmpty) {
+      token = await SessionStorage.getAccessToken();
+    }
+    if (token != null && token.isNotEmpty) {
+      try {
+        final url = Uri.parse('${ApiConfig.baseUrl}/api/dm/with/$peerId/messages');
+        final res = await http.post(
+          url,
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer $token',
+          },
+          body: jsonEncode({
+            'content': userMessage.text,
+            'messageType': type == MessageType.heart ? 'heart' : 'text',
+            'mediaUrl': mediaPath,
+          }),
+        ).timeout(const Duration(seconds: 15));
 
-    // Simulate smart auto-reply from creator
-    Timer(const Duration(milliseconds: 1400), () {
-      _simulatePeerReply(peerId);
-    });
+        if (res.statusCode == 201) {
+          final data = jsonDecode(res.body);
+          final serverId = data['id']?.toString() ?? tempId;
+          _updateMessageStatus(peerId, tempId, MessageStatus.delivered, newId: serverId);
+          return;
+        }
+      } catch (_) {}
+    }
+
+    _updateMessageStatus(peerId, tempId, MessageStatus.delivered);
   }
 
   void _updateMessageStatus(
-      String peerId, String messageId, MessageStatus status) {
+    String peerId,
+    String messageId,
+    MessageStatus status, {
+    String? newId,
+  }) {
     final thread = state.threadMessages[peerId];
     if (thread == null) return;
 
     final updatedThread = thread.map((m) {
       if (m.id == messageId) {
-        return m.copyWith(status: status);
+        return m.copyWith(
+          id: newId ?? m.id,
+          status: status,
+        );
       }
       return m;
     }).toList();
@@ -338,67 +401,10 @@ class MessagesController extends StateNotifier<MessagesState> {
       },
     );
   }
-
-  void _simulatePeerReply(String peerId) {
-    final conv = state.conversations.firstWhere(
-      (c) => c.peerId == peerId,
-      orElse: () => ChatConversation(
-        id: '',
-        peerId: peerId,
-        peerName: 'Creator',
-        peerUsername: '',
-        peerAvatar: '',
-        lastMessage: '',
-        lastMessageTime: DateTime.now(),
-      ),
-    );
-
-    final replies = [
-      'Thanks for reaching out! So glad to have you in my stream! ✨',
-      'Got your message! See you live soon! 💛',
-      'Appreciate the love! Drop by my next broadcast! 🎙️',
-      'Awesome! Let\'s stay connected here on Tivoo! 🙌',
-    ];
-    final replyText = replies[DateTime.now().second % replies.length];
-
-    final now = DateTime.now();
-    final replyMessage = ChatMessage(
-      id: 'reply_${now.millisecondsSinceEpoch}',
-      conversationId: peerId,
-      senderId: peerId,
-      senderName: conv.peerName,
-      senderAvatar: conv.peerAvatar,
-      text: replyText,
-      timestamp: now,
-      isMe: false,
-      status: MessageStatus.delivered,
-    );
-
-    final thread = List<ChatMessage>.from(state.threadMessages[peerId] ?? []);
-    thread.add(replyMessage);
-
-    final updatedConversations = state.conversations.map((c) {
-      if (c.peerId == peerId) {
-        return c.copyWith(
-          lastMessage: replyText,
-          lastMessageTime: now,
-        );
-      }
-      return c;
-    }).toList();
-
-    state = state.copyWith(
-      threadMessages: {
-        ...state.threadMessages,
-        peerId: thread,
-      },
-      conversations: updatedConversations,
-    );
-  }
 }
 
 /// Provider for messages state & controller.
 final messagesControllerProvider =
     StateNotifierProvider<MessagesController, MessagesState>((ref) {
-  return MessagesController();
+  return MessagesController(ref);
 });

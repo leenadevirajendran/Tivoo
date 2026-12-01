@@ -86,6 +86,80 @@ class PkMatch {
     this.startsAt,
   });
 
+  factory PkMatch.fromBackend(Map<String, dynamic> json, {String? baseUrl}) {
+    final hostA = json['hostA'] as Map<String, dynamic>? ?? {};
+    final hostB = json['hostB'] as Map<String, dynamic>? ?? {};
+
+    String resolveUrl(String? u) {
+      if (u == null || u.isEmpty) return '';
+      if (baseUrl != null && u.startsWith('/')) return '$baseUrl$u';
+      return u;
+    }
+
+    final avatarA = resolveUrl(hostA['avatarUrl']?.toString());
+    final avatarB = resolveUrl(hostB['avatarUrl']?.toString());
+    final coverA = resolveUrl(hostA['coverUrl']?.toString());
+    final coverB = resolveUrl(hostB['coverUrl']?.toString());
+
+    final statusStr = json['status']?.toString().toLowerCase() ?? 'active';
+    PkMatchStatus matchStatus = PkMatchStatus.ongoing;
+    if (statusStr == 'ended' || statusStr == 'cancelled') {
+      matchStatus = PkMatchStatus.ended;
+    } else if (statusStr == 'pending') {
+      matchStatus = PkMatchStatus.upcoming;
+    }
+
+    return PkMatch(
+      id: json['id']?.toString() ?? '',
+      left: PkHost(
+        name: hostA['name']?.toString() ?? 'Host A',
+        avatarAsset: avatarA.isNotEmpty ? avatarA : AppAssets.avatarNeha,
+        videoAsset: AppAssets.video1,
+        likes: '12.4K',
+        viewers: '2.4K',
+        handle: '@${hostA['username'] ?? 'host_a'}',
+        coverUrl: coverA.isNotEmpty ? coverA : null,
+      ),
+      right: PkHost(
+        name: hostB['name']?.toString() ?? 'Host B',
+        avatarAsset: avatarB.isNotEmpty ? avatarB : AppAssets.avatarArun,
+        videoAsset: AppAssets.video2,
+        likes: '10.1K',
+        viewers: '1.9K',
+        handle: '@${hostB['username'] ?? 'host_b'}',
+        coverUrl: coverB.isNotEmpty ? coverB : null,
+      ),
+      status: matchStatus,
+      viewers: '4.3K',
+      cover: resolveUrl(json['coverUrl']?.toString()).isNotEmpty
+          ? resolveUrl(json['coverUrl']?.toString())
+          : AppAssets.pkCoverNehaArun,
+      leftScore: (hostA['score'] as num?)?.toInt() ?? 0,
+      rightScore: (hostB['score'] as num?)?.toInt() ?? 0,
+      secondsLeft: (json['secondsLeft'] as num?)?.toInt() ?? 300,
+    );
+  }
+
+  PkMatch copyWith({
+    int? leftScore,
+    int? rightScore,
+    int? secondsLeft,
+    PkMatchStatus? status,
+  }) {
+    return PkMatch(
+      id: id,
+      left: left,
+      right: right,
+      status: status ?? this.status,
+      viewers: viewers,
+      cover: cover,
+      leftScore: leftScore ?? this.leftScore,
+      rightScore: rightScore ?? this.rightScore,
+      secondsLeft: secondsLeft ?? this.secondsLeft,
+      startsAt: startsAt,
+    );
+  }
+
   PkHost get winner => leftScore >= rightScore ? left : right;
 }
 

@@ -96,7 +96,48 @@ class ActivityScreen extends ConsumerWidget {
                 const SliverToBoxAdapter(child: SizedBox(height: 12)),
 
                 // 2. Activity / Notification Items List
-                SliverPadding(
+                if (allActivities.isEmpty)
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 60),
+                      child: Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(20),
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: const Color(0xFF16152B),
+                                border: Border.all(color: Colors.white12),
+                              ),
+                              child: const Icon(
+                                Icons.notifications_none_rounded,
+                                size: 48,
+                                color: Color(0xFFFFD600),
+                              ),
+                            ),
+                            const SizedBox(height: 18),
+                            const Text(
+                              'No Activities Yet',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 18,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            const Text(
+                              'Follow creators and watch streams to receive updates.',
+                              style: TextStyle(color: Colors.white54, fontSize: 13),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  )
+                else
+                  SliverPadding(
                   padding: EdgeInsets.symmetric(
                     horizontal: context.isTablet
                         ? ((context.screenWidth - 600) / 2).clamp(16.0, 200.0)

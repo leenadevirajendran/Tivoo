@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:path_provider/path_provider.dart';
 
 import 'package:tivoo/features/explore/domain/models/video_post.dart';
+import 'package:tivoo/features/explore/domain/models/post_comment.dart';
 import 'package:tivoo/features/explore/data/posts_repository.dart';
 
 /// Keeps uploaded videos in the app's private storage, so posts survive app restarts
@@ -37,7 +38,7 @@ class LocalPostsRepository implements PostsRepository {
   }
 
   @override
-  Future<List<VideoPost>> fetchFeed() async {
+  Future<List<VideoPost>> fetchFeed({String feedType = 'for_you', String? token}) async {
     final posts = await _readIndex();
     // Drop posts whose video file is gone.
     final alive = <VideoPost>[];
@@ -47,6 +48,27 @@ class LocalPostsRepository implements PostsRepository {
     alive.sort((a, b) => b.createdAt.compareTo(a.createdAt));
     return alive;
   }
+
+  @override
+  Future<Map<String, dynamic>> toggleLike(String videoId, {String? token}) async =>
+      {'videoId': videoId, 'liked': true, 'likesCount': 1};
+
+  @override
+  Future<void> recordView(String videoId) async {}
+
+  @override
+  Future<List<PostComment>> fetchComments(String videoId, {String? token, String? currentUserId}) async => [];
+
+  @override
+  Future<PostComment> addComment(String videoId, String text, {String? token, String? currentUserId}) async =>
+      PostComment(
+        id: 'local_${DateTime.now().millisecondsSinceEpoch}',
+        authorName: 'Me',
+        authorAvatar: '',
+        text: text,
+        createdAt: DateTime.now(),
+        isMine: true,
+      );
 
   @override
   Future<VideoPost> uploadVideo({

@@ -40,6 +40,7 @@ class _DirectChatScreenState extends ConsumerState<DirectChatScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      ref.read(messagesControllerProvider.notifier).fetchThreadMessages(widget.peerId);
       ref.read(messagesControllerProvider.notifier).markAsRead(widget.peerId);
       _scrollToBottom();
     });

@@ -19,6 +19,17 @@ class ApiConfig {
 
   static bool get hasBackend => true;
 
+  /// WebSocket base URL corresponding to the current HTTP baseUrl.
+  static String get wsBaseUrl {
+    final base = baseUrl;
+    if (base.startsWith('https://')) {
+      return base.replaceFirst('https://', 'wss://');
+    } else if (base.startsWith('http://')) {
+      return base.replaceFirst('http://', 'ws://');
+    }
+    return 'wss://$base';
+  }
+
   /// Largest video accepted for upload (matches the server limit).
   static const int maxUploadBytes = 2 * 1024 * 1024 * 1024;
 }

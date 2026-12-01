@@ -1,8 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/http.dart' as http;
 
+import '../../core/config/api_config.dart';
 import '../../core/constants/app_assets.dart';
 import '../../core/theme/luxe_theme.dart';
 import '../../core/widgets/comment_action_sheet.dart';
@@ -45,9 +48,21 @@ class _ChatRoomPartyScreenState extends ConsumerState<ChatRoomPartyScreen> {
   final _starsKey = GlobalKey<FloatingStarsOverlayState>();
   final List<GlobalKey> _seatKeys = List.generate(9, (_) => GlobalKey());
 
+  static const _defaultHostRoom = ChatRoom(
+    id: 'room_party_default',
+    hostName: 'You',
+    tagline: 'VIP Audio Party Room 👑',
+    tag: 'Party',
+    avatar: AppAssets.avatarDiya,
+    members: 1,
+    viewers: 1,
+  );
+
   late int _stage = widget.initialStage.clamp(1, 5);
-  final List<ChatRoom> _rooms = [...ChatRoomData.rooms];
-  late ChatRoom _room = _rooms.first;
+  List<ChatRoom> _rooms = [];
+  ChatRoom? _selectedRoom;
+  ChatRoom get _room => _selectedRoom ?? (_rooms.isNotEmpty ? _rooms.first : _defaultHostRoom);
+  set _room(ChatRoom value) => _selectedRoom = value;
   late final List<ChatSeat?> _seats = [...ChatRoomData.generateSeatsForRoom(_room)];
 
   late bool _isVideo = _room.isVideo;
@@ -109,10 +124,43 @@ class _ChatRoomPartyScreenState extends ConsumerState<ChatRoomPartyScreen> {
   @override
   void initState() {
     super.initState();
+    _fetchLivePartyRooms();
     _ambientHearts = Timer.periodic(const Duration(seconds: 6), (_) {
       if (mounted && _stage == 3) _heartsKey.currentState?.addHeart();
     });
     _startCommentSimulation();
+  }
+
+  Future<void> _fetchLivePartyRooms() async {
+    try {
+      final url = Uri.parse('${ApiConfig.baseUrl}/api/live/rooms');
+      final res = await http.get(url).timeout(const Duration(seconds: 10));
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        if (data is Map<String, dynamic> && data['rooms'] is List) {
+          final mapped = (data['rooms'] as List).map((r) {
+            String avatar = r['hostAvatar']?.toString() ?? r['coverUrl']?.toString() ?? '';
+            if (avatar.startsWith('/')) avatar = '${ApiConfig.baseUrl}$avatar';
+            return ChatRoom(
+              id: r['id']?.toString() ?? '',
+              hostName: r['hostName']?.toString() ?? 'Host',
+              tagline: r['title']?.toString() ?? 'Live Audio Party',
+              tag: r['category']?.toString() ?? 'Party',
+              avatar: avatar.isNotEmpty ? avatar : AppAssets.avatarDiya,
+              members: (r['viewers'] as num?)?.toInt() ?? 1,
+              viewers: (r['viewers'] as num?)?.toInt() ?? 1,
+              isVerified: r['isVerified'] == true,
+              isVideo: false,
+            );
+          }).toList();
+          if (mounted) {
+            setState(() {
+              _rooms = mapped;
+            });
+          }
+        }
+      }
+    } catch (_) {}
   }
 
   void _startCommentSimulation() {
@@ -174,7 +222,7 @@ class _ChatRoomPartyScreenState extends ConsumerState<ChatRoomPartyScreen> {
   void _openRoom(ChatRoom room) {
     _hostResponseTimer?.cancel();
     setState(() {
-      _room = room;
+      _selectedRoom = room;
       _isVideo = room.isVideo;
       _isJoined = false;
       _isJoinRequested = false;
@@ -192,7 +240,7 @@ class _ChatRoomPartyScreenState extends ConsumerState<ChatRoomPartyScreen> {
       _hostResponseTimer?.cancel();
       setState(() {
         _rooms.insert(0, room);
-        _room = room;
+        _selectedRoom = room;
         _isVideo = room.isVideo;
         _isJoined = true;
         _isJoinRequested = false;

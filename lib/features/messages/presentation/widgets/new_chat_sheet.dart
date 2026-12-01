@@ -1,6 +1,9 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../../core/constants/app_assets.dart';
+import 'package:http/http.dart' as http;
+import '../../../../core/config/api_config.dart';
 import '../../../../core/theme/luxe_theme.dart';
 import '../../../../core/widgets/custom_avatar.dart';
 import '../controllers/messages_controller.dart';
@@ -24,76 +27,74 @@ class NewChatSheet extends ConsumerStatefulWidget {
 
 class _NewChatSheetState extends ConsumerState<NewChatSheet> {
   final TextEditingController _searchCtrl = TextEditingController();
-  String _filter = '';
+  List<Map<String, dynamic>> _creators = [];
+  bool _isLoading = false;
+  Timer? _debounceTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _searchCreators('');
+  }
 
   @override
   void dispose() {
+    _debounceTimer?.cancel();
     _searchCtrl.dispose();
     super.dispose();
   }
 
+  Future<void> _searchCreators(String query) async {
+    setState(() => _isLoading = true);
+    try {
+      final url = Uri.parse(
+        '${ApiConfig.baseUrl}/api/profiles/search?q=${Uri.encodeComponent(query.trim())}&limit=20',
+      );
+      final res = await http.get(url).timeout(const Duration(seconds: 12));
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        if (data is Map<String, dynamic> && data['profiles'] is List) {
+          final list = (data['profiles'] as List).map<Map<String, dynamic>>((p) {
+            String avatar = p['avatarUrl']?.toString() ?? '';
+            if (avatar.startsWith('/')) {
+              avatar = '${ApiConfig.baseUrl}$avatar';
+            }
+            final rawUsername = p['username']?.toString() ?? '';
+            final username = rawUsername.startsWith('@') ? rawUsername : '@$rawUsername';
+            return {
+              'id': p['id']?.toString() ?? '',
+              'name': p['name']?.toString() ?? 'Creator',
+              'username': username,
+              'avatar': avatar,
+              'bio': p['bio']?.toString() ?? 'Tivoo Creator',
+              'verified': p['isVerified'] == true,
+            };
+          }).toList();
+
+          if (mounted) {
+            setState(() {
+              _creators = list;
+              _isLoading = false;
+            });
+            return;
+          }
+        }
+      }
+    } catch (_) {}
+    if (mounted) {
+      setState(() => _isLoading = false);
+    }
+  }
+
+  void _onSearchChanged(String val) {
+    _debounceTimer?.cancel();
+    _debounceTimer = Timer(const Duration(milliseconds: 300), () {
+      _searchCreators(val);
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
-    final suggestedCreators = [
-      {
-        'id': 'streamer_1',
-        'name': 'Divya Sharma',
-        'username': '@divyasharma',
-        'avatar': AppAssets.avatarDiya,
-        'bio': 'Music & Acoustic Live',
-        'verified': true,
-      },
-      {
-        'id': 'streamer_2',
-        'name': 'Neha Kapoor',
-        'username': '@nehakapoor',
-        'avatar': AppAssets.avatarNeha,
-        'bio': 'PK Battle Champion',
-        'verified': true,
-      },
-      {
-        'id': 'streamer_3',
-        'name': 'Priya Patel',
-        'username': '@priyapatel',
-        'avatar': AppAssets.avatarPriya,
-        'bio': 'Dance & Lifestyle',
-        'verified': false,
-      },
-      {
-        'id': 'streamer_4',
-        'name': 'Arun Verma',
-        'username': '@arunlive',
-        'avatar': AppAssets.avatarArun,
-        'bio': 'Gaming & Tech streamer',
-        'verified': true,
-      },
-      {
-        'id': 'streamer_5',
-        'name': 'Sneha Rao',
-        'username': '@sneharao',
-        'avatar': AppAssets.avatarSneha,
-        'bio': 'Vocals & Acoustic Beats',
-        'verified': true,
-      },
-      {
-        'id': 'streamer_6',
-        'name': 'Diya Sen',
-        'username': '@diyasen',
-        'avatar': AppAssets.avatarDiya,
-        'bio': 'Storytelling & Q&A',
-        'verified': false,
-      },
-    ];
-
-    final filtered = suggestedCreators.where((c) {
-      final q = _filter.trim().toLowerCase();
-      if (q.isEmpty) return true;
-      final name = (c['name'] as String).toLowerCase();
-      final username = (c['username'] as String).toLowerCase();
-      final bio = (c['bio'] as String).toLowerCase();
-      return name.contains(q) || username.contains(q) || bio.contains(q);
-    }).toList();
-
     return Container(
       constraints: BoxConstraints(
         maxHeight: MediaQuery.of(context).size.height * 0.85,
@@ -197,19 +198,19 @@ class _NewChatSheetState extends ConsumerState<NewChatSheet> {
                         style: const TextStyle(color: Colors.white, fontSize: 13.5),
                         cursorColor: LuxeColors.gold,
                         decoration: const InputDecoration(
-                          hintText: 'Search creators...',
+                          hintText: 'Search creators by name or @username...',
                           hintStyle: TextStyle(color: LuxeColors.textDim, fontSize: 13),
                           border: InputBorder.none,
                           isDense: true,
                         ),
-                        onChanged: (val) => setState(() => _filter = val),
+                        onChanged: _onSearchChanged,
                       ),
                     ),
-                    if (_filter.isNotEmpty)
+                    if (_searchCtrl.text.isNotEmpty)
                       GestureDetector(
                         onTap: () {
                           _searchCtrl.clear();
-                          setState(() => _filter = '');
+                          _searchCreators('');
                         },
                         child: const Icon(Icons.clear, color: LuxeColors.textDim, size: 16),
                       ),
@@ -224,7 +225,7 @@ class _NewChatSheetState extends ConsumerState<NewChatSheet> {
               child: Row(
                 children: const [
                   Text(
-                    'SUGGESTED CREATORS',
+                    'CREATORS & STREAMERS',
                     style: TextStyle(
                       color: LuxeColors.textDim,
                       fontSize: 11,
@@ -238,115 +239,142 @@ class _NewChatSheetState extends ConsumerState<NewChatSheet> {
             const SizedBox(height: 8),
 
             Flexible(
-              child: ListView.builder(
-                shrinkWrap: true,
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                physics: const BouncingScrollPhysics(),
-                itemCount: filtered.length,
-                itemBuilder: (context, index) {
-                  final creator = filtered[index];
-                  return Container(
-                    margin: const EdgeInsets.only(bottom: 8),
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: [
-                          LuxeColors.panel.withValues(alpha: 0.45),
-                          LuxeColors.panelDeep.withValues(alpha: 0.65),
-                        ],
+              child: _isLoading
+                  ? const Center(
+                      child: Padding(
+                        padding: EdgeInsets.all(32),
+                        child: CircularProgressIndicator(color: LuxeColors.gold),
                       ),
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(
-                        color: LuxeColors.purple.withValues(alpha: 0.2),
-                        width: 1,
-                      ),
-                    ),
-                    child: ListTile(
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                      leading: Container(
-                        padding: const EdgeInsets.all(1.8),
-                        decoration: const BoxDecoration(
-                          shape: BoxShape.circle,
-                          gradient: SweepGradient(
-                            colors: [
-                              LuxeColors.goldLight,
-                              LuxeColors.pink,
-                              LuxeColors.violet,
-                              LuxeColors.goldLight,
-                            ],
+                    )
+                  : _creators.isEmpty
+                      ? Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(32),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.person_search_rounded, size: 44, color: LuxeColors.purple.withValues(alpha: 0.5)),
+                                const SizedBox(height: 10),
+                                const Text(
+                                  'No creators found',
+                                  style: TextStyle(color: LuxeColors.textMuted, fontSize: 14, fontWeight: FontWeight.w600),
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
-                        child: CustomAvatar(
-                          radius: 22,
-                          assetPath: creator['avatar'] as String,
-                        ),
-                      ),
-                      title: Row(
-                        children: [
-                          Flexible(
-                            child: Text(
-                              creator['name'] as String,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 14.5,
-                                fontWeight: FontWeight.bold,
+                        )
+                      : ListView.builder(
+                          shrinkWrap: true,
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          physics: const BouncingScrollPhysics(),
+                          itemCount: _creators.length,
+                          itemBuilder: (context, index) {
+                            final creator = _creators[index];
+                            final avatar = creator['avatar'] as String;
+                            return Container(
+                              margin: const EdgeInsets.only(bottom: 8),
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  colors: [
+                                    LuxeColors.panel.withValues(alpha: 0.45),
+                                    LuxeColors.panelDeep.withValues(alpha: 0.65),
+                                  ],
+                                ),
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(
+                                  color: LuxeColors.purple.withValues(alpha: 0.2),
+                                  width: 1,
+                                ),
                               ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          if (creator['verified'] == true) ...[
-                            const SizedBox(width: 4),
-                            const Icon(Icons.verified_rounded, color: LuxeColors.gold, size: 14),
-                          ],
-                        ],
-                      ),
-                      subtitle: Text(
-                        '${creator['username']} • ${creator['bio']}',
-                        style: const TextStyle(color: LuxeColors.textDim, fontSize: 11.5),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      trailing: GestureDetector(
-                        onTap: () {
-                          Navigator.pop(context);
-                          final conv = ref.read(messagesControllerProvider.notifier).getOrCreateConversation(
-                                peerId: creator['id'] as String,
-                                peerName: creator['name'] as String,
-                                peerAvatar: creator['avatar'] as String,
-                                peerUsername: creator['username'] as String,
-                                isVerified: creator['verified'] as bool,
-                              );
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => DirectChatScreen(
-                                peerId: conv.peerId,
-                                peerName: conv.peerName,
-                                peerAvatar: conv.peerAvatar,
-                                peerUsername: conv.peerUsername,
-                                isVerified: conv.isVerified,
-                                isOnline: true,
+                              child: ListTile(
+                                contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                                leading: Container(
+                                  padding: const EdgeInsets.all(1.8),
+                                  decoration: const BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    gradient: SweepGradient(
+                                      colors: [
+                                        LuxeColors.goldLight,
+                                        LuxeColors.pink,
+                                        LuxeColors.violet,
+                                        LuxeColors.goldLight,
+                                      ],
+                                    ),
+                                  ),
+                                  child: CustomAvatar(
+                                    radius: 22,
+                                    imageUrl: avatar.isNotEmpty ? avatar : null,
+                                    assetPath: avatar.startsWith('assets/') ? avatar : null,
+                                    fallbackText: creator['name'] as String,
+                                  ),
+                                ),
+                                title: Row(
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        creator['name'] as String,
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 14.5,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                    if (creator['verified'] == true) ...[
+                                      const SizedBox(width: 4),
+                                      const Icon(Icons.verified_rounded, color: LuxeColors.gold, size: 14),
+                                    ],
+                                  ],
+                                ),
+                                subtitle: Text(
+                                  '${creator['username']} • ${creator['bio']}',
+                                  style: const TextStyle(color: LuxeColors.textDim, fontSize: 11.5),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                trailing: GestureDetector(
+                                  onTap: () {
+                                    Navigator.pop(context);
+                                    final conv = ref.read(messagesControllerProvider.notifier).getOrCreateConversation(
+                                          peerId: creator['id'] as String,
+                                          peerName: creator['name'] as String,
+                                          peerAvatar: creator['avatar'] as String,
+                                          peerUsername: creator['username'] as String,
+                                          isVerified: creator['verified'] as bool,
+                                        );
+                                    Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (_) => DirectChatScreen(
+                                          peerId: conv.peerId,
+                                          peerName: conv.peerName,
+                                          peerAvatar: conv.peerAvatar,
+                                          peerUsername: conv.peerUsername,
+                                          isVerified: conv.isVerified,
+                                          isOnline: true,
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                                    decoration: LuxeDecor.goldButton(radius: 12),
+                                    child: const Text(
+                                      'Chat',
+                                      style: TextStyle(
+                                        color: Color(0xFF161200),
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w900,
+                                      ),
+                                    ),
+                                  ),
+                                ),
                               ),
-                            ),
-                          );
-                        },
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-                          decoration: LuxeDecor.goldButton(radius: 12),
-                          child: const Text(
-                            'Chat',
-                            style: TextStyle(
-                              color: Color(0xFF161200),
-                              fontSize: 12,
-                              fontWeight: FontWeight.w900,
-                            ),
-                          ),
+                            );
+                          },
                         ),
-                      ),
-                    ),
-                  );
-                },
-              ),
             ),
             const SizedBox(height: 16),
           ],

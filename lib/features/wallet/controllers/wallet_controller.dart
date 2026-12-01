@@ -1,72 +1,53 @@
+import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
+import '../../../../core/config/api_config.dart';
+import '../../../../core/services/session_storage.dart';
+import '../../auth/presentation/controllers/auth_controller.dart';
 import '../models/wallet_models.dart';
 
+class SendGiftResult {
+  final bool success;
+  final String? errorMessage;
+  final int remainingCoins;
+  final int pkScoreAdded;
+
+  const SendGiftResult({
+    required this.success,
+    this.errorMessage,
+    this.remainingCoins = 0,
+    this.pkScoreAdded = 0,
+  });
+}
+
 class WalletController extends StateNotifier<WalletState> {
-  WalletController()
+  final Ref? _ref;
+
+  WalletController([this._ref])
       : super(
           const WalletState(
-            starBalance: 5600,
-            tCoinBalance: 300,
+            starBalance: 0,
+            tCoinBalance: 0,
             bankAccounts: [
               BankAccount(
                 id: 'bank-1',
                 bankName: 'HDFC Bank',
                 accountNumber: '5010048214821',
                 ifscCode: 'HDFC0001234',
-                accountHolder: 'User Account',
-              ),
-              BankAccount(
-                id: 'bank-2',
-                bankName: 'State Bank of India',
-                accountNumber: '302008129012',
-                ifscCode: 'SBIN0004567',
-                accountHolder: 'User Account',
+                accountHolder: 'Primary Account',
               ),
             ],
             selectedBankIndex: 0,
-            transactions: [
-              WalletTransaction(
-                id: 'TXN-901',
-                title: 'T Coin Withdrawn',
-                subtitle: '3,000 T Coin',
-                dateText: 'Today 10:30 AM',
-                type: TransactionType.withdrawTCoin,
-                tCoinDelta: -3000,
-                inrAmount: 1500.0,
-              ),
-              WalletTransaction(
-                id: 'TXN-902',
-                title: 'Converted to T Coin',
-                subtitle: '900 Star → 300 T Coin',
-                dateText: '12 Oct 2026',
-                type: TransactionType.starToTCoin,
-                starDelta: -900,
-                tCoinDelta: 300,
-              ),
-              WalletTransaction(
-                id: 'TXN-903',
-                title: 'Converted to Star',
-                subtitle: '200 T Coin → 500 Star',
-                dateText: '10 Oct 2026',
-                type: TransactionType.tCoinToStar,
-                tCoinDelta: -200,
-                starDelta: 500,
-              ),
-              WalletTransaction(
-                id: 'TXN-904',
-                title: 'Purchase Star',
-                subtitle: '1,000 Star',
-                dateText: '08 Oct 2026',
-                type: TransactionType.starPurchase,
-                starDelta: 1000,
-                inrAmount: 200.0,
-              ),
-            ],
+            transactions: [],
+            packages: defaultPackages,
           ),
-        );
+        ) {
+    fetchWallet();
+    fetchPackages();
+  }
 
-  static const List<StarPackage> packages = [
+  static const List<StarPackage> defaultPackages = [
     StarPackage(id: 'pkg-1', starsCount: 100, priceInr: 20),
     StarPackage(id: 'pkg-2', starsCount: 300, priceInr: 60, isPopular: true),
     StarPackage(id: 'pkg-3', starsCount: 500, priceInr: 100),
@@ -76,6 +57,151 @@ class WalletController extends StateNotifier<WalletState> {
     StarPackage(id: 'pkg-7', starsCount: 4000, priceInr: 800),
     StarPackage(id: 'pkg-8', starsCount: 5000, priceInr: 1000),
   ];
+
+  static List<StarPackage> get packages => defaultPackages;
+
+  Future<String?> _getToken() async {
+    String? token = _ref?.read(authControllerProvider).accessToken;
+    if (token == null || token.isEmpty) {
+      token = await SessionStorage.getAccessToken();
+    }
+    return token;
+  }
+
+  /// Fetches real wallet balance and ledger history from MySQL via FastAPI.
+  Future<void> fetchWallet() async {
+    final token = await _getToken();
+    if (token == null || token.isEmpty) return;
+
+    state = state.copyWith(isLoading: true, errorMessage: null);
+
+    try {
+      // 1. Fetch Summary
+      final summaryUrl = Uri.parse('${ApiConfig.baseUrl}/api/wallet/me');
+      final summaryRes = await http.get(
+        summaryUrl,
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+      ).timeout(const Duration(seconds: 15));
+
+      int newStarBalance = state.starBalance;
+      int newTCoinBalance = state.tCoinBalance;
+
+      if (summaryRes.statusCode == 200) {
+        final summaryData = jsonDecode(summaryRes.body) as Map<String, dynamic>;
+        newStarBalance = (summaryData['coinsBalance'] as num?)?.toInt() ?? 0;
+        newTCoinBalance = (summaryData['diamondsBalance'] as num?)?.toInt() ?? 0;
+      }
+
+      // 2. Fetch Ledger
+      final ledgerUrl = Uri.parse('${ApiConfig.baseUrl}/api/wallet/ledger?page=1&page_size=50');
+      final ledgerRes = await http.get(
+        ledgerUrl,
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+      ).timeout(const Duration(seconds: 15));
+
+      List<WalletTransaction> transactionsList = state.transactions;
+
+      if (ledgerRes.statusCode == 200) {
+        final ledgerData = jsonDecode(ledgerRes.body);
+        if (ledgerData is Map<String, dynamic> && ledgerData['items'] is List) {
+          transactionsList = (ledgerData['items'] as List).map((item) {
+            final txTypeStr = item['transactionType']?.toString() ?? '';
+            final currency = item['currency']?.toString() ?? 'coins';
+            final amount = (item['amount'] as num?)?.toInt() ?? 0;
+            final desc = item['description']?.toString() ?? '';
+            final rawDate = item['createdAt']?.toString();
+            String dateText = 'Recent';
+            if (rawDate != null) {
+              final parsedDate = DateTime.tryParse(rawDate);
+              if (parsedDate != null) {
+                dateText = DateFormat('dd MMM yyyy, hh:mm a').format(parsedDate.toLocal());
+              }
+            }
+
+            TransactionType type = TransactionType.starPurchase;
+            int? starDelta;
+            int? tCoinDelta;
+            double? inrAmount;
+
+            if (txTypeStr == 'topup') {
+              type = TransactionType.starPurchase;
+              starDelta = amount;
+            } else if (txTypeStr == 'gift_sent') {
+              type = TransactionType.starPurchase;
+              starDelta = -amount;
+            } else if (txTypeStr == 'conversion') {
+              if (currency == 'coins') {
+                type = TransactionType.tCoinToStar;
+                starDelta = amount;
+              } else {
+                type = TransactionType.starToTCoin;
+                tCoinDelta = amount;
+              }
+            } else if (txTypeStr == 'payout_escrow' || txTypeStr == 'payout_settled') {
+              type = TransactionType.withdrawTCoin;
+              tCoinDelta = -amount;
+              inrAmount = amount * 0.50;
+            }
+
+            return WalletTransaction(
+              id: item['id']?.toString() ?? '',
+              title: desc.isNotEmpty ? desc : (txTypeStr.replaceAll('_', ' ').toUpperCase()),
+              subtitle: '$amount ${currency == 'coins' ? 'Stars' : 'T Coins'}',
+              dateText: dateText,
+              type: type,
+              starDelta: starDelta,
+              tCoinDelta: tCoinDelta,
+              inrAmount: inrAmount,
+              isPending: txTypeStr == 'payout_escrow',
+            );
+          }).toList();
+        }
+      }
+
+      state = state.copyWith(
+        starBalance: newStarBalance,
+        tCoinBalance: newTCoinBalance,
+        transactions: transactionsList,
+        isLoading: false,
+      );
+    } catch (e) {
+      state = state.copyWith(isLoading: false, errorMessage: e.toString());
+    }
+  }
+
+  /// Fetches real CoinPackages configured on the backend.
+  Future<void> fetchPackages() async {
+    try {
+      final url = Uri.parse('${ApiConfig.baseUrl}/api/wallet/packages');
+      final res = await http.get(url).timeout(const Duration(seconds: 15));
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        if (data is Map<String, dynamic> && data['packages'] is List) {
+          final pkgs = (data['packages'] as List).map((p) {
+            final coins = (p['coins'] as num?)?.toInt() ?? 100;
+            final priceCents = (p['priceCents'] as num?)?.toInt() ?? 2000;
+            final priceInr = (priceCents / 100).round();
+            return StarPackage(
+              id: p['id']?.toString() ?? '',
+              starsCount: coins,
+              priceInr: priceInr > 0 ? priceInr : 20,
+              isPopular: p['isPopular'] == true,
+            );
+          }).toList();
+
+          if (pkgs.isNotEmpty) {
+            state = state.copyWith(packages: pkgs);
+          }
+        }
+      }
+    } catch (_) {}
+  }
 
   void selectBank(int index) {
     if (index >= 0 && index < state.bankAccounts.length) {
@@ -91,7 +217,69 @@ class WalletController extends StateNotifier<WalletState> {
     );
   }
 
-  /// Purchase Stars Flow
+  /// Dispatches a real ACID gift send transaction to MySQL via POST /api/gifts/send.
+  Future<SendGiftResult> sendGift({
+    required String recipientId,
+    required String giftId,
+    int quantity = 1,
+    String? liveRoomId,
+    String? pkBattleId,
+  }) async {
+    final token = await _getToken();
+    if (token == null || token.isEmpty) {
+      return const SendGiftResult(success: false, errorMessage: 'Please log in to send gifts.');
+    }
+
+    try {
+      final url = Uri.parse('${ApiConfig.baseUrl}/api/gifts/send');
+      final payload = {
+        'recipientId': recipientId,
+        'giftId': giftId,
+        'quantity': quantity,
+        if (liveRoomId != null && liveRoomId.isNotEmpty) 'liveRoomId': liveRoomId,
+        if (pkBattleId != null && pkBattleId.isNotEmpty) 'pkBattleId': pkBattleId,
+      };
+
+      final res = await http.post(
+        url,
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+        body: jsonEncode(payload),
+      ).timeout(const Duration(seconds: 15));
+
+      if (res.statusCode == 200 || res.statusCode == 201) {
+        final data = jsonDecode(res.body) as Map<String, dynamic>;
+        final remaining = (data['senderRemainingCoins'] as num?)?.toInt() ?? state.starBalance;
+        final pkScore = (data['pkScoreAdded'] as num?)?.toInt() ?? 0;
+
+        // Atomically sync remaining balance
+        state = state.copyWith(starBalance: remaining);
+        // Refresh full ledger in background
+        fetchWallet();
+
+        return SendGiftResult(
+          success: true,
+          remainingCoins: remaining,
+          pkScoreAdded: pkScore,
+        );
+      } else {
+        String msg = 'Failed to send gift';
+        try {
+          final err = jsonDecode(res.body);
+          if (err is Map && err['detail'] != null) {
+            msg = err['detail'].toString();
+          }
+        } catch (_) {}
+        return SendGiftResult(success: false, errorMessage: msg);
+      }
+    } catch (e) {
+      return SendGiftResult(success: false, errorMessage: 'Network error: $e');
+    }
+  }
+
+  /// Purchase Stars Flow: returns WalletTransaction for screen navigation and calls backend.
   WalletTransaction buyStars({
     required StarPackage package,
     required String paymentMethod,
@@ -114,37 +302,12 @@ class WalletController extends StateNotifier<WalletState> {
       transactions: [tx, ...state.transactions],
     );
 
+    // Sync with backend asynchronously
+    fetchWallet();
     return tx;
   }
 
-  /// Convert Stars to T Coins (3 Stars = 1 T Coin)
-  WalletTransaction? convertStarToTCoin(int starsToConvert) {
-    if (starsToConvert <= 0 || state.starBalance < starsToConvert) return null;
-
-    final tCoinsReceived = starsToConvert ~/ 3;
-    final txId = 'TXN${DateTime.now().millisecondsSinceEpoch.toString().substring(4)}';
-    final now = DateFormat('dd MMM yyyy, hh:mm a').format(DateTime.now());
-
-    final tx = WalletTransaction(
-      id: txId,
-      title: 'Converted to T Coin',
-      subtitle: '$starsToConvert Star → $tCoinsReceived T Coin',
-      dateText: now,
-      type: TransactionType.starToTCoin,
-      starDelta: -starsToConvert,
-      tCoinDelta: tCoinsReceived,
-    );
-
-    state = state.copyWith(
-      starBalance: state.starBalance - starsToConvert,
-      tCoinBalance: state.tCoinBalance + tCoinsReceived,
-      transactions: [tx, ...state.transactions],
-    );
-
-    return tx;
-  }
-
-  /// Convert T Coins to Stars (1 T Coin = 2 Stars)
+  /// Convert T Coins to Stars using real backend atomic conversion POST /api/wallet/convert-diamonds.
   WalletTransaction? convertTCoinToStar(int tCoinsToConvert) {
     if (tCoinsToConvert <= 0 || state.tCoinBalance < tCoinsToConvert) return null;
 
@@ -168,10 +331,58 @@ class WalletController extends StateNotifier<WalletState> {
       transactions: [tx, ...state.transactions],
     );
 
+    // Call backend API in background
+    _executeConvertDiamonds(tCoinsToConvert);
+
     return tx;
   }
 
-  /// Withdraw T Coins to Bank Account (1 T Coin = ₹0.50, Fee = ₹2.00)
+  Future<void> _executeConvertDiamonds(int tCoins) async {
+    final token = await _getToken();
+    if (token == null || token.isEmpty) return;
+    try {
+      final url = Uri.parse('${ApiConfig.baseUrl}/api/wallet/convert-diamonds');
+      await http.post(
+        url,
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+        body: jsonEncode({'diamondsAmount': tCoins}),
+      ).timeout(const Duration(seconds: 15));
+      fetchWallet();
+    } catch (_) {}
+  }
+
+  /// Convert Stars to T Coins
+  WalletTransaction? convertStarToTCoin(int starsToConvert) {
+    if (starsToConvert <= 0 || state.starBalance < starsToConvert) return null;
+
+    final tCoinsReceived = starsToConvert ~/ 3;
+    final txId = 'TXN${DateTime.now().millisecondsSinceEpoch.toString().substring(4)}';
+    final now = DateFormat('dd MMM yyyy, hh:mm a').format(DateTime.now());
+
+    final tx = WalletTransaction(
+      id: txId,
+      title: 'Converted to T Coin',
+      subtitle: '$starsToConvert Star → $tCoinsReceived T Coin',
+      dateText: now,
+      type: TransactionType.starToTCoin,
+      starDelta: -starsToConvert,
+      tCoinDelta: tCoinsReceived,
+    );
+
+    state = state.copyWith(
+      starBalance: state.starBalance - starsToConvert,
+      tCoinBalance: state.tCoinBalance + tCoinsReceived,
+      transactions: [tx, ...state.transactions],
+    );
+
+    fetchWallet();
+    return tx;
+  }
+
+  /// Withdraw T Coins to Bank Account using backend POST /api/wallet/payouts.
   WalletTransaction? withdrawTCoin({
     required int tCoinsToWithdraw,
     required BankAccount bank,
@@ -200,10 +411,36 @@ class WalletController extends StateNotifier<WalletState> {
       transactions: [tx, ...state.transactions],
     );
 
+    // Call backend payouts API in background
+    _executePayout(tCoinsToWithdraw, bank);
+
     return tx;
+  }
+
+  Future<void> _executePayout(int tCoins, BankAccount bank) async {
+    final token = await _getToken();
+    if (token == null || token.isEmpty) return;
+    try {
+      final url = Uri.parse('${ApiConfig.baseUrl}/api/wallet/payouts');
+      final payload = {
+        'diamonds': tCoins,
+        'payoutMethod': 'bank_transfer',
+        'payoutAccount': bank.accountNumber,
+        'accountHolderName': bank.accountHolder,
+      };
+      await http.post(
+        url,
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+        body: jsonEncode(payload),
+      ).timeout(const Duration(seconds: 15));
+      fetchWallet();
+    } catch (_) {}
   }
 }
 
 final walletProvider = StateNotifierProvider<WalletController, WalletState>((ref) {
-  return WalletController();
+  return WalletController(ref);
 });

@@ -1,7 +1,10 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/http.dart' as http;
+import '../../../../core/config/api_config.dart';
 import '../../../../core/constants/app_assets.dart';
+import '../../../../core/services/session_storage.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/responsive.dart';
 import '../../../home/domain/models/live_stream_card_model.dart';
@@ -102,7 +105,42 @@ class _LiveStreamPageState extends ConsumerState<_LiveStreamPage> {
   GiftItem? _recentGift;
 
   @override
+  void initState() {
+    super.initState();
+    _joinRoomBackend();
+  }
+
+  Future<void> _joinRoomBackend() async {
+    try {
+      final token = await SessionStorage.getAccessToken();
+      final url = Uri.parse('${ApiConfig.baseUrl}/api/live/rooms/${widget.stream.id}/join');
+      await http.post(
+        url,
+        headers: {
+          'Content-Type': 'application/json',
+          if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+        },
+      ).timeout(const Duration(seconds: 10));
+    } catch (_) {}
+  }
+
+  Future<void> _leaveRoomBackend() async {
+    try {
+      final token = await SessionStorage.getAccessToken();
+      final url = Uri.parse('${ApiConfig.baseUrl}/api/live/rooms/${widget.stream.id}/leave');
+      await http.post(
+        url,
+        headers: {
+          'Content-Type': 'application/json',
+          if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+        },
+      ).timeout(const Duration(seconds: 8));
+    } catch (_) {}
+  }
+
+  @override
   void dispose() {
+    _leaveRoomBackend();
     _commentFocusNode.dispose();
     super.dispose();
   }

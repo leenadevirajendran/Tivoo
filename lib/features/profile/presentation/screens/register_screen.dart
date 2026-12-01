@@ -11,6 +11,7 @@ import '../../../../core/widgets/tivoo_logo.dart';
 import '../../../auth/presentation/controllers/auth_controller.dart';
 import '../../../auth/presentation/widgets/auth_text_field.dart';
 import '../../../auth/presentation/screens/login_screen.dart';
+import '../../../root/presentation/main_navigation_screen.dart';
 
 class RegisterScreen extends ConsumerStatefulWidget {
   const RegisterScreen({super.key});
@@ -148,14 +149,14 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen>
           Navigator.of(dialogCtx).pop();
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-              content: Text('Account verified successfully! Please log in.'),
+              content: Text('🎉 Welcome to Tivoo! You are now logged in.'),
               backgroundColor: Colors.green,
               duration: Duration(seconds: 3),
             ),
           );
           Navigator.of(context).pushReplacement(
             MaterialPageRoute(
-              builder: (_) => LoginScreen(initialEmail: email),
+              builder: (_) => const MainNavigationScreen(),
             ),
           );
         },

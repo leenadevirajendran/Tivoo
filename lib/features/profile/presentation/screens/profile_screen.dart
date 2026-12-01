@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
@@ -36,6 +37,16 @@ class ProfileScreen extends ConsumerStatefulWidget {
 
 class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   bool _isViewingDrafts = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (widget.streamer == null) {
+        ref.read(profileControllerProvider.notifier).fetchMyProfile();
+      }
+    });
+  }
 
   static const _draftsFolder = ProfileVideo(AppAssets.draft1, isDraftFolder: true);
 
@@ -270,8 +281,15 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     EditProfileDialog.show(
       context,
       profile: ref.read(profileControllerProvider).profile,
-      onSave: ({required String name, required String username, required String bio, required String aboutMe}) {
-        controller.updateProfile(name: name, username: username, bio: bio, aboutMe: aboutMe);
+      onSave: ({required String name, required String username, required String bio, required String aboutMe}) async {
+        final success = await controller.saveProfile(name: name, username: username, bio: bio, aboutMe: aboutMe);
+        if (mounted) {
+          if (success) {
+            _toast('Profile updated successfully! ✨');
+          } else {
+            _toast('Failed to update profile. Please check connection.');
+          }
+        }
       },
     );
   }
@@ -338,10 +356,17 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     Navigator.pop(ctx);
                     try {
                       final picker = ImagePicker();
-                      final picked = await picker.pickImage(source: ImageSource.gallery);
+                      final picked = await picker.pickImage(source: ImageSource.gallery, maxWidth: 1024, maxHeight: 1024, imageQuality: 85);
                       if (picked != null) {
-                        ref.read(profileControllerProvider.notifier).updateProfile(avatarUrl: picked.path);
-                        _toast('Profile picture updated from gallery! 📸');
+                        _toast('Uploading profile picture... ⏳');
+                        final success = await ref
+                            .read(profileControllerProvider.notifier)
+                            .uploadAvatar(File(picked.path));
+                        if (success) {
+                          _toast('Profile picture updated successfully! 📸');
+                        } else {
+                          _toast('Could not upload photo. Please try again.');
+                        }
                       }
                     } catch (e) {
                       _toast('Could not pick photo: $e');
@@ -359,10 +384,17 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     Navigator.pop(ctx);
                     try {
                       final picker = ImagePicker();
-                      final picked = await picker.pickImage(source: ImageSource.camera);
+                      final picked = await picker.pickImage(source: ImageSource.camera, maxWidth: 1024, maxHeight: 1024, imageQuality: 85);
                       if (picked != null) {
-                        ref.read(profileControllerProvider.notifier).updateProfile(avatarUrl: picked.path);
-                        _toast('Profile picture updated from camera! 📷');
+                        _toast('Uploading profile picture... ⏳');
+                        final success = await ref
+                            .read(profileControllerProvider.notifier)
+                            .uploadAvatar(File(picked.path));
+                        if (success) {
+                          _toast('Profile picture updated successfully! 📷');
+                        } else {
+                          _toast('Could not upload photo. Please try again.');
+                        }
                       }
                     } catch (e) {
                       _toast('Could not take photo: $e');

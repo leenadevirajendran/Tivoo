@@ -28,6 +28,35 @@ class LiveComment {
     this.isReported = false,
   });
 
+  factory LiveComment.fromJson(Map<String, dynamic> json, {String? baseUrl}) {
+    var avatar = json['userAvatar']?.toString() ?? json['authorAvatar']?.toString();
+    if (avatar != null && baseUrl != null && avatar.startsWith('/')) {
+      avatar = '$baseUrl$avatar';
+    }
+    final msgType = json['messageType']?.toString().toLowerCase() ?? 'chat';
+    LiveCommentType type = LiveCommentType.chat;
+    if (msgType == 'heart' || msgType == 'like') {
+      type = LiveCommentType.like;
+    } else if (msgType == 'gift') {
+      type = LiveCommentType.gift;
+    } else if (msgType == 'star') {
+      type = LiveCommentType.star;
+    }
+
+    return LiveComment(
+      id: json['id']?.toString() ?? '',
+      userName: json['userName']?.toString() ?? 'User',
+      userAvatarUrl: (avatar != null && avatar.isNotEmpty) ? avatar : null,
+      message: json['content']?.toString() ?? json['message']?.toString() ?? '',
+      timestamp: json['createdAt'] != null
+          ? (DateTime.tryParse(json['createdAt'].toString())?.toLocal() ?? DateTime.now())
+          : DateTime.now(),
+      type: type,
+      starsCount: (json['starsCount'] as num?)?.toInt(),
+      isReported: json['isReported'] == true,
+    );
+  }
+
   LiveComment copyWith({
     String? id,
     String? userName,

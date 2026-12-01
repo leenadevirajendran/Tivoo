@@ -21,6 +21,14 @@ class _MessagesInboxScreenState extends ConsumerState<MessagesInboxScreen> {
   MessageFilter _activeFilter = MessageFilter.all;
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      ref.read(messagesControllerProvider.notifier).fetchConversations();
+    });
+  }
+
+  @override
   void dispose() {
     _searchController.dispose();
     super.dispose();
