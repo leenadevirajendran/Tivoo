@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
@@ -7,17 +8,29 @@ import '../../../../core/services/session_storage.dart';
 import '../../auth/presentation/controllers/auth_controller.dart';
 import '../models/wallet_models.dart';
 
+String _generateUuidV4() {
+  final rng = Random.secure();
+  final bytes = List<int>.generate(16, (_) => rng.nextInt(256));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  final hex = bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+  return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-'
+      '${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
+}
+
 class SendGiftResult {
   final bool success;
   final String? errorMessage;
   final int remainingCoins;
-  final int pkScoreAdded;
+  final int? pkHostAScore;
+  final int? pkHostBScore;
 
   const SendGiftResult({
     required this.success,
     this.errorMessage,
     this.remainingCoins = 0,
-    this.pkScoreAdded = 0,
+    this.pkHostAScore,
+    this.pkHostBScore,
   });
 }
 
@@ -109,11 +122,12 @@ class WalletController extends StateNotifier<WalletState> {
 
       if (ledgerRes.statusCode == 200) {
         final ledgerData = jsonDecode(ledgerRes.body);
-        if (ledgerData is Map<String, dynamic> && ledgerData['items'] is List) {
-          transactionsList = (ledgerData['items'] as List).map((item) {
-            final txTypeStr = item['transactionType']?.toString() ?? '';
+        if (ledgerData is Map<String, dynamic> && ledgerData['entries'] is List) {
+          transactionsList = (ledgerData['entries'] as List).map((item) {
+            final entryType = item['entryType']?.toString() ?? '';
             final currency = item['currency']?.toString() ?? 'coins';
-            final amount = (item['amount'] as num?)?.toInt() ?? 0;
+            final delta = (item['deltaAmount'] as num?)?.toInt() ?? 0;
+            final absAmount = delta.abs();
             final desc = item['description']?.toString() ?? '';
             final rawDate = item['createdAt']?.toString();
             String dateText = 'Recent';
@@ -129,36 +143,43 @@ class WalletController extends StateNotifier<WalletState> {
             int? tCoinDelta;
             double? inrAmount;
 
-            if (txTypeStr == 'topup') {
+            if (entryType == 'topup') {
               type = TransactionType.starPurchase;
-              starDelta = amount;
-            } else if (txTypeStr == 'gift_sent') {
+              starDelta = delta;
+            } else if (entryType == 'gift_sent') {
               type = TransactionType.starPurchase;
-              starDelta = -amount;
-            } else if (txTypeStr == 'conversion') {
+              starDelta = delta;
+            } else if (entryType == 'gift_received') {
+              type = TransactionType.starToTCoin;
+              tCoinDelta = delta;
+            } else if (entryType == 'diamond_convert_debit' ||
+                entryType == 'coin_convert_credit' ||
+                entryType == 'conversion') {
+              type = TransactionType.tCoinToStar;
               if (currency == 'coins') {
-                type = TransactionType.tCoinToStar;
-                starDelta = amount;
+                starDelta = delta;
               } else {
-                type = TransactionType.starToTCoin;
-                tCoinDelta = amount;
+                tCoinDelta = delta;
               }
-            } else if (txTypeStr == 'payout_escrow' || txTypeStr == 'payout_settled') {
+            } else if (entryType == 'withdrawal_request' ||
+                entryType == 'withdrawal_refund' ||
+                entryType == 'payout_escrow' ||
+                entryType == 'payout_settled') {
               type = TransactionType.withdrawTCoin;
-              tCoinDelta = -amount;
-              inrAmount = amount * 0.50;
+              tCoinDelta = delta;
+              inrAmount = absAmount * 0.50;
             }
 
             return WalletTransaction(
               id: item['id']?.toString() ?? '',
-              title: desc.isNotEmpty ? desc : (txTypeStr.replaceAll('_', ' ').toUpperCase()),
-              subtitle: '$amount ${currency == 'coins' ? 'Stars' : 'T Coins'}',
+              title: desc.isNotEmpty ? desc : (entryType.replaceAll('_', ' ').toUpperCase()),
+              subtitle: '$absAmount ${currency == 'coins' ? 'Stars' : 'T Coins'}',
               dateText: dateText,
               type: type,
               starDelta: starDelta,
               tCoinDelta: tCoinDelta,
               inrAmount: inrAmount,
-              isPending: txTypeStr == 'payout_escrow',
+              isPending: entryType == 'withdrawal_request' || entryType == 'payout_escrow',
             );
           }).toList();
         }
@@ -184,7 +205,9 @@ class WalletController extends StateNotifier<WalletState> {
         final data = jsonDecode(res.body);
         if (data is Map<String, dynamic> && data['packages'] is List) {
           final pkgs = (data['packages'] as List).map((p) {
-            final coins = (p['coins'] as num?)?.toInt() ?? 100;
+            final coins = (p['totalCoins'] as num?)?.toInt() ??
+                (p['coinsAmount'] as num?)?.toInt() ??
+                100;
             final priceCents = (p['priceCents'] as num?)?.toInt() ?? 2000;
             final priceInr = (priceCents / 100).round();
             return StarPackage(
@@ -233,9 +256,10 @@ class WalletController extends StateNotifier<WalletState> {
     try {
       final url = Uri.parse('${ApiConfig.baseUrl}/api/gifts/send');
       final payload = {
-        'recipientId': recipientId,
+        'receiverId': recipientId,
         'giftId': giftId,
         'quantity': quantity,
+        'idempotencyKey': _generateUuidV4(),
         if (liveRoomId != null && liveRoomId.isNotEmpty) 'liveRoomId': liveRoomId,
         if (pkBattleId != null && pkBattleId.isNotEmpty) 'pkBattleId': pkBattleId,
       };
@@ -251,8 +275,9 @@ class WalletController extends StateNotifier<WalletState> {
 
       if (res.statusCode == 200 || res.statusCode == 201) {
         final data = jsonDecode(res.body) as Map<String, dynamic>;
-        final remaining = (data['senderRemainingCoins'] as num?)?.toInt() ?? state.starBalance;
-        final pkScore = (data['pkScoreAdded'] as num?)?.toInt() ?? 0;
+        final remaining = (data['senderCoinsBalance'] as num?)?.toInt() ?? state.starBalance;
+        final pkHostAScore = (data['pkHostAScore'] as num?)?.toInt();
+        final pkHostBScore = (data['pkHostBScore'] as num?)?.toInt();
 
         // Atomically sync remaining balance
         state = state.copyWith(starBalance: remaining);
@@ -262,7 +287,8 @@ class WalletController extends StateNotifier<WalletState> {
         return SendGiftResult(
           success: true,
           remainingCoins: remaining,
-          pkScoreAdded: pkScore,
+          pkHostAScore: pkHostAScore,
+          pkHostBScore: pkHostBScore,
         );
       } else {
         String msg = 'Failed to send gift';
@@ -423,10 +449,14 @@ class WalletController extends StateNotifier<WalletState> {
     try {
       final url = Uri.parse('${ApiConfig.baseUrl}/api/wallet/payouts');
       final payload = {
-        'diamonds': tCoins,
+        'diamondsAmount': tCoins,
         'payoutMethod': 'bank_transfer',
-        'payoutAccount': bank.accountNumber,
-        'accountHolderName': bank.accountHolder,
+        'accountDetails': {
+          'bankName': bank.bankName,
+          'accountNumber': bank.accountNumber,
+          'ifscCode': bank.ifscCode,
+          'accountHolder': bank.accountHolder,
+        },
       };
       await http.post(
         url,
