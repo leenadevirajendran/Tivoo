@@ -68,7 +68,7 @@ class HomeHeader extends StatelessWidget {
           children: [
             // Logo scales down on narrow screens / large text instead of overflowing.
             ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: constraints.maxWidth * 0.38),
+              constraints: BoxConstraints(maxWidth: constraints.maxWidth * 0.30),
               child: const FittedBox(
                 fit: BoxFit.scaleDown,
                 alignment: Alignment.centerLeft,
@@ -163,12 +163,12 @@ class _SearchPill extends StatelessWidget {
         padding: const EdgeInsets.all(1.2),
         decoration: neonBorder(radius: height / 2, colors: LuxeColors.goldToNeon, glow: 10),
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 10),
           decoration: neonFill(radius: height / 2),
           child: const Row(
             children: [
-              Icon(Icons.search_rounded, color: LuxeColors.gold, size: 20),
-              SizedBox(width: 8),
+              Icon(Icons.search_rounded, color: LuxeColors.gold, size: 18),
+              SizedBox(width: 6),
               Expanded(
                 child: Text(
                   'Search',
