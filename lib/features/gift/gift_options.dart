@@ -860,13 +860,13 @@ class GiftCatalog {
       tagline: 'Fresh Floral Bouquet of Joy',
     ),
 
-    // 🏎️ 9. Super Car (500 Stars - Backward Compatibility)
+    // 🏎️ 9. Super Car (800 Stars - Backward Compatibility)
     GiftItem(
       id: 'gift_super_car',
       name: 'Super Car',
       icon: '🏎️',
       imageAssetPath: AppAssets.giftSuperCar,
-      diamonds: 500,
+      diamonds: 800,
       category: 'Popular',
       tagline: 'Turbocharged Moving Supercar',
     ),
@@ -904,14 +904,14 @@ class GiftCatalog {
       tagline: 'Throne of Stars & Sovereign Rule',
     ),
 
-    // 🌹 13. Roses (100,000 Stars)
+    // 🌹 13. Roses (1,000 Stars)
     GiftItem(
       id: 'gift_ani10_roses',
       name: 'Roses',
       icon: '🌹',
       imageAssetPath: AppAssets.rosesStreamHero,
-      diamonds: 100000,
-      category: 'Romantic',
+      diamonds: 1000,
+      category: 'Love',
       tagline: 'Bloom, Spread, Touch Hearts',
     ),
 
