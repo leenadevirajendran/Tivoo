@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../controllers/star_wallet_controller.dart';
+import '../../../wallet/controllers/wallet_controller.dart';
 import 'purchase_stars_sheet.dart';
 
 class StarUpBottomSheet extends ConsumerStatefulWidget {
@@ -40,7 +40,7 @@ class _StarUpBottomSheetState extends ConsumerState<StarUpBottomSheet> {
   void _handleStarTap(int multiplier) {
     setState(() => _selectedMultiplier = multiplier);
 
-    final wallet = ref.read(starWalletProvider);
+    final wallet = ref.read(walletProvider);
     if (wallet.starBalance < multiplier) {
       // User has 0 or insufficient stars -> prompt and open Dollar purchase sheet!
       ScaffoldMessenger.of(context).showSnackBar(
@@ -66,39 +66,33 @@ class _StarUpBottomSheetState extends ConsumerState<StarUpBottomSheet> {
       );
       _openPurchaseSheet();
     } else {
-      // User has enough stars -> send to streamer!
-      final success = ref
-          .read(starWalletProvider.notifier)
-          .sendStars(multiplier);
-
-      if (success) {
-        widget.onSendStars?.call(multiplier);
-        Navigator.of(context).pop();
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            backgroundColor: const Color(0xFF1E1E2E),
-            behavior: SnackBarBehavior.floating,
-            shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14)),
-            content: Row(
-              children: [
-                const Icon(Icons.star_rounded, color: Color(0xFFFFD700)),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    'Sent $multiplier Star${multiplier > 1 ? 's' : ''} to ${widget.streamerName}! ⭐✨',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w600,
-                    ),
+      // Server owns coin deductions; trigger callback without local balance mutation.
+      widget.onSendStars?.call(multiplier);
+      Navigator.of(context).pop();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: const Color(0xFF1E1E2E),
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14)),
+          content: Row(
+            children: [
+              const Icon(Icons.star_rounded, color: Color(0xFFFFD700)),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Sent $multiplier Star${multiplier > 1 ? 's' : ''} to ${widget.streamerName}! ⭐✨',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
-              ],
-            ),
-            duration: const Duration(seconds: 2),
+              ),
+            ],
           ),
-        );
-      }
+          duration: const Duration(seconds: 2),
+        ),
+      );
     }
   }
 
@@ -108,7 +102,7 @@ class _StarUpBottomSheetState extends ConsumerState<StarUpBottomSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final wallet = ref.watch(starWalletProvider);
+    final wallet = ref.watch(walletProvider);
     final bottomPadding = MediaQuery.paddingOf(context).bottom;
 
     return Container(
@@ -137,9 +131,11 @@ class _StarUpBottomSheetState extends ConsumerState<StarUpBottomSheet> {
       ),
       child: SafeArea(
         top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
+        child: SingleChildScrollView(
+          physics: const BouncingScrollPhysics(),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
             // 1. Drag Handle
             Center(
               child: Container(
@@ -284,6 +280,7 @@ class _StarUpBottomSheetState extends ConsumerState<StarUpBottomSheet> {
               ),
             ),
           ],
+        ),
         ),
       ),
     );

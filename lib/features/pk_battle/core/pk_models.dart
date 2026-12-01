@@ -5,6 +5,8 @@ import '../../../core/constants/app_assets.dart';
 
 /// One side of the PK battle.
 class PkHost {
+  final String id;
+  final String? roomId;
   final String name;
   final String handle;
   final String bio;
@@ -16,6 +18,8 @@ class PkHost {
   final String? coverUrl;
 
   const PkHost({
+    this.id = '',
+    this.roomId,
     required this.name,
     required this.avatarAsset,
     required this.videoAsset,
@@ -28,6 +32,8 @@ class PkHost {
   });
 
   PkHost copyWith({
+    String? id,
+    String? roomId,
     String? name,
     String? avatarAsset,
     String? videoAsset,
@@ -37,6 +43,8 @@ class PkHost {
     String? coverUrl,
   }) {
     return PkHost(
+      id: id ?? this.id,
+      roomId: roomId ?? this.roomId,
       name: name ?? this.name,
       avatarAsset: avatarAsset ?? this.avatarAsset,
       videoAsset: videoAsset ?? this.videoAsset,
@@ -112,6 +120,8 @@ class PkMatch {
     return PkMatch(
       id: json['id']?.toString() ?? '',
       left: PkHost(
+        id: hostA['id']?.toString() ?? '',
+        roomId: hostA['roomId']?.toString(),
         name: hostA['name']?.toString() ?? 'Host A',
         avatarAsset: avatarA.isNotEmpty ? avatarA : AppAssets.avatarNeha,
         videoAsset: AppAssets.video1,
@@ -121,6 +131,8 @@ class PkMatch {
         coverUrl: coverA.isNotEmpty ? coverA : null,
       ),
       right: PkHost(
+        id: hostB['id']?.toString() ?? '',
+        roomId: hostB['roomId']?.toString(),
         name: hostB['name']?.toString() ?? 'Host B',
         avatarAsset: avatarB.isNotEmpty ? avatarB : AppAssets.avatarArun,
         videoAsset: AppAssets.video2,

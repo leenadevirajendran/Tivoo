@@ -209,7 +209,11 @@ class _HomeReelCardState extends State<HomeReelCard> with SingleTickerProviderSt
   }
 
   void _handleGiftTap() {
-    GiftBottomSheet.show(context, (gift) {
+    GiftBottomSheet.show(
+      context,
+      receiverId: widget.stream.userId,
+      liveRoomId: widget.stream.id,
+      (gift) {
       setState(() {
         _comments.add(
           LiveComment(

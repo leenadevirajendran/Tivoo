@@ -461,10 +461,10 @@ class _Look {
   };
 
   static _Look of(GiftItem gift) {
-    final featured = _featured[gift.id];
+    final featured = _featured[gift.code ?? gift.id] ?? _featured[gift.id];
     if (featured != null) return featured;
 
-    final key = '${gift.id} ${gift.name}'.toLowerCase();
+    final key = '${gift.code ?? ''} ${gift.id} ${gift.name}'.toLowerCase();
     bool has(String s) => key.contains(s);
     if (has('fox') || has('kitsune')) {
       return const _Look(

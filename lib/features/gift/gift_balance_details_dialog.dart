@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../live_stream/presentation/controllers/star_wallet_controller.dart';
+import '../wallet/controllers/wallet_controller.dart';
 
 /// Modal dialog that appears after a gift 3D animation ends, showing:
 /// - Gift sent details (artwork, name, quantity, recipient)
@@ -71,7 +71,7 @@ class GiftBalanceDetailsDialog extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final wallet = ref.watch(starWalletProvider);
+    final wallet = ref.watch(walletProvider);
     final String giftName = gift.name ?? 'Gift';
     final String giftIcon = gift.icon ?? '🎁';
     final String? giftAsset = gift.imageAssetPath;

@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../live_stream/presentation/controllers/star_wallet_controller.dart';
 import '../wallet/controllers/wallet_controller.dart';
 import 'realistic_3d_star.dart';
 
@@ -330,21 +329,19 @@ class _BuyStarsScreenState extends ConsumerState<BuyStarsScreen> {
                                 await Future.delayed(const Duration(milliseconds: 400));
                                 if (!modalContext.mounted) return;
 
-                                // Credit star balance in live stream controller
-                                try {
-                                  ref.read(starWalletProvider.notifier).creditStars(
-                                        pack.stars,
-                                        reason: 'Coins Pack Purchase',
-                                      );
-                                } catch (_) {}
-
-                                // Synchronize wallet provider if active
+                                // Submit purchase verification via WalletController (server owns balance)
                                 try {
                                   final walletNotifier = ref.read(walletProvider.notifier);
-                                  final pkg = WalletController.packages.firstWhere(
-                                    (p) => p.starsCount == pack.stars,
-                                    orElse: () => WalletController.packages.first,
-                                  );
+                                  final packages = ref.read(walletProvider).packages;
+                                  final pkg = packages.isNotEmpty
+                                      ? packages.firstWhere(
+                                          (p) => p.starsCount == pack.stars,
+                                          orElse: () => packages.first,
+                                        )
+                                      : WalletController.packages.firstWhere(
+                                          (p) => p.starsCount == pack.stars,
+                                          orElse: () => WalletController.packages.first,
+                                        );
                                   walletNotifier.buyStars(package: pkg, paymentMethod: selectedMethod);
                                 } catch (_) {}
 
@@ -544,16 +541,16 @@ class _BuyStarsScreenState extends ConsumerState<BuyStarsScreen> {
     // Proportional hero banner sizing based on device height
     final heroHeight = (screenHeight * (screenHeight < 600 ? 0.22 : 0.28)).clamp(160.0, 240.0);
 
-    // Watch live star balance from riverpod, with fallback
+    // Watch live star balance from walletProvider
     int liveBalance;
     try {
-      final walletState = ref.watch(starWalletProvider);
+      final walletState = ref.watch(walletProvider);
       liveBalance = walletState.starBalance;
       if (liveBalance == 0 && widget.currentBalance != null && widget.currentBalance! > 0) {
         liveBalance = widget.currentBalance!;
       }
     } catch (_) {
-      liveBalance = widget.currentBalance ?? 1000000;
+      liveBalance = widget.currentBalance ?? 0;
     }
 
     return Scaffold(

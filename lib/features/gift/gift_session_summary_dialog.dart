@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../live_stream/presentation/controllers/star_wallet_controller.dart';
+import '../wallet/controllers/wallet_controller.dart';
 
 /// Modal dialog or banner shown when a PK Battle or Chat Room ends, summarizing:
 /// - Total gifts sent by the user during that battle/room
@@ -70,7 +70,7 @@ class GiftSessionSummaryDialog extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final wallet = ref.watch(starWalletProvider);
+    final wallet = ref.watch(walletProvider);
     final mq = MediaQuery.of(context);
     final screenWidth = mq.size.width;
     final screenHeight = mq.size.height;

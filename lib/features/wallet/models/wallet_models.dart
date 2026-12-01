@@ -1,3 +1,5 @@
+import '../../gift/gift_options.dart';
+
 enum TransactionType {
   starPurchase,
   starToTCoin,
@@ -80,6 +82,9 @@ class WalletState {
   final bool isLoading;
   final String? errorMessage;
   final List<StarPackage> packages;
+  final List<GiftItem> gifts;
+  final bool isLoadingGifts;
+  final String? giftsError;
 
   const WalletState({
     required this.starBalance,
@@ -90,6 +95,9 @@ class WalletState {
     this.isLoading = false,
     this.errorMessage,
     this.packages = const [],
+    this.gifts = const [],
+    this.isLoadingGifts = false,
+    this.giftsError,
   });
 
   BankAccount? get primaryBank =>
@@ -99,6 +107,8 @@ class WalletState {
 
   String get formattedStarBalance =>
       starBalance.toString().replaceAllMapped(RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'), (m) => '${m[1]},');
+
+  String get formattedBalance => formattedStarBalance;
 
   String get formattedTCoinBalance =>
       tCoinBalance.toString().replaceAllMapped(RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'), (m) => '${m[1]},');
@@ -114,6 +124,10 @@ class WalletState {
     bool? isLoading,
     String? errorMessage,
     List<StarPackage>? packages,
+    List<GiftItem>? gifts,
+    bool? isLoadingGifts,
+    String? giftsError,
+    bool clearGiftsError = false,
   }) {
     return WalletState(
       starBalance: starBalance ?? this.starBalance,
@@ -124,6 +138,9 @@ class WalletState {
       isLoading: isLoading ?? this.isLoading,
       errorMessage: errorMessage ?? this.errorMessage,
       packages: packages ?? this.packages,
+      gifts: gifts ?? this.gifts,
+      isLoadingGifts: isLoadingGifts ?? this.isLoadingGifts,
+      giftsError: clearGiftsError ? null : (giftsError ?? this.giftsError),
     );
   }
 }

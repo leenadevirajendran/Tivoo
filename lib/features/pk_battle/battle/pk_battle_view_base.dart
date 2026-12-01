@@ -462,6 +462,17 @@ abstract class PkBattleViewState<T extends PkBattleView> extends ConsumerState<T
       (gift) => _sendGift(_playable(gift), 1, left.name),
       recipients: [left.name, right.name],
       initialRecipient: left.name,
+      receiverId: left.id,
+      recipientIds: {
+        left.name: left.id,
+        right.name: right.id,
+      },
+      liveRoomId: left.roomId,
+      recipientRoomIds: {
+        if (left.roomId != null) left.name: left.roomId!,
+        if (right.roomId != null) right.name: right.roomId!,
+      },
+      pkBattleId: widget.feedItem.match.id,
       onGiftWithQuantitySelected: (gift, quantity) => _sendGift(_playable(gift), quantity, left.name),
       onGiftWithRecipientSelected: (gift, quantity, recipient) => _sendGift(_playable(gift), quantity, recipient),
     );
@@ -489,6 +500,7 @@ abstract class PkBattleViewState<T extends PkBattleView> extends ConsumerState<T
 
   GiftItem _playable(store.GiftItem gift) => GiftItem(
     id: _animatedGiftIds[gift.name] ?? gift.id,
+    code: gift.code,
     name: gift.name,
     icon: gift.icon,
     imageAssetPath: gift.imageAssetPath,

@@ -143,6 +143,7 @@ class _ChatRoomPartyScreenState extends ConsumerState<ChatRoomPartyScreen> {
             if (avatar.startsWith('/')) avatar = '${ApiConfig.baseUrl}$avatar';
             return ChatRoom(
               id: r['id']?.toString() ?? '',
+              hostId: r['hostId']?.toString(),
               hostName: r['hostName']?.toString() ?? 'Host',
               tagline: r['title']?.toString() ?? 'Live Audio Party',
               tag: r['category']?.toString() ?? 'Party',
@@ -781,6 +782,8 @@ class _ChatRoomPartyScreenState extends ConsumerState<ChatRoomPartyScreen> {
       (GiftItem gift) => _sendChatRoomGift(gift, 1, defaultRecipient),
       recipients: activeRecipients,
       initialRecipient: defaultRecipient,
+      receiverId: _room.hostId,
+      liveRoomId: _room.id,
       onGiftWithQuantitySelected: (gift, qty) => _sendChatRoomGift(gift, qty, defaultRecipient),
       onGiftWithRecipientSelected: (gift, qty, recipient) => _sendChatRoomGift(gift, qty, recipient),
     );

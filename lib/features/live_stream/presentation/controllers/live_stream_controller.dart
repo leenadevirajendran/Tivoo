@@ -284,13 +284,7 @@ class LiveStreamController extends StateNotifier<LiveStreamState> {
       likesCount: state.likesCount + (gift.diamonds * 2),
       commentsCount: state.commentsCount + 1,
     );
-
-    _wsClient?.send({
-      'type': 'gift',
-      'giftId': gift.id,
-      'giftName': gift.name,
-      'diamonds': gift.diamonds,
-    });
+    // Gift ledger deduction and server room broadcast are handled by POST /api/gifts/send.
   }
 
   @override

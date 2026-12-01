@@ -36,6 +36,7 @@ enum GiftAnimationType {
 /// audio party rooms, and 24/7 live feeds.
 class GiftItem {
   final String id;
+  final String? code;
   final String name;
   final String icon;
   final String? imageAssetPath;
@@ -49,6 +50,7 @@ class GiftItem {
 
   const GiftItem({
     required this.id,
+    this.code,
     required this.name,
     required this.icon,
     this.imageAssetPath,
@@ -94,7 +96,7 @@ class GiftItem {
   /// Resolves the animation type for this gift.
   GiftAnimationType get animationType {
     if (animationTypeOverride != null) return animationTypeOverride!;
-    final idLower = id.toLowerCase();
+    final idLower = (code ?? id).toLowerCase();
     final nameLower = name.toLowerCase();
 
     if (idLower.contains('fox') || nameLower.contains('fox') || idLower.contains('kitsune')) {
@@ -234,6 +236,7 @@ class GiftItem {
 
   GiftItem copyWith({
     String? id,
+    String? code,
     String? name,
     String? icon,
     String? imageAssetPath,
@@ -247,6 +250,7 @@ class GiftItem {
   }) {
     return GiftItem(
       id: id ?? this.id,
+      code: code ?? this.code,
       name: name ?? this.name,
       icon: icon ?? this.icon,
       imageAssetPath: imageAssetPath ?? this.imageAssetPath,
@@ -263,6 +267,7 @@ class GiftItem {
   Map<String, dynamic> toMap() {
     return {
       'id': id,
+      'code': code,
       'name': name,
       'icon': icon,
       'imageAssetPath': imageAssetPath,
@@ -278,6 +283,7 @@ class GiftItem {
   factory GiftItem.fromMap(Map<String, dynamic> map) {
     return GiftItem(
       id: map['id'] as String,
+      code: map['code'] as String?,
       name: map['name'] as String,
       icon: map['icon'] as String,
       imageAssetPath: map['imageAssetPath'] as String?,
@@ -984,72 +990,127 @@ class GiftCatalog {
     }
   }
 
-  /// Filter gifts by selected category tab
-  static List<GiftItem> filterByCategory(String category) {
+  /// Maps a backend `GiftItemResponse` JSON object to a [GiftItem] by matching `code`
+  /// to local asset artwork and animation metadata.
+  static GiftItem fromServerJson(Map<String, dynamic> json) {
+    final id = json['id']?.toString() ?? '';
+    final code = json['code']?.toString() ?? '';
+    final localMatch = findById(code) ?? findByName(json['name']?.toString() ?? '');
+    final animUrl = json['animationUrl']?.toString() ?? '';
+
+    String? imagePath = localMatch?.imageAssetPath;
+    String? lottiePath = localMatch?.lottieAssetPath;
+    String? videoPath = localMatch?.videoAssetPath;
+
+    if (animUrl.isNotEmpty) {
+      final lower = animUrl.toLowerCase();
+      if (lower.endsWith('.lottie') || lower.endsWith('.json')) {
+        lottiePath ??= animUrl;
+        imagePath ??= animUrl;
+      } else if (lower.endsWith('.mp4')) {
+        videoPath ??= animUrl;
+      } else if (animUrl.startsWith('assets/')) {
+        imagePath ??= animUrl;
+      }
+    }
+
+    return GiftItem(
+      id: id,
+      code: code.isNotEmpty ? code : localMatch?.id,
+      name: json['name']?.toString() ?? localMatch?.name ?? 'Gift',
+      icon: (json['icon']?.toString().isNotEmpty == true)
+          ? json['icon'].toString()
+          : (localMatch?.icon ?? '🎁'),
+      imageAssetPath: imagePath,
+      lottieAssetPath: lottiePath,
+      videoAssetPath: videoPath,
+      diamonds: (json['coinCost'] as num?)?.toInt() ?? localMatch?.diamonds ?? 0,
+      category: json['category']?.toString() ?? localMatch?.category ?? 'Popular',
+      tagline: json['tagline']?.toString() ?? localMatch?.tagline ?? '',
+      isSceneArt: localMatch?.isSceneArt ?? false,
+      animationTypeOverride: localMatch?.animationTypeOverride,
+    );
+  }
+
+  /// Filters an arbitrary list of gifts (e.g. loaded from `GET /api/gifts`) by tab category.
+  static List<GiftItem> filterListByCategory(List<GiftItem> source, String category) {
+    String keyFor(GiftItem g) => (g.code ?? g.id).toLowerCase();
     switch (category) {
       case 'Popular':
-        return allGifts
-            .where((g) =>
-                g.category == 'Popular' ||
-                g.id.contains('crown') ||
-                g.id.contains('horse') ||
-                g.id.contains('car') ||
-                g.id.contains('whale') ||
-                g.id.contains('rose') ||
-                g.id.contains('ufo') ||
-                g.id.contains('search') ||
-                g.id.contains('fox') ||
-                g.id.contains('dragon') ||
-                g.id.contains('bunny') ||
-                g.id.contains('target'))
+        return source
+            .where((g) {
+              final k = keyFor(g);
+              return g.category == 'Popular' ||
+                  k.contains('crown') ||
+                  k.contains('horse') ||
+                  k.contains('car') ||
+                  k.contains('whale') ||
+                  k.contains('rose') ||
+                  k.contains('ufo') ||
+                  k.contains('search') ||
+                  k.contains('fox') ||
+                  k.contains('dragon') ||
+                  k.contains('bunny') ||
+                  k.contains('target');
+            })
             .toList();
 
       case 'Love':
-        return allGifts
-            .where((g) =>
-                g.category == 'Love' ||
-                g.id.contains('castle') ||
-                g.id.contains('wings') ||
-                g.id.contains('vehicle') ||
-                g.id.contains('roses') ||
-                g.id.contains('love') ||
-                g.id.contains('bunny') ||
-                g.id.contains('target'))
+        return source
+            .where((g) {
+              final k = keyFor(g);
+              return g.category == 'Love' ||
+                  k.contains('castle') ||
+                  k.contains('wings') ||
+                  k.contains('vehicle') ||
+                  k.contains('roses') ||
+                  k.contains('love') ||
+                  k.contains('bunny') ||
+                  k.contains('target');
+            })
             .toList();
 
       case 'Luxury':
       case 'Premium':
-        return allGifts.where((g) => g.diamonds >= 1000).toList();
+        return source.where((g) => g.diamonds >= 1000).toList();
 
       case 'Romantic':
-        return allGifts
-            .where((g) =>
-                g.category == 'Romantic' ||
-                g.id.contains('roses') ||
-                g.id.contains('rose') ||
-                g.id.contains('flower') ||
-                g.id.contains('castle') ||
-                g.id.contains('bunny') ||
-                g.id.contains('target'))
+        return source
+            .where((g) {
+              final k = keyFor(g);
+              return g.category == 'Romantic' ||
+                  k.contains('roses') ||
+                  k.contains('rose') ||
+                  k.contains('flower') ||
+                  k.contains('castle') ||
+                  k.contains('bunny') ||
+                  k.contains('target');
+            })
             .toList();
 
       case 'Special':
-        return allGifts
-            .where((g) =>
-                g.category == 'Special' ||
-                g.id.contains('throne') ||
-                g.id.contains('lion') ||
-                g.id.contains('dolphin') ||
-                g.id.contains('whale') ||
-                g.id.contains('ufo') ||
-                g.id.contains('search') ||
-                g.id.contains('fox') ||
-                g.id.contains('dragon'))
+        return source
+            .where((g) {
+              final k = keyFor(g);
+              return g.category == 'Special' ||
+                  k.contains('throne') ||
+                  k.contains('lion') ||
+                  k.contains('dolphin') ||
+                  k.contains('whale') ||
+                  k.contains('ufo') ||
+                  k.contains('search') ||
+                  k.contains('fox') ||
+                  k.contains('dragon');
+            })
             .toList();
 
       case 'All':
       default:
-        return allGifts;
+        return source;
     }
   }
+
+  /// Filter gifts by selected category tab
+  static List<GiftItem> filterByCategory(String category) =>
+      filterListByCategory(allGifts, category);
 }

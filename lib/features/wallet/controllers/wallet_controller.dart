@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import '../../../../core/config/api_config.dart';
 import '../../../../core/services/session_storage.dart';
 import '../../auth/presentation/controllers/auth_controller.dart';
+import '../../gift/gift_options.dart';
 import '../models/wallet_models.dart';
 
 String _generateUuidV4() {
@@ -58,6 +59,7 @@ class WalletController extends StateNotifier<WalletState> {
         ) {
     fetchWallet();
     fetchPackages();
+    fetchGifts();
   }
 
   static const List<StarPackage> defaultPackages = [
@@ -226,6 +228,45 @@ class WalletController extends StateNotifier<WalletState> {
     } catch (_) {}
   }
 
+  /// Fetches real virtual gift catalog from GET /api/gifts.
+  /// Never falls back to fake local gifts on error.
+  Future<void> fetchGifts() async {
+    state = state.copyWith(isLoadingGifts: true, clearGiftsError: true);
+    try {
+      final url = Uri.parse('${ApiConfig.baseUrl}/api/gifts');
+      final res = await http.get(url).timeout(const Duration(seconds: 15));
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        if (data is Map<String, dynamic> && data['gifts'] is List) {
+          final serverGifts = (data['gifts'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(GiftCatalog.fromServerJson)
+              .toList();
+          state = state.copyWith(
+            gifts: serverGifts,
+            isLoadingGifts: false,
+            clearGiftsError: true,
+          );
+          return;
+        }
+        state = state.copyWith(
+          isLoadingGifts: false,
+          giftsError: 'Invalid gift catalog response from server.',
+        );
+        return;
+      }
+      state = state.copyWith(
+        isLoadingGifts: false,
+        giftsError: 'Failed to load gifts (HTTP ${res.statusCode}).',
+      );
+    } catch (e) {
+      state = state.copyWith(
+        isLoadingGifts: false,
+        giftsError: 'Unable to reach server. Please try again.',
+      );
+    }
+  }
+
   void selectBank(int index) {
     if (index >= 0 && index < state.bankAccounts.length) {
       state = state.copyWith(selectedBankIndex: index);
@@ -305,7 +346,7 @@ class WalletController extends StateNotifier<WalletState> {
     }
   }
 
-  /// Purchase Stars Flow: returns WalletTransaction for screen navigation and calls backend.
+  /// Purchase Stars Flow: syncs wallet from backend without adding coins locally.
   WalletTransaction buyStars({
     required StarPackage package,
     required String paymentMethod,
@@ -321,14 +362,10 @@ class WalletController extends StateNotifier<WalletState> {
       type: TransactionType.starPurchase,
       starDelta: package.starsCount,
       inrAmount: package.priceInr.toDouble(),
+      isPending: true,
     );
 
-    state = state.copyWith(
-      starBalance: state.starBalance + package.starsCount,
-      transactions: [tx, ...state.transactions],
-    );
-
-    // Sync with backend asynchronously
+    // Never credit coins locally — refresh authoritative balance from server
     fetchWallet();
     return tx;
   }
@@ -337,7 +374,7 @@ class WalletController extends StateNotifier<WalletState> {
   WalletTransaction? convertTCoinToStar(int tCoinsToConvert) {
     if (tCoinsToConvert <= 0 || state.tCoinBalance < tCoinsToConvert) return null;
 
-    final starsReceived = tCoinsToConvert * 2;
+    final starsReceived = tCoinsToConvert;
     final txId = 'TXN${DateTime.now().millisecondsSinceEpoch.toString().substring(4)}';
     final now = DateFormat('dd MMM yyyy, hh:mm a').format(DateTime.now());
 
@@ -349,15 +386,10 @@ class WalletController extends StateNotifier<WalletState> {
       type: TransactionType.tCoinToStar,
       tCoinDelta: -tCoinsToConvert,
       starDelta: starsReceived,
+      isPending: true,
     );
 
-    state = state.copyWith(
-      tCoinBalance: state.tCoinBalance - tCoinsToConvert,
-      starBalance: state.starBalance + starsReceived,
-      transactions: [tx, ...state.transactions],
-    );
-
-    // Call backend API in background
+    // Let backend update authoritative balances
     _executeConvertDiamonds(tCoinsToConvert);
 
     return tx;
@@ -380,32 +412,10 @@ class WalletController extends StateNotifier<WalletState> {
     } catch (_) {}
   }
 
-  /// Convert Stars to T Coins
+  /// Reverse conversion is not supported server-side; sync authoritative balance without local mutation.
   WalletTransaction? convertStarToTCoin(int starsToConvert) {
-    if (starsToConvert <= 0 || state.starBalance < starsToConvert) return null;
-
-    final tCoinsReceived = starsToConvert ~/ 3;
-    final txId = 'TXN${DateTime.now().millisecondsSinceEpoch.toString().substring(4)}';
-    final now = DateFormat('dd MMM yyyy, hh:mm a').format(DateTime.now());
-
-    final tx = WalletTransaction(
-      id: txId,
-      title: 'Converted to T Coin',
-      subtitle: '$starsToConvert Star → $tCoinsReceived T Coin',
-      dateText: now,
-      type: TransactionType.starToTCoin,
-      starDelta: -starsToConvert,
-      tCoinDelta: tCoinsReceived,
-    );
-
-    state = state.copyWith(
-      starBalance: state.starBalance - starsToConvert,
-      tCoinBalance: state.tCoinBalance + tCoinsReceived,
-      transactions: [tx, ...state.transactions],
-    );
-
     fetchWallet();
-    return tx;
+    return null;
   }
 
   /// Withdraw T Coins to Bank Account using backend POST /api/wallet/payouts.
@@ -432,12 +442,7 @@ class WalletController extends StateNotifier<WalletState> {
       isPending: true,
     );
 
-    state = state.copyWith(
-      tCoinBalance: state.tCoinBalance - tCoinsToWithdraw,
-      transactions: [tx, ...state.transactions],
-    );
-
-    // Call backend payouts API in background
+    // Call backend payouts API and refresh authoritative balance
     _executePayout(tCoinsToWithdraw, bank);
 
     return tx;

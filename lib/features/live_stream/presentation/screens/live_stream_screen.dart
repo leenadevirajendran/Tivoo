@@ -156,8 +156,12 @@ class _LiveStreamPageState extends ConsumerState<_LiveStreamPage> {
   }
 
   void _handleGiftTap(LiveStreamController controller) {
-    GiftBottomSheet.show(context, (gift) {
-      controller.sendGift(gift);
+    GiftBottomSheet.show(
+      context,
+      receiverId: widget.stream.userId,
+      liveRoomId: widget.stream.id,
+      (gift) {
+        controller.sendGift(gift);
       final isStar = gift.id.startsWith('star_') || gift.name.toLowerCase().contains('star');
       if (isStar) {
         final multiplier = (gift.diamonds ~/ 10).clamp(1, 15);

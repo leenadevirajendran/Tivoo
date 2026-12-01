@@ -65,6 +65,7 @@ class HomeController extends StateNotifier<HomeState> {
             final avatar = r['hostAvatar']?.toString() ?? '';
             return LiveStreamCardModel(
               id: r['id']?.toString() ?? '',
+              userId: r['hostId']?.toString(),
               streamerName: r['hostName']?.toString() ?? 'Host',
               streamerBio: r['title']?.toString() ?? '',
               coverImageUrl: cover.isNotEmpty ? cover : null,

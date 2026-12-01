@@ -220,6 +220,7 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
 
     final stream = LiveStreamCardModel(
       id: streamId,
+      userId: user?.id,
       streamerName: streamerName,
       streamerBio: 'Live on Tivoo ✨',
       streamerAvatarUrl: user?.avatarUrl,

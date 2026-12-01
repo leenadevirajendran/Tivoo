@@ -5,7 +5,7 @@ import '../../../core/constants/app_assets.dart';
 import '../../../core/theme/luxe_theme.dart';
 import '../../../core/widgets/luxe_tivoo_logo.dart';
 import '../../gift/gift_session_summary_dialog.dart';
-import '../../live_stream/presentation/controllers/star_wallet_controller.dart';
+import '../../wallet/controllers/wallet_controller.dart';
 import '../data/chat_room_data.dart';
 import 'chat_room_common.dart';
 
@@ -368,7 +368,7 @@ class _UserGiftSummaryCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final wallet = ref.watch(starWalletProvider);
+    final wallet = ref.watch(walletProvider);
 
     return Container(
       width: double.infinity,

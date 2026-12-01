@@ -3,6 +3,7 @@ import '../../../core/constants/app_assets.dart';
 /// A party room shown in the room list.
 class ChatRoom {
   final String id;
+  final String? hostId;
   final String hostName;
   final String tagline;
   final String tag;
@@ -17,6 +18,7 @@ class ChatRoom {
 
   const ChatRoom({
     required this.id,
+    this.hostId,
     required this.hostName,
     required this.tagline,
     required this.tag,
@@ -32,6 +34,7 @@ class ChatRoom {
 
   ChatRoom copyWith({int? members}) => ChatRoom(
     id: id,
+    hostId: hostId,
     hostName: hostName,
     tagline: tagline,
     tag: tag,

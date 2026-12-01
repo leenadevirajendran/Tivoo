@@ -7,10 +7,11 @@ import 'package:video_player/video_player.dart';
 import '../../core/services/gift_video_pool.dart';
 import '../../core/utils/responsive.dart';
 import '../../core/widgets/live_video_player.dart';
-import '../live_stream/presentation/controllers/star_wallet_controller.dart';
+import '../wallet/controllers/wallet_controller.dart';
+import '../wallet/models/wallet_models.dart';
+import '../wallet/presentation/screens/wallet_screen.dart';
 import 'gift_options.dart';
 import 'realistic_3d_star.dart';
-import 'buy_stars_sheet.dart';
 
 /// Tiki Live Gift Bottom Sheet with complete Coin Top-Up Flow matching Image 2:
 /// - Screen 4 & 8: Gift Store with Coin balance (`🪙 350 +`), tabs (`All`, `Popular`, `Luxury`, `Love`),
@@ -25,6 +26,11 @@ class GiftBottomSheet extends ConsumerStatefulWidget {
   final String? initialRecipient;
   final Function(GiftItem gift, int quantity, String recipient)? onGiftWithRecipientSelected;
   final bool dismissOnSend;
+  final String? receiverId;
+  final Map<String, String>? recipientIds;
+  final Map<String, String>? recipientRoomIds;
+  final String? liveRoomId;
+  final String? pkBattleId;
 
   const GiftBottomSheet({
     super.key,
@@ -34,6 +40,11 @@ class GiftBottomSheet extends ConsumerStatefulWidget {
     this.initialRecipient,
     this.onGiftWithRecipientSelected,
     this.dismissOnSend = false,
+    this.receiverId,
+    this.recipientIds,
+    this.recipientRoomIds,
+    this.liveRoomId,
+    this.pkBattleId,
   });
 
   static void show(
@@ -44,6 +55,11 @@ class GiftBottomSheet extends ConsumerStatefulWidget {
     String? initialRecipient,
     Function(GiftItem gift, int quantity, String recipient)? onGiftWithRecipientSelected,
     bool dismissOnSend = true,
+    String? receiverId,
+    Map<String, String>? recipientIds,
+    Map<String, String>? recipientRoomIds,
+    String? liveRoomId,
+    String? pkBattleId,
   }) {
     GiftVideoPool.instance.warmUp();
     showModalBottomSheet(
@@ -58,6 +74,11 @@ class GiftBottomSheet extends ConsumerStatefulWidget {
         initialRecipient: initialRecipient,
         onGiftWithRecipientSelected: onGiftWithRecipientSelected,
         dismissOnSend: dismissOnSend,
+        receiverId: receiverId,
+        recipientIds: recipientIds,
+        recipientRoomIds: recipientRoomIds,
+        liveRoomId: liveRoomId,
+        pkBattleId: pkBattleId,
       ),
     );
   }
@@ -67,12 +88,14 @@ class GiftBottomSheet extends ConsumerStatefulWidget {
 }
 
 class _GiftBottomSheetState extends ConsumerState<GiftBottomSheet> {
-  late GiftItem _selectedGift;
+  GiftItem? _selectedGift;
   late String _selectedRecipient;
   final int _quantity = 1;
   String _selectedCategory = 'All';
   bool _showPreviewAndSend = false;
+  bool _isSending = false;
   String? _deductionFeedbackMessage;
+  String? _sendErrorMessage;
   int? _lastDeductedAmount;
 
   final List<String> _categories = GiftCategoryOption.labels;
@@ -81,11 +104,16 @@ class _GiftBottomSheetState extends ConsumerState<GiftBottomSheet> {
   void initState() {
     super.initState();
     GiftVideoPool.instance.warmUp();
-    _selectedGift = GiftCatalog.virtualGifts.first;
     _selectedRecipient = widget.initialRecipient ??
         (widget.recipients != null && widget.recipients!.isNotEmpty
             ? widget.recipients!.first
             : 'Host');
+    Future.microtask(() {
+      if (!mounted) return;
+      final notifier = ref.read(walletProvider.notifier);
+      notifier.fetchWallet();
+      notifier.fetchGifts();
+    });
   }
 
   @override
@@ -94,8 +122,8 @@ class _GiftBottomSheetState extends ConsumerState<GiftBottomSheet> {
     super.dispose();
   }
 
-  List<GiftItem> _getFilteredGifts() {
-    return GiftCatalog.filterByCategory(_selectedCategory);
+  List<GiftItem> _getFilteredGifts(List<GiftItem> serverGifts) {
+    return GiftCatalog.filterListByCategory(serverGifts, _selectedCategory);
   }
 
   void _handleGiftTap(GiftItem gift) {
@@ -103,6 +131,7 @@ class _GiftBottomSheetState extends ConsumerState<GiftBottomSheet> {
       _selectedGift = gift;
       _showPreviewAndSend = true;
       _deductionFeedbackMessage = null;
+      _sendErrorMessage = null;
       _lastDeductedAmount = null;
     });
     if (gift.isVideo && gift.effectiveVideoPath != null) {
@@ -111,23 +140,61 @@ class _GiftBottomSheetState extends ConsumerState<GiftBottomSheet> {
     }
   }
 
-  void _sendSelectedGift() {
-    final wallet = ref.read(starWalletProvider);
-    final totalCost = _selectedGift.diamonds * _quantity;
+  Future<void> _sendSelectedGift() async {
+    final gift = _selectedGift;
+    if (gift == null || _isSending) return;
+
+    final wallet = ref.read(walletProvider);
+    final totalCost = gift.diamonds * _quantity;
 
     if (wallet.starBalance < totalCost) {
       _showInsufficientBalanceDialog(totalCost, wallet.starBalance);
       return;
     }
 
-    final success = ref.read(starWalletProvider.notifier).sendStars(
-      totalCost,
-      giftName: _selectedGift.name,
-      recipient: _selectedRecipient,
-    );
+    final targetReceiverId =
+        widget.recipientIds?[_selectedRecipient] ?? widget.receiverId ?? '';
+    final targetRoomId =
+        widget.recipientRoomIds?[_selectedRecipient] ?? widget.liveRoomId;
 
-    if (!success) {
-      _showInsufficientBalanceDialog(totalCost, wallet.starBalance);
+    if (targetReceiverId.isEmpty) {
+      setState(() {
+        _sendErrorMessage = 'Cannot send gift: host recipient ID unavailable.';
+      });
+      return;
+    }
+
+    setState(() {
+      _isSending = true;
+      _sendErrorMessage = null;
+      _deductionFeedbackMessage = null;
+    });
+
+    final result = await ref.read(walletProvider.notifier).sendGift(
+          recipientId: targetReceiverId,
+          giftId: gift.id,
+          quantity: _quantity,
+          liveRoomId: targetRoomId,
+          pkBattleId: widget.pkBattleId,
+        );
+
+    if (!mounted) return;
+    setState(() => _isSending = false);
+
+    if (!result.success) {
+      final errLower = (result.errorMessage ?? '').toLowerCase();
+      if (errLower.contains('insufficient') ||
+          errLower.contains('coin') ||
+          errLower.contains('balance')) {
+        setState(() {
+          _sendErrorMessage = 'Not enough coins. Please Recharge to send ${gift.name}.';
+        });
+        _showInsufficientBalanceDialog(totalCost, ref.read(walletProvider).starBalance);
+      } else {
+        setState(() {
+          _sendErrorMessage = result.errorMessage ?? 'Failed to send gift. Please try again.';
+        });
+      }
       return;
     }
 
@@ -136,21 +203,20 @@ class _GiftBottomSheetState extends ConsumerState<GiftBottomSheet> {
     }
 
     if (widget.onGiftWithRecipientSelected != null) {
-      widget.onGiftWithRecipientSelected!(_selectedGift, _quantity, _selectedRecipient);
+      widget.onGiftWithRecipientSelected!(gift, _quantity, _selectedRecipient);
     } else if (widget.onGiftWithQuantitySelected != null) {
-      widget.onGiftWithQuantitySelected!(_selectedGift, _quantity);
+      widget.onGiftWithQuantitySelected!(gift, _quantity);
     } else {
-      widget.onGiftSelected(_selectedGift);
+      widget.onGiftSelected(gift);
     }
 
     HapticFeedback.lightImpact();
 
-    final remaining = wallet.starBalance - totalCost;
     if (mounted) {
       setState(() {
         _lastDeductedAmount = totalCost;
         _deductionFeedbackMessage =
-            'Sent ${_selectedGift.name} to $_selectedRecipient! -${_formatCost(totalCost)} ⭐ deducted. Remaining: ${_formatCost(remaining)} ⭐';
+            'Sent ${gift.name} to $_selectedRecipient! -${_formatCost(totalCost)} ⭐ deducted. Remaining: ${_formatCost(result.remainingCoins)} ⭐';
       });
     }
   }
@@ -170,7 +236,7 @@ class _GiftBottomSheetState extends ConsumerState<GiftBottomSheet> {
             Text('⭐ ', style: TextStyle(fontSize: 22)),
             Flexible(
               child: Text(
-                'Insufficient Stars',
+                'Recharge Required',
                 style: TextStyle(
                   color: Colors.white,
                   fontSize: 18,
@@ -185,7 +251,7 @@ class _GiftBottomSheetState extends ConsumerState<GiftBottomSheet> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'This gift requires ${_formatCost(needed)} ⭐, but your wallet currently has ${_formatCost(available)} ⭐.',
+              'Not enough coins. This gift requires ${_formatCost(needed)} ⭐, but your wallet has ${_formatCost(available)} ⭐.',
               style: const TextStyle(color: Colors.white70, fontSize: 14, height: 1.4),
             ),
             const SizedBox(height: 12),
@@ -201,9 +267,9 @@ class _GiftBottomSheetState extends ConsumerState<GiftBottomSheet> {
                 crossAxisAlignment: WrapCrossAlignment.center,
                 spacing: 8,
                 children: [
-                  const Text('Missing Stars:', style: TextStyle(color: Colors.white60, fontSize: 13)),
+                  const Text('Missing Coins:', style: TextStyle(color: Colors.white60, fontSize: 13)),
                   Text(
-                    '${_formatCost(needed - available)} ⭐',
+                    '${_formatCost((needed - available).clamp(0, needed))} ⭐',
                     style: const TextStyle(
                       color: Color(0xFFFF5252),
                       fontSize: 14,
@@ -232,7 +298,7 @@ class _GiftBottomSheetState extends ConsumerState<GiftBottomSheet> {
               _showBuyCoinsSheet(context);
             },
             child: const Text(
-              'Top Up Stars ⭐',
+              'Recharge ⭐',
               style: TextStyle(fontWeight: FontWeight.bold),
             ),
           ),
@@ -241,335 +307,9 @@ class _GiftBottomSheetState extends ConsumerState<GiftBottomSheet> {
     );
   }
 
-  String _formatCoins(int amount) {
-    return amount.toString().replaceAllMapped(
-      RegExp(r'\B(?=(\d{3})+(?!\d))'),
-      (match) => ',',
-    );
-  }
-
-  // ===========================================================================
-  // SCREEN 6: Buy Stars Sheet matching Reference Image 1
-  // ===========================================================================
+  // Opens Wallet / Recharge screen backed by the server (no local coin credit).
   void _showBuyCoinsSheet(BuildContext parentContext) {
-    final currentStars = ref.read(starWalletProvider).starBalance;
-    BuyStarsSheet.show(
-      parentContext,
-      currentBalance: currentStars,
-      onSelectPack: (coins, price) {
-        _showPaymentMethodSheet(parentContext, {'coins': coins, 'price': price});
-      },
-    );
-  }
-
-  // ===========================================================================
-  // SCREEN 5: Choose Payment Method Sheet ("Top Up Coins")
-  // ===========================================================================
-  void _showPaymentMethodSheet(BuildContext parentContext, Map<String, dynamic> pack) {
-    String selectedMethod = 'Google Pay';
-
-    final methods = [
-      {'name': 'Google Pay', 'icon': '🟢'},
-      {'name': 'PhonePe', 'icon': '🟣'},
-      {'name': 'Paytm', 'icon': '🔵'},
-      {'name': 'UPI', 'icon': '⚡'},
-      {'name': 'Credit / Debit Card', 'icon': '💳'},
-      {'name': 'Net Banking', 'icon': '🏦'},
-    ];
-
-    showModalBottomSheet(
-      context: parentContext,
-      backgroundColor: Colors.transparent,
-      isScrollControlled: true,
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (context, setModalState) {
-            return Container(
-              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
-              decoration: const BoxDecoration(
-                color: Color(0xFF0E0B2C),
-                borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-                border: Border(top: BorderSide(color: Color(0x55FFC928), width: 1.5)),
-              ),
-              child: SafeArea(
-                child: SingleChildScrollView(
-                  physics: const BouncingScrollPhysics(),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                    Container(
-                      width: 38,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: Colors.white24,
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-
-                    // Top Up Coins header with Stack of Coins
-                    Row(
-                      children: [
-                        GestureDetector(
-                          onTap: () => Navigator.pop(ctx),
-                          child: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white, size: 18),
-                        ),
-                        const SizedBox(width: 14),
-                        const Text(
-                          'Top Up Coins',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 18,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
-
-                    // 3D Gold Coins stack illustration
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF1A1548),
-                        borderRadius: BorderRadius.circular(18),
-                        border: Border.all(color: const Color(0x33FFC928)),
-                      ),
-                      child: Column(
-                        children: [
-                          const Realistic3DStar(size: 46),
-                          const SizedBox(height: 8),
-                          Text(
-                            '${_formatCoins(pack['coins'] as int)} Stars for ${pack['price']}',
-                            style: const TextStyle(
-                              color: Color(0xFFFFC928),
-                              fontSize: 16,
-                              fontWeight: FontWeight.w900,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-
-                    // Payment Method Options
-                    ...methods.map((m) {
-                      final isSel = selectedMethod == m['name'];
-                      return GestureDetector(
-                        onTap: () => setModalState(() => selectedMethod = m['name'] as String),
-                        child: Container(
-                          margin: const EdgeInsets.only(bottom: 8),
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                          decoration: BoxDecoration(
-                            color: isSel ? const Color(0xFF241B5C) : const Color(0xFF171340),
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(
-                              color: isSel ? const Color(0xFFFFC928) : Colors.white12,
-                              width: isSel ? 1.5 : 0.8,
-                            ),
-                          ),
-                          child: Row(
-                            children: [
-                              Text(m['icon'] as String, style: const TextStyle(fontSize: 18)),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Text(
-                                  m['name'] as String,
-                                  style: TextStyle(
-                                    color: isSel ? Colors.white : Colors.white70,
-                                    fontSize: 14,
-                                    fontWeight: isSel ? FontWeight.bold : FontWeight.normal,
-                                  ),
-                                ),
-                              ),
-                              Icon(
-                                isSel ? Icons.radio_button_checked : Icons.radio_button_off,
-                                color: isSel ? const Color(0xFFFFC928) : Colors.white38,
-                                size: 20,
-                              ),
-                            ],
-                          ),
-                        ),
-                      );
-                    }),
-                    const SizedBox(height: 14),
-
-                    // Pink / Cyber Yellow "Continue" Button
-                    SizedBox(
-                      width: double.infinity,
-                      child: ElevatedButton(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFFFF2D78),
-                          foregroundColor: Colors.white,
-                          elevation: 6,
-                          shadowColor: const Color(0x99FF2D78),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(22),
-                          ),
-                          padding: const EdgeInsets.symmetric(vertical: 13),
-                        ),
-                        onPressed: () {
-                          Navigator.pop(ctx);
-                          _showPaymentSuccessDialog(parentContext, pack['coins'] as int);
-                        },
-                        child: const Text(
-                          'Continue',
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: 0.5,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                ),
-              ),
-            );
-          },
-        );
-      },
-    );
-  }
-
-  // ===========================================================================
-  // SCREEN 7: Payment Successful Dialog
-  // ===========================================================================
-  void _showPaymentSuccessDialog(BuildContext parentContext, int coinsAdded) {
-    showDialog(
-      context: parentContext,
-      barrierColor: Colors.black87,
-      builder: (dialogCtx) {
-        return Dialog(
-          backgroundColor: Colors.transparent,
-          insetPadding: const EdgeInsets.symmetric(horizontal: 24),
-          child: Container(
-            padding: const EdgeInsets.all(22),
-            decoration: BoxDecoration(
-              color: const Color(0xFF100D33),
-              borderRadius: BorderRadius.circular(28),
-              border: Border.all(color: const Color(0xFF00E676), width: 1.8),
-              boxShadow: const [
-                BoxShadow(
-                  color: Color(0x5500E676),
-                  blurRadius: 24,
-                  spreadRadius: 2,
-                ),
-              ],
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                // Green checkmark icon circle
-                Container(
-                  width: 68,
-                  height: 68,
-                  decoration: const BoxDecoration(
-                    color: Color(0xFF00E676),
-                    shape: BoxShape.circle,
-                    boxShadow: [
-                      BoxShadow(
-                        color: Color(0x6600E676),
-                        blurRadius: 18,
-                        spreadRadius: 2,
-                      ),
-                    ],
-                  ),
-                  child: const Center(
-                    child: Icon(Icons.check_rounded, color: Colors.black, size: 44),
-                  ),
-                ),
-                const SizedBox(height: 18),
-
-                const Text(
-                  'Payment Successful!',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 20,
-                    fontWeight: FontWeight.w900,
-                  ),
-                ),
-                const SizedBox(height: 6),
-
-                Text(
-                  '${_formatCoins(coinsAdded)} Stars\nadded to your account.',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    color: Color(0xFFFFC928),
-                    fontSize: 15,
-                    fontWeight: FontWeight.bold,
-                    height: 1.3,
-                  ),
-                ),
-                const SizedBox(height: 18),
-
-                // 3D gold multiple coins stack illustration
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF1E1852),
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: const Realistic3DStar(size: 48),
-                ),
-                const SizedBox(height: 14),
-
-                const Text(
-                  'Now you can send gifts to your favorite host!',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: Colors.white60,
-                    fontSize: 12,
-                  ),
-                ),
-                const SizedBox(height: 20),
-
-                // Yellow "OK" button matching Screen 7
-                SizedBox(
-                  width: double.infinity,
-                  child: ElevatedButton(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFFFFC928),
-                      foregroundColor: Colors.black,
-                      elevation: 6,
-                      shadowColor: const Color(0xAAFFD600),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                    ),
-                    onPressed: () {
-                      Navigator.pop(dialogCtx);
-                      ref.read(starWalletProvider.notifier).creditStars(
-                            coinsAdded,
-                            reason: 'Coins Pack Purchase',
-                          );
-                      ScaffoldMessenger.of(parentContext).showSnackBar(
-                        SnackBar(
-                          content: Text('🎉 $coinsAdded Stars credited to your wallet!'),
-                          backgroundColor: const Color(0xFFFFC928),
-                          duration: const Duration(seconds: 2),
-                        ),
-                      );
-                    },
-                    child: const Text(
-                      'OK',
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: 1.0,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
+    WalletScreen.push(parentContext);
   }
 
   String _formatCost(int cost) {
@@ -581,11 +321,12 @@ class _GiftBottomSheetState extends ConsumerState<GiftBottomSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final wallet = ref.watch(starWalletProvider);
+    final wallet = ref.watch(walletProvider);
     final currentStarBalance = wallet.starBalance;
-    final filteredGifts = _getFilteredGifts();
+    final filteredGifts = _getFilteredGifts(wallet.gifts);
+    final selectedGift = _selectedGift;
     final bottomPadding = MediaQuery.paddingOf(context).bottom;
-    final totalCost = _selectedGift.diamonds * _quantity;
+    final totalCost = (selectedGift?.diamonds ?? 0) * _quantity;
     final bool hasEnoughCoins = currentStarBalance >= totalCost;
 
     return Container(
@@ -620,9 +361,22 @@ class _GiftBottomSheetState extends ConsumerState<GiftBottomSheet> {
             duration: const Duration(milliseconds: 260),
             switchInCurve: Curves.easeOutCubic,
             switchOutCurve: Curves.easeInCubic,
-            child: _showPreviewAndSend
-                ? _buildPreviewAndSendView(context, totalCost, hasEnoughCoins, currentStarBalance)
-                : _buildChooseAGiftView(context, filteredGifts, totalCost, hasEnoughCoins, currentStarBalance),
+            child: _showPreviewAndSend && selectedGift != null
+                ? _buildPreviewAndSendView(
+                    context,
+                    selectedGift,
+                    totalCost,
+                    hasEnoughCoins,
+                    currentStarBalance,
+                  )
+                : _buildChooseAGiftView(
+                    context,
+                    wallet,
+                    filteredGifts,
+                    totalCost,
+                    hasEnoughCoins,
+                    currentStarBalance,
+                  ),
           ),
         ),
       ),
@@ -631,6 +385,7 @@ class _GiftBottomSheetState extends ConsumerState<GiftBottomSheet> {
 
   Widget _buildChooseAGiftView(
     BuildContext context,
+    WalletState wallet,
     List<GiftItem> filteredGifts,
     int totalCost,
     bool hasEnoughCoins,
@@ -823,50 +578,127 @@ class _GiftBottomSheetState extends ConsumerState<GiftBottomSheet> {
             ),
             const SizedBox(height: 12),
 
-            // Grid of Gifts (Fills screen with exactly 9 enlarged cards at start; scroll for row 4+)
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final crossAxisCount = context.isTablet ? 4 : 3;
-                const crossSpacing = 10.0;
-                const mainSpacing = 10.0;
-                const childAspectRatio = 0.81;
-
-                // Calculate card dimensions from the available width
-                final totalWidth = constraints.maxWidth - 4; // grid padding horizontal: 2
-                final cardWidth = (totalWidth - (crossAxisCount - 1) * crossSpacing) / crossAxisCount;
-                final cardHeight = cardWidth / childAspectRatio;
-
-                // Exactly 3 rows (9 items on mobile) visible at screen start; scroll down for more
-                final totalRows = (filteredGifts.length / crossAxisCount).ceil();
-                final visibleRows = totalRows.clamp(1, 3);
-                final targetGridHeight = (visibleRows * cardHeight) + ((visibleRows - 1) * mainSpacing);
-
-                return SizedBox(
-                  height: targetGridHeight,
-                  child: GridView.builder(
-                    physics: const BouncingScrollPhysics(),
-                    padding: const EdgeInsets.symmetric(horizontal: 2),
-                    itemCount: filteredGifts.length,
-                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: crossAxisCount,
-                      mainAxisSpacing: mainSpacing,
-                      crossAxisSpacing: crossSpacing,
-                      childAspectRatio: childAspectRatio,
-                    ),
-                    itemBuilder: (context, index) {
-                      final gift = filteredGifts[index];
-                      final isSelected = _selectedGift.id == gift.id;
-
-                      return _InteractiveGiftGridCard(
-                        gift: gift,
-                        isSelected: isSelected,
-                        onTap: () => _handleGiftTap(gift),
-                      );
-                    },
+            // Grid of Gifts (Loaded strictly from GET /api/gifts — no local fallback)
+            if (wallet.isLoadingGifts && wallet.gifts.isEmpty)
+              const SizedBox(
+                height: 220,
+                child: Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      CircularProgressIndicator(color: Color(0xFFFFC928)),
+                      SizedBox(height: 12),
+                      Text(
+                        'Loading gifts...',
+                        style: TextStyle(color: Colors.white70, fontSize: 13),
+                      ),
+                    ],
                   ),
-                );
-              },
-            ),
+                ),
+              )
+            else if (wallet.giftsError != null && wallet.gifts.isEmpty)
+              SizedBox(
+                height: 220,
+                child: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.error_outline_rounded, color: Color(0xFFFF5252), size: 36),
+                        const SizedBox(height: 10),
+                        Text(
+                          wallet.giftsError!,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(color: Colors.white70, fontSize: 13),
+                        ),
+                        const SizedBox(height: 14),
+                        ElevatedButton.icon(
+                          onPressed: () {
+                            ref.read(walletProvider.notifier).fetchGifts();
+                          },
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFFFFC928),
+                            foregroundColor: Colors.black,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(18),
+                            ),
+                          ),
+                          icon: const Icon(Icons.refresh_rounded, size: 18),
+                          label: const Text('Retry', style: TextStyle(fontWeight: FontWeight.bold)),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              )
+            else if (filteredGifts.isEmpty)
+              SizedBox(
+                height: 220,
+                child: Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.card_giftcard_rounded, color: Colors.white38, size: 36),
+                      const SizedBox(height: 10),
+                      const Text(
+                        'No gifts available in this category.',
+                        style: TextStyle(color: Colors.white70, fontSize: 13),
+                      ),
+                      const SizedBox(height: 12),
+                      TextButton.icon(
+                        onPressed: () => ref.read(walletProvider.notifier).fetchGifts(),
+                        icon: const Icon(Icons.refresh_rounded, color: Color(0xFFFFC928)),
+                        label: const Text('Refresh', style: TextStyle(color: Color(0xFFFFC928))),
+                      ),
+                    ],
+                  ),
+                ),
+              )
+            else
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final crossAxisCount = context.isTablet ? 4 : 3;
+                  const crossSpacing = 10.0;
+                  const mainSpacing = 10.0;
+                  const childAspectRatio = 0.81;
+
+                  // Calculate card dimensions from the available width
+                  final totalWidth = constraints.maxWidth - 4; // grid padding horizontal: 2
+                  final cardWidth = (totalWidth - (crossAxisCount - 1) * crossSpacing) / crossAxisCount;
+                  final cardHeight = cardWidth / childAspectRatio;
+
+                  // Exactly 3 rows (9 items on mobile) visible at screen start; scroll down for more
+                  final totalRows = (filteredGifts.length / crossAxisCount).ceil();
+                  final visibleRows = totalRows.clamp(1, 3);
+                  final targetGridHeight = (visibleRows * cardHeight) + ((visibleRows - 1) * mainSpacing);
+
+                  return SizedBox(
+                    height: targetGridHeight,
+                    child: GridView.builder(
+                      physics: const BouncingScrollPhysics(),
+                      padding: const EdgeInsets.symmetric(horizontal: 2),
+                      itemCount: filteredGifts.length,
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: crossAxisCount,
+                        mainAxisSpacing: mainSpacing,
+                        crossAxisSpacing: crossSpacing,
+                        childAspectRatio: childAspectRatio,
+                      ),
+                      itemBuilder: (context, index) {
+                        final gift = filteredGifts[index];
+                        final isSelected = _selectedGift?.id == gift.id;
+
+                        return _InteractiveGiftGridCard(
+                          gift: gift,
+                          isSelected: isSelected,
+                          onTap: () => _handleGiftTap(gift),
+                        );
+                      },
+                    ),
+                  );
+                },
+              ),
             const SizedBox(height: 12),
 
             // Bottom Footer matching Image 2 Panel 2:
@@ -939,6 +771,7 @@ class _GiftBottomSheetState extends ConsumerState<GiftBottomSheet> {
 
   Widget _buildPreviewAndSendView(
     BuildContext context,
+    GiftItem selectedGift,
     int totalCost,
     bool hasEnoughCoins,
     int currentStarBalance,
@@ -957,7 +790,7 @@ class _GiftBottomSheetState extends ConsumerState<GiftBottomSheet> {
         ),
         const SizedBox(height: 12),
 
-        // Header: <  _selectedGift.name  ✕
+        // Header: <  selectedGift.name  ✕
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
@@ -978,7 +811,7 @@ class _GiftBottomSheetState extends ConsumerState<GiftBottomSheet> {
               ),
             ),
             Text(
-              _selectedGift.name,
+              selectedGift.name,
               style: const TextStyle(
                 color: Colors.white,
                 fontSize: 18,
@@ -1005,7 +838,7 @@ class _GiftBottomSheetState extends ConsumerState<GiftBottomSheet> {
         ),
         const SizedBox(height: 14),
 
-        // PK Recipient Selector (Allows switching between Neha & Arun)
+        // PK Recipient Selector (Allows switching between hosts)
         if (widget.recipients != null && widget.recipients!.length > 1) ...[
           Padding(
             padding: const EdgeInsets.only(bottom: 10),
@@ -1068,12 +901,12 @@ class _GiftBottomSheetState extends ConsumerState<GiftBottomSheet> {
         ],
 
         // Center 3D Animation Preview with interactive touch-to-pop animation
-        _GiftInteractivePreviewPop(gift: _selectedGift),
+        _GiftInteractivePreviewPop(gift: selectedGift),
         const SizedBox(height: 10),
 
         // Gift Name & Star Value
         Text(
-          _selectedGift.name,
+          selectedGift.name,
           style: const TextStyle(
             color: Colors.white,
             fontSize: 19,
@@ -1087,7 +920,7 @@ class _GiftBottomSheetState extends ConsumerState<GiftBottomSheet> {
             const Text('⭐', style: TextStyle(fontSize: 14)),
             const SizedBox(width: 4),
             Text(
-              '${_selectedGift.diamonds}',
+              '${selectedGift.diamonds}',
               style: const TextStyle(
                 color: Color(0xFFFFC928),
                 fontSize: 15,
@@ -1110,7 +943,7 @@ class _GiftBottomSheetState extends ConsumerState<GiftBottomSheet> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                'Send ${_selectedGift.name} to ',
+                'Send ${selectedGift.name} to ',
                 style: const TextStyle(
                   color: Colors.white,
                   fontSize: 13.5,
@@ -1132,6 +965,49 @@ class _GiftBottomSheetState extends ConsumerState<GiftBottomSheet> {
           ),
         ),
         const SizedBox(height: 12),
+
+        // Server / Balance error banner (e.g. Recharge prompt or API error)
+        if (_sendErrorMessage != null) ...[
+          Container(
+            width: double.infinity,
+            margin: const EdgeInsets.only(bottom: 10),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            decoration: BoxDecoration(
+              color: const Color(0xFF331420),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: const Color(0xFFFF5252), width: 1.2),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.error_outline_rounded, color: Color(0xFFFF5252), size: 18),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    _sendErrorMessage!,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                if (_sendErrorMessage!.toLowerCase().contains('recharge') ||
+                    _sendErrorMessage!.toLowerCase().contains('coin'))
+                  TextButton(
+                    onPressed: () => _showBuyCoinsSheet(context),
+                    child: const Text(
+                      'Recharge',
+                      style: TextStyle(
+                        color: Color(0xFFFFC928),
+                        fontWeight: FontWeight.w800,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
 
         // Live deduction feedback banner
         if (_deductionFeedbackMessage != null) ...[
@@ -1186,19 +1062,28 @@ class _GiftBottomSheetState extends ConsumerState<GiftBottomSheet> {
               ),
               padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 12),
             ),
-            onPressed: _sendSelectedGift,
-            child: Text(
-              hasEnoughCoins
-                  ? 'Send ${_selectedGift.name} to ${_selectedRecipient.split(' ').first} (${_formatCost(totalCost)} ⭐)'
-                  : 'Recharge Stars (Need ${_formatCost(totalCost)} ⭐)',
-              style: const TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w900,
-                letterSpacing: 0.3,
-              ),
-              textAlign: TextAlign.center,
-              overflow: TextOverflow.ellipsis,
-            ),
+            onPressed: _isSending ? null : _sendSelectedGift,
+            child: _isSending
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2.2,
+                      color: Colors.white,
+                    ),
+                  )
+                : Text(
+                    hasEnoughCoins
+                        ? 'Send ${selectedGift.name} to ${_selectedRecipient.split(' ').first} (${_formatCost(totalCost)} ⭐)'
+                        : 'Recharge Stars (Need ${_formatCost(totalCost)} ⭐)',
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 0.3,
+                    ),
+                    textAlign: TextAlign.center,
+                    overflow: TextOverflow.ellipsis,
+                  ),
           ),
         ),
         const SizedBox(height: 10),
