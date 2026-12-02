@@ -16,6 +16,7 @@ import '../../../../core/services/tivoo_websocket_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/theme/luxe_theme.dart';
+import '../../../../core/widgets/custom_avatar.dart';
 import '../../../../core/widgets/glow_icon_button.dart';
 import '../../../../core/widgets/gradient_button.dart';
 import '../../../../core/widgets/live_badge.dart';
@@ -29,6 +30,7 @@ import '../../../home/presentation/controllers/home_controller.dart';
 import '../../../live_stream/presentation/widgets/creator_more_options_sheet.dart';
 import '../../../pk_battle/core/pk_models.dart';
 import '../../../pk_battle/sheets/pk_match_flow.dart';
+import '../../../profile/domain/models/user_profile_model.dart';
 
 enum _BroadcastStatus { requesting, denied, error, ready }
 
@@ -55,7 +57,10 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
 
   // Broadcast state
   bool _isLive = false;
+  bool _isStartingLive = false;
+  bool _hasEndedRoom = false;
   String? _currentStreamId;
+  String? _cachedAccessToken;
   TivooWebSocketClient? _liveWsClient;
   Uint8List? _coverBytes;
   late final TextEditingController _titleController;
@@ -66,13 +71,27 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
   // Live metrics
   Timer? _viewerTimer;
   Timer? _elapsedTimer;
-  int _viewerCount = 1;
+  int _viewerCount = 0;
   Duration _elapsed = Duration.zero;
+
+  String _resolveStreamerName(UserProfileModel? user) {
+    final name = user?.name.trim() ?? '';
+    if (name.isNotEmpty) return name;
+    final username = user?.username.trim() ?? '';
+    if (username.isNotEmpty) return username;
+    return 'Tivoo user';
+  }
 
   @override
   void initState() {
     super.initState();
-    _titleController = TextEditingController(text: "Leena's Live Stream ✨");
+    final user = ref.read(authControllerProvider).currentUser;
+    final streamerName = _resolveStreamerName(user);
+    _titleController = TextEditingController(
+      text: streamerName == 'Tivoo user'
+          ? 'Live Stream ✨'
+          : "$streamerName's Live Stream ✨",
+    );
     WidgetsBinding.instance.addObserver(this);
     _setup();
   }
@@ -157,115 +176,193 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
     }
   }
 
-  Future<void> _startGoLive() async {
-    final user = ref.read(authControllerProvider).currentUser;
-    final streamerName = (user?.name.isNotEmpty == true)
-        ? user!.name
-        : ((user?.username.isNotEmpty == true) ? user!.username : 'Creator');
-
-    final title = _titleController.text.trim().isNotEmpty
-        ? _titleController.text.trim()
-        : '$streamerName\'s Live Stream ✨';
-
-    String? token = ref.read(authControllerProvider).accessToken;
-    if (token == null || token.isEmpty) {
-      token = await SessionStorage.getAccessToken();
+  Future<String> _uploadCoverIfSelected(String? token) async {
+    final bytes = _coverBytes;
+    if (bytes == null || bytes.isEmpty || token == null || token.isEmpty) {
+      return '';
     }
-
-    String streamId = 'live_${DateTime.now().millisecondsSinceEpoch}';
-
-    // 1. Create real room on the backend
     try {
-      final url = Uri.parse('${ApiConfig.baseUrl}/api/live/rooms');
-      final res = await http.post(
-        url,
-        headers: {
-          'Content-Type': 'application/json',
-          if (token != null) 'Authorization': 'Bearer $token',
-        },
-        body: jsonEncode({
-          'title': title,
-          'category': _selectedCategory,
-          'allowPk': true,
-        }),
-      ).timeout(const Duration(seconds: 15));
-
-      if (res.statusCode == 200 || res.statusCode == 201) {
-        final data = jsonDecode(res.body);
-        if (data is Map<String, dynamic> && data['id'] != null) {
-          streamId = data['id'].toString();
-
-          // Start room in MySQL
-          final startUrl = Uri.parse('${ApiConfig.baseUrl}/api/live/rooms/$streamId/start');
-          await http.post(
-            startUrl,
-            headers: {
-              'Content-Type': 'application/json',
-              if (token != null) 'Authorization': 'Bearer $token',
-            },
-          ).timeout(const Duration(seconds: 10));
-
-          // Fetch host RTC publisher token
-          final hostTokenUrl = Uri.parse('${ApiConfig.baseUrl}/api/live/rooms/$streamId/host-token');
-          await http.post(
-            hostTokenUrl,
-            headers: {
-              'Content-Type': 'application/json',
-              if (token != null) 'Authorization': 'Bearer $token',
-            },
-          ).timeout(const Duration(seconds: 10));
+      final uri = Uri.parse('${ApiConfig.baseUrl}/api/live/rooms/cover');
+      final request = http.MultipartRequest('POST', uri)
+        ..headers['Authorization'] = 'Bearer $token'
+        ..files.add(
+          http.MultipartFile.fromBytes(
+            'file',
+            bytes,
+            filename: 'live_cover.jpg',
+          ),
+        );
+      final streamed = await request.send().timeout(const Duration(seconds: 20));
+      final body = await streamed.stream.bytesToString();
+      if (streamed.statusCode == 200 || streamed.statusCode == 201) {
+        final data = jsonDecode(body);
+        if (data is Map<String, dynamic>) {
+          return data['coverUrl']?.toString() ?? '';
         }
       }
     } catch (_) {}
+    return '';
+  }
 
-    final stream = LiveStreamCardModel(
-      id: streamId,
-      userId: user?.id,
-      streamerName: streamerName,
-      streamerBio: 'Live on Tivoo ✨',
-      streamerAvatarUrl: user?.avatarUrl,
-      streamerAssetPath: AppAssets.avatarPriya,
-      coverBytes: _coverBytes,
-      coverAssetPath: _coverBytes == null ? AppAssets.avatarPriya : null,
-      streamTitle: title,
-      category: _selectedCategory,
-      viewersCount: '1',
-      diamondsCount: '0',
-      isLive: true,
-      heatScore: 100,
-      tags: [_selectedCategory, 'Live', 'Tivoo'],
-      badge: 'Live',
-    );
+  Future<void> _startGoLive() async {
+    if (_isStartingLive || _isLive) return;
+    _isStartingLive = true;
 
-    // Register live stream so it appears in the main live screen!
-    ref.read(homeControllerProvider.notifier).addLiveStream(stream);
+    try {
+      final user = ref.read(authControllerProvider).currentUser;
+      final streamerName = _resolveStreamerName(user);
 
-    // Connect to WebSocket /ws/live/{room_id} for real live viewers count & real comments
-    _liveWsClient?.dispose();
-    _liveWsClient = TivooWebSocketClient(
-      path: '/ws/live/$streamId',
-      token: token,
-      onEvent: (event, data) {
-        if (!mounted) return;
-        if (event == 'live.viewer_count' && data is Map<String, dynamic>) {
-          final count = (data['count'] as num?)?.toInt() ?? _viewerCount;
-          setState(() => _viewerCount = count);
+      final title = _titleController.text.trim().isNotEmpty
+          ? _titleController.text.trim()
+          : (streamerName == 'Tivoo user'
+              ? 'Live Stream ✨'
+              : "$streamerName's Live Stream ✨");
+
+      String? token = ref.read(authControllerProvider).accessToken;
+      if (token == null || token.isEmpty) {
+        token = await SessionStorage.getAccessToken();
+      }
+      _cachedAccessToken = token;
+
+      if (token == null || token.isEmpty) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Please log in before starting a live stream.'),
+              backgroundColor: Colors.redAccent,
+            ),
+          );
         }
-      },
-    );
+        return;
+      }
 
-    setState(() {
-      _isLive = true;
-      _currentStreamId = streamId;
-      _elapsed = Duration.zero;
-      _viewerCount = 1;
-    });
+      final uploadedCoverUrl = await _uploadCoverIfSelected(token);
+      String? streamId;
 
-    _elapsedTimer?.cancel();
-    _elapsedTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (!mounted) return;
-      setState(() => _elapsed += const Duration(seconds: 1));
-    });
+      // 1. Create real room on the backend
+      try {
+        final url = Uri.parse('${ApiConfig.baseUrl}/api/live/rooms');
+        final res = await http.post(
+          url,
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer $token',
+          },
+          body: jsonEncode({
+            'title': title,
+            'category': _selectedCategory,
+            if (uploadedCoverUrl.isNotEmpty) 'coverUrl': uploadedCoverUrl,
+            'allowPk': true,
+          }),
+        ).timeout(const Duration(seconds: 15));
+
+        if (res.statusCode == 200 || res.statusCode == 201) {
+          final data = jsonDecode(res.body);
+          if (data is Map<String, dynamic> && data['id'] != null) {
+            streamId = data['id'].toString();
+            _currentStreamId = streamId;
+            _hasEndedRoom = false;
+
+            // Start room in MySQL
+            final startUrl = Uri.parse('${ApiConfig.baseUrl}/api/live/rooms/$streamId/start');
+            await http.post(
+              startUrl,
+              headers: {
+                'Content-Type': 'application/json',
+                'Authorization': 'Bearer $token',
+              },
+            ).timeout(const Duration(seconds: 10));
+
+            // Fetch host RTC publisher token
+            final hostTokenUrl = Uri.parse('${ApiConfig.baseUrl}/api/live/rooms/$streamId/host-token');
+            await http.post(
+              hostTokenUrl,
+              headers: {
+                'Content-Type': 'application/json',
+                'Authorization': 'Bearer $token',
+              },
+            ).timeout(const Duration(seconds: 10));
+          }
+        }
+      } catch (_) {}
+
+      if (streamId == null || streamId.isEmpty) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Could not start live room on server. Please try again.'),
+              backgroundColor: Colors.redAccent,
+            ),
+          );
+        }
+        return;
+      }
+
+      final resolvedAvatar = (user != null && user.avatarUrl.isNotEmpty)
+          ? ApiConfig.resolveMediaUrl(user.avatarUrl)
+          : null;
+      final resolvedCover = uploadedCoverUrl.isNotEmpty
+          ? ApiConfig.resolveMediaUrl(uploadedCoverUrl)
+          : null;
+
+      final stream = LiveStreamCardModel(
+        id: streamId,
+        userId: user?.id,
+        streamerName: streamerName,
+        streamerBio: title,
+        streamerAvatarUrl: resolvedAvatar,
+        coverBytes: _coverBytes,
+        coverImageUrl: resolvedCover,
+        streamTitle: title,
+        category: _selectedCategory,
+        viewersCount: '0',
+        diamondsCount: '0',
+        isLive: true,
+        heatScore: 0,
+        tags: [_selectedCategory, 'Live', 'Tivoo'],
+        badge: 'Live',
+      );
+
+      // Register live stream so it appears in the main live screen!
+      ref.read(homeControllerProvider.notifier).addLiveStream(stream);
+
+      // Connect to WebSocket /ws/live/{room_id} for real live viewers count & real comments
+      _liveWsClient?.dispose();
+      _liveWsClient = TivooWebSocketClient(
+        path: '/ws/live/$streamId',
+        token: token,
+        onEvent: (event, data) {
+          if (!mounted) return;
+          if ((event == 'live.viewer_count' || event == 'viewer_count_updated') &&
+              data is Map<String, dynamic>) {
+            final count = (data['viewerCount'] as num?)?.toInt() ??
+                (data['count'] as num?)?.toInt() ??
+                _viewerCount;
+            setState(() => _viewerCount = count);
+          }
+        },
+      );
+
+      if (!mounted) {
+        unawaited(_endLiveIfNeeded());
+        return;
+      }
+
+      setState(() {
+        _isLive = true;
+        _currentStreamId = streamId;
+        _elapsed = Duration.zero;
+        _viewerCount = 0;
+      });
+
+      _elapsedTimer?.cancel();
+      _elapsedTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (!mounted) return;
+        setState(() => _elapsed += const Duration(seconds: 1));
+      });
+    } finally {
+      _isStartingLive = false;
+    }
   }
 
   void _showCoverImagePickerSheet() {
@@ -420,17 +517,19 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
 
   void _openPkBattle() {
     final user = ref.read(authControllerProvider).currentUser;
-    final streamerName = (user?.name.isNotEmpty == true)
-        ? user!.name
-        : ((user?.username.isNotEmpty == true) ? user!.username : 'Leena');
+    final streamerName = _resolveStreamerName(user);
 
     PkMatchFlow(
       context: context,
       host: PkHost(
+        id: user?.id ?? '',
+        roomId: _currentStreamId,
         name: streamerName,
-        avatarAsset: AppAssets.avatarPriya,
+        avatarAsset: (user?.avatarUrl.isNotEmpty == true)
+            ? ApiConfig.resolveMediaUrl(user!.avatarUrl)
+            : AppAssets.avatarPriya,
         videoAsset: AppAssets.video1,
-        likes: '24.5K',
+        likes: '0',
         viewers: _formattedViewers,
         coverBytes: _coverBytes,
       ),
@@ -472,14 +571,17 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
               backgroundColor: AppColors.liveRed,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
             ),
-            onPressed: () {
-              if (_currentStreamId != null) {
-                _endLiveStreamBackend(_currentStreamId!);
-                _liveWsClient?.dispose();
-                ref.read(homeControllerProvider.notifier).removeLiveStream(_currentStreamId!);
+            onPressed: () async {
+              final roomId = _currentStreamId;
+              _liveWsClient?.dispose();
+              _liveWsClient = null;
+              await _endLiveIfNeeded();
+              if (roomId != null && mounted) {
+                ref.read(homeControllerProvider.notifier).removeLiveStream(roomId);
+                unawaited(ref.read(homeControllerProvider.notifier).fetchLiveRooms());
               }
-              Navigator.of(ctx).pop();
-              Navigator.of(context).pop();
+              if (ctx.mounted) Navigator.of(ctx).pop();
+              if (mounted) Navigator.of(context).pop();
             },
             child: const Text('End Stream', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
           ),
@@ -503,6 +605,9 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.detached && _isLive) {
+      unawaited(_endLiveIfNeeded());
+    }
     final controller = _cameraController;
     if (controller == null || !controller.value.isInitialized) return;
     if (state == AppLifecycleState.inactive || state == AppLifecycleState.paused) {
@@ -512,9 +617,19 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
     }
   }
 
+  Future<void> _endLiveIfNeeded() async {
+    final roomId = _currentStreamId;
+    if (_hasEndedRoom || roomId == null || roomId.isEmpty) return;
+    _hasEndedRoom = true;
+    await _endLiveStreamBackend(roomId);
+  }
+
   Future<void> _endLiveStreamBackend(String roomId) async {
     try {
-      String? token = ref.read(authControllerProvider).accessToken;
+      String? token = _cachedAccessToken;
+      if ((token == null || token.isEmpty) && mounted) {
+        token = ref.read(authControllerProvider).accessToken;
+      }
       if (token == null || token.isEmpty) {
         token = await SessionStorage.getAccessToken();
       }
@@ -523,7 +638,7 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
         endUrl,
         headers: {
           'Content-Type': 'application/json',
-          if (token != null) 'Authorization': 'Bearer $token',
+          if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
         },
       ).timeout(const Duration(seconds: 10));
     } catch (_) {}
@@ -532,6 +647,9 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    if (_isLive && !_hasEndedRoom && _currentStreamId != null) {
+      unawaited(_endLiveIfNeeded());
+    }
     _liveWsClient?.dispose();
     _viewerTimer?.cancel();
     _elapsedTimer?.cancel();
@@ -618,30 +736,21 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
       }
     }
 
-    // High quality live streamer portrait fallback (for simulator / testing)
-    return SizedBox.expand(
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          Image.asset(
-            _cameraIndex == 0 ? AppAssets.avatarPriya : AppAssets.avatarNeha,
-            fit: BoxFit.cover,
-            alignment: Alignment.center,
-          ),
-          // Subtle warm studio lighting overlay
-          Container(
-            decoration: BoxDecoration(
-              gradient: RadialGradient(
-                center: const Alignment(0, -0.2),
-                radius: 1.0,
-                colors: [
-                  Colors.transparent,
-                  Colors.black.withValues(alpha: 0.4),
-                ],
-              ),
-            ),
-          ),
-        ],
+    // Camera unavailable fallback (e.g. simulator / testing)
+    return Container(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFF1D1538), Color(0xFF0D0920), Color(0xFF070514)],
+        ),
+      ),
+      child: Center(
+        child: Icon(
+          Icons.videocam_rounded,
+          size: 72,
+          color: Colors.white.withValues(alpha: 0.14),
+        ),
       ),
     );
   }
@@ -904,6 +1013,11 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
   Widget _buildActiveLiveUI() {
     final topPadding = MediaQuery.paddingOf(context).top;
     final bottomPadding = MediaQuery.paddingOf(context).bottom;
+    final user = ref.watch(authControllerProvider).currentUser;
+    final streamerName = _resolveStreamerName(user);
+    final activeTitle = _titleController.text.trim().isNotEmpty
+        ? _titleController.text.trim()
+        : 'Live Broadcast';
 
     return Stack(
       fit: StackFit.expand,
@@ -927,7 +1041,7 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
           ),
         ),
 
-        // Top Live Bar: [ Avatar + Leena ♡ ] [ LIVE ] [ 👁 1.2K ] [ X ]
+        // Top Live Bar: [ Avatar + Host Name ] [ LIVE ] [ 👁 Viewers ] [ X ]
         Positioned(
           top: topPadding + 8,
           left: 16,
@@ -936,52 +1050,60 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               // Host Profile Tag + LIVE + Viewers
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: const Color(0x99000000),
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: Colors.white.withValues(alpha: 0.2), width: 1),
-                    ),
-                    child: Row(
-                      children: [
-                        ClipOval(
-                          child: Image.asset(
-                            AppAssets.avatarNeha,
-                            width: 26,
-                            height: 26,
-                            fit: BoxFit.cover,
-                          ),
+              Flexible(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: const Color(0x99000000),
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(color: Colors.white.withValues(alpha: 0.2), width: 1),
                         ),
-                        const SizedBox(width: 6),
-                        const Text(
-                          'Leena ♡',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                          ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            CustomAvatar(
+                              radius: 13,
+                              imageUrl: user?.avatarUrl,
+                              fallbackText: streamerName,
+                            ),
+                            const SizedBox(width: 6),
+                            Flexible(
+                              child: Text(
+                                streamerName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                      ],
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  const LiveBadge(),
-                  const SizedBox(width: 6),
-                  MetricBadge(
-                    text: _formattedViewers,
-                    icon: const Icon(Icons.visibility_outlined, color: Colors.white, size: 14),
-                  ),
-                  const SizedBox(width: 6),
-                  MetricBadge(
-                    text: _formattedElapsed,
-                    icon: const Icon(Icons.fiber_manual_record, color: AppColors.liveRed, size: 10),
-                  ),
-                ],
+                    const SizedBox(width: 8),
+                    const LiveBadge(),
+                    const SizedBox(width: 6),
+                    MetricBadge(
+                      text: _formattedViewers,
+                      icon: const Icon(Icons.visibility_outlined, color: Colors.white, size: 14),
+                    ),
+                    const SizedBox(width: 6),
+                    MetricBadge(
+                      text: _formattedElapsed,
+                      icon: const Icon(Icons.fiber_manual_record, color: AppColors.liveRed, size: 10),
+                    ),
+                  ],
+                ),
               ),
 
+              const SizedBox(width: 8),
               // End Live Button [ X ]
               GlowIconButton(
                 icon: Icons.close_rounded,
@@ -1030,7 +1152,7 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
                 icon: Icons.more_horiz_rounded,
                 onTap: () => CreatorMoreOptionsSheet.show(
                   context,
-                  streamTitle: 'My Live Broadcast',
+                  streamTitle: activeTitle,
                   onPkBattleTap: _openPkBattle,
                 ),
                 label: 'More',

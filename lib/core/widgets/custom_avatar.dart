@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import '../config/api_config.dart';
 import '../theme/app_colors.dart';
 
 class CustomAvatar extends StatelessWidget {
@@ -84,7 +85,12 @@ class CustomAvatar extends StatelessWidget {
         errorBuilder: (context, error, stackTrace) => _buildDefaultPlaceholder(),
       );
     } else if (imageUrl != null && imageUrl!.trim().isNotEmpty) {
-      final url = imageUrl!.trim();
+      final rawUrl = imageUrl!.trim();
+      final url = (rawUrl.startsWith('/media/') ||
+              rawUrl.startsWith('/uploads/') ||
+              rawUrl.startsWith('/static/'))
+          ? ApiConfig.resolveMediaUrl(rawUrl)
+          : rawUrl;
       final isAsset = url.startsWith('assets/');
       final isBlob = url.startsWith('blob:');
       final isHttp = url.startsWith('http://') || url.startsWith('https://');

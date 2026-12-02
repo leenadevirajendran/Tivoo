@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import '../../../../core/config/api_config.dart';
+import '../../../auth/presentation/controllers/auth_controller.dart';
 import '../../../profile/presentation/controllers/profile_controller.dart';
 import '../../data/mock_live_data.dart';
 import '../../domain/models/live_stream_card_model.dart';
@@ -55,27 +56,62 @@ class HomeController extends StateNotifier<HomeState> {
   Future<void> fetchLiveRooms() async {
     state = state.copyWith(isLoading: true);
     try {
-      final url = Uri.parse('${ApiConfig.baseUrl}/api/live/rooms?status_filter=all');
+      final url = Uri.parse('${ApiConfig.baseUrl}/api/live/rooms?status_filter=live');
       final res = await http.get(url).timeout(const Duration(seconds: 15));
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
         if (data is Map<String, dynamic> && data['rooms'] is List) {
-          final rooms = (data['rooms'] as List).map((r) {
-            final cover = r['coverUrl']?.toString() ?? '';
-            final avatar = r['hostAvatar']?.toString() ?? '';
+          final currentUser = _ref?.read(authControllerProvider).currentUser;
+          final rooms = (data['rooms'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map((r) {
+            final hostId = r['hostId']?.toString() ?? '';
+            final cover = ApiConfig.resolveMediaUrl(r['coverUrl']?.toString());
+            final avatar = ApiConfig.resolveMediaUrl(r['hostAvatar']?.toString());
+            final rawUsername = (r['hostUsername']?.toString() ?? '').trim();
+            final rawName = (r['hostName']?.toString() ?? '').trim();
+
+            String displayName;
+            if (rawName.isNotEmpty &&
+                rawName.toLowerCase() != 'creator' &&
+                rawName.toLowerCase() != 'host') {
+              displayName = rawName;
+            } else if (rawUsername.isNotEmpty &&
+                rawUsername.toLowerCase() != 'creator') {
+              displayName = rawUsername;
+            } else if (currentUser != null && hostId == currentUser.id) {
+              final selfUsername = currentUser.username.trim();
+              final selfName = currentUser.name.trim();
+              displayName = selfUsername.isNotEmpty
+                  ? selfUsername
+                  : (selfName.isNotEmpty ? selfName : 'Tivoo user');
+            } else {
+              displayName = 'Tivoo user';
+            }
+
+            final title = (r['title']?.toString() ?? '').trim();
+            final category = (r['category']?.toString() ?? '').trim();
+            final viewerCount = (r['viewerCount'] as num?)?.toInt() ?? 0;
+            final likesCount = (r['likesCount'] as num?)?.toInt() ?? 0;
+
             return LiveStreamCardModel(
               id: r['id']?.toString() ?? '',
-              userId: r['hostId']?.toString(),
-              streamerName: r['hostName']?.toString() ?? 'Host',
-              streamerBio: r['title']?.toString() ?? '',
+              userId: hostId,
+              streamerName: displayName,
+              streamerBio: title,
+              streamTitle: title,
               coverImageUrl: cover.isNotEmpty ? cover : null,
               streamerAvatarUrl: avatar.isNotEmpty ? avatar : null,
-              viewersCount: '${r['viewerCount'] ?? 0}',
-              diamondsCount: '${r['totalGiftsDiamonds'] ?? 0}',
-              likesCount: '${r['likesCount'] ?? 0}',
+              viewersCount: '$viewerCount',
+              diamondsCount: '${(r['totalGiftsDiamonds'] as num?)?.toInt() ?? 0}',
+              likesCount: '$likesCount',
+              heatScore: likesCount,
               isLive: r['status'] == 'live',
-              category: r['category']?.toString() ?? 'Popular',
-              tags: [r['category']?.toString() ?? 'Live', if (r['allowPk'] == true) 'PK Battle'],
+              category: category.isNotEmpty ? category : 'Popular',
+              tags: [
+                if (category.isNotEmpty) category else 'Live',
+                if (r['allowPk'] == true) 'PK Battle',
+              ],
             );
           }).toList();
           state = state.copyWith(allStreams: rooms, isLoading: false);

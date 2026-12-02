@@ -19,6 +19,23 @@ class ApiConfig {
 
   static bool get hasBackend => true;
 
+  /// Resolves a backend media URL (which may be a relative `/media/...` path) to an absolute URL.
+  static String resolveMediaUrl(String? raw) {
+    final trimmed = raw?.trim() ?? '';
+    if (trimmed.isEmpty) return '';
+    if (trimmed.startsWith('http://') ||
+        trimmed.startsWith('https://') ||
+        trimmed.startsWith('assets/') ||
+        trimmed.startsWith('blob:') ||
+        trimmed.startsWith('file://')) {
+      return trimmed;
+    }
+    if (trimmed.startsWith('/')) {
+      return '$baseUrl$trimmed';
+    }
+    return '$baseUrl/$trimmed';
+  }
+
   /// WebSocket base URL corresponding to the current HTTP baseUrl.
   static String get wsBaseUrl {
     final base = baseUrl;

@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/config/api_config.dart';
 import '../../../../core/theme/luxe_theme.dart';
-import '../../../../core/constants/app_assets.dart';
 import '../../../../core/widgets/custom_avatar.dart';
 import '../../../profile/domain/models/follow_relationship.dart';
 import '../../../profile/presentation/controllers/follow_controller.dart';
@@ -102,8 +102,9 @@ class HomeGridStreamCard extends ConsumerWidget {
               ),
               child: CustomAvatar(
                 radius: 17 * u,
-                assetPath: stream.streamerAssetPath ?? AppAssets.status1,
+                assetPath: stream.streamerAssetPath,
                 imageUrl: stream.streamerAvatarUrl,
+                fallbackText: stream.streamerName,
               ),
             ),
             SizedBox(width: 7 * u),
@@ -180,39 +181,81 @@ class HomeGridStreamCard extends ConsumerWidget {
       return Image.memory(
         stream.coverBytes!,
         fit: BoxFit.cover,
+        errorBuilder: (context, error, stackTrace) => _avatarOrFallbackCover(),
+      );
+    }
+    final coverUrl = ApiConfig.resolveMediaUrl(stream.coverImageUrl);
+    if (coverUrl.startsWith('http://') || coverUrl.startsWith('https://')) {
+      return Image.network(
+        coverUrl,
+        fit: BoxFit.cover,
+        errorBuilder: (context, error, stackTrace) => _avatarOrFallbackCover(),
+      );
+    }
+    if (stream.coverAssetPath?.isNotEmpty ?? false) {
+      return Image.asset(
+        stream.coverAssetPath!,
+        fit: BoxFit.cover,
+        cacheWidth: 480,
+        filterQuality: FilterQuality.medium,
+        errorBuilder: (context, error, stackTrace) => _avatarOrFallbackCover(),
+      );
+    }
+    return _avatarOrFallbackCover();
+  }
+
+  Widget _avatarOrFallbackCover() {
+    final avatarUrl = ApiConfig.resolveMediaUrl(stream.streamerAvatarUrl);
+    if (avatarUrl.startsWith('http://') || avatarUrl.startsWith('https://')) {
+      return Image.network(
+        avatarUrl,
+        fit: BoxFit.cover,
         errorBuilder: (context, error, stackTrace) => _fallbackCover(),
       );
     }
-    if (stream.coverImageUrl != null && stream.coverImageUrl!.isNotEmpty) {
-      final url = stream.coverImageUrl!;
-      if (url.startsWith('http://') || url.startsWith('https://')) {
-        return Image.network(
-          url,
-          fit: BoxFit.cover,
-          errorBuilder: (context, error, stackTrace) => _fallbackCover(),
-        );
-      }
+    if (stream.streamerAssetPath?.isNotEmpty ?? false) {
+      return Image.asset(
+        stream.streamerAssetPath!,
+        fit: BoxFit.cover,
+        cacheWidth: 480,
+        filterQuality: FilterQuality.medium,
+        errorBuilder: (context, error, stackTrace) => _fallbackCover(),
+      );
     }
-    final path = (stream.coverAssetPath?.isNotEmpty ?? false)
-        ? stream.coverAssetPath!
-        : (stream.streamerAssetPath?.isNotEmpty ?? false)
-        ? stream.streamerAssetPath!
-        : AppAssets.status1;
-    return Image.asset(
-      path,
-      fit: BoxFit.cover,
-      cacheWidth: 480,
-      filterQuality: FilterQuality.medium,
-      errorBuilder: (context, error, stackTrace) => _fallbackCover(),
-    );
+    return _fallbackCover();
   }
 
   Widget _fallbackCover() {
-    return Image.asset(
-      AppAssets.status1,
-      fit: BoxFit.cover,
-      cacheWidth: 480,
-      filterQuality: FilterQuality.medium,
+    final name = stream.streamerName.trim();
+    final initial = name.isNotEmpty ? name.substring(0, 1).toUpperCase() : 'T';
+    return Container(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF281A4B), Color(0xFF141132), Color(0xFF0A091B)],
+        ),
+      ),
+      child: Center(
+        child: Container(
+          width: 64,
+          height: 64,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: Colors.white.withValues(alpha: 0.08),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.18)),
+          ),
+          alignment: Alignment.center,
+          child: Text(
+            initial,
+            style: const TextStyle(
+              color: Colors.white70,
+              fontSize: 28,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+        ),
+      ),
     );
   }
   Widget _buildFollowButtonWidget(BuildContext context, WidgetRef ref, double u) {
