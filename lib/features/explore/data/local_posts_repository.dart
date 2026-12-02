@@ -106,7 +106,7 @@ class LocalPostsRepository implements PostsRepository {
   }
 
   @override
-  Future<void> deletePost(VideoPost post) async {
+  Future<void> deletePost(VideoPost post, {String? token}) async {
     await _writeIndex((await _readIndex()).where((p) => p.id != post.id).toList());
     for (final path in [post.videoUrl, post.thumbnailUrl]) {
       if (path != null && await File(path).exists()) await File(path).delete();

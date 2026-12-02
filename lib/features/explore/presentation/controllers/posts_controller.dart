@@ -134,7 +134,8 @@ class PostsController extends StateNotifier<PostsState> {
   }
 
   Future<void> delete(VideoPost post) async {
-    await _repo.deletePost(post);
+    final token = _ref.read(authControllerProvider).accessToken;
+    await _repo.deletePost(post, token: token);
     if (mounted) state = state.copyWith(posts: state.posts.where((p) => p.id != post.id).toList());
   }
 }

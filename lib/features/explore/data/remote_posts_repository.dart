@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
+import 'package:tivoo/core/services/session_storage.dart';
 import 'package:tivoo/features/explore/domain/models/video_post.dart';
 import 'package:tivoo/features/explore/domain/models/post_comment.dart';
 import 'package:tivoo/features/explore/data/local_posts_repository.dart';
@@ -127,19 +128,18 @@ class RemotePostsRepository implements PostsRepository {
     String caption = '',
     void Function(double progress)? onProgress,
   }) async {
+    final effectiveToken = (token != null && token.isNotEmpty)
+        ? token
+        : await SessionStorage.getAccessToken();
+    if (effectiveToken == null || effectiveToken.isEmpty) {
+      throw const HttpException('Please log in to upload videos.');
+    }
+
     final multipart = http.MultipartRequest('POST', _uri('/api/videos'))
       ..fields.addAll({
-        'authorId': author.id,
-        'authorName': author.name,
-        'authorUsername': author.username,
-        // Only URLs make sense to other users; local file / asset avatars are dropped.
-        'authorAvatar': author.avatar.startsWith('http') ? author.avatar : '',
         'caption': caption,
-      });
-
-    if (token != null && token.isNotEmpty) {
-      multipart.headers['Authorization'] = 'Bearer $token';
-    }
+      })
+      ..headers['Authorization'] = 'Bearer $effectiveToken';
 
     if (kIsWeb) {
       Uint8List vBytes;
@@ -177,7 +177,6 @@ class RemotePostsRepository implements PostsRepository {
     final body = multipart.finalize();
     final request = http.StreamedRequest('POST', multipart.url)
       ..headers.addAll(multipart.headers)
-      ..headers['X-Device-Id'] = author.id
       ..contentLength = total;
     var sent = 0;
     body.listen(
@@ -198,10 +197,16 @@ class RemotePostsRepository implements PostsRepository {
   }
 
   @override
-  Future<void> deletePost(VideoPost post) async {
+  Future<void> deletePost(VideoPost post, {String? token}) async {
+    final effectiveToken = (token != null && token.isNotEmpty)
+        ? token
+        : await SessionStorage.getAccessToken();
+    if (effectiveToken == null || effectiveToken.isEmpty) {
+      throw const HttpException('Please log in to delete videos.');
+    }
     final res = await _client.delete(
       _uri('/api/videos/${Uri.encodeComponent(post.id)}'),
-      headers: {'X-Device-Id': await deviceId()},
+      headers: {'Authorization': 'Bearer $effectiveToken'},
     );
     if (res.statusCode != 200 && res.statusCode != 204) _fail(res);
   }

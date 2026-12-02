@@ -107,31 +107,6 @@ class PkBattleController extends StateNotifier<PkBattleState> {
     );
   }
 
-  /// Submits real points / gift scores to a host in MySQL and broadcasts over WS.
-  Future<void> sendPkScore({
-    required String battleId,
-    required String targetHostId,
-    required int points,
-    String? giftId,
-  }) async {
-    final token = await _getToken();
-    try {
-      final url = Uri.parse('${ApiConfig.baseUrl}/api/pk/battles/$battleId/score');
-      await http.post(
-        url,
-        headers: {
-          'Content-Type': 'application/json',
-          if (token != null) 'Authorization': 'Bearer $token',
-        },
-        body: jsonEncode({
-          'targetHostId': targetHostId,
-          'points': points,
-          'giftId': ?giftId,
-        }),
-      ).timeout(const Duration(seconds: 10));
-    } catch (_) {}
-  }
-
   /// Enters atomic PK matchmaking queue.
   Future<bool> joinQueue({required String hostRoomId}) async {
     final token = await _getToken();

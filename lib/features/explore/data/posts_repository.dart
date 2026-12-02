@@ -26,7 +26,7 @@ abstract class PostsRepository {
     void Function(double progress)? onProgress,
   });
 
-  Future<void> deletePost(VideoPost post);
+  Future<void> deletePost(VideoPost post, {String? token});
 
   /// Toggle like state for a video post against the backend.
   Future<Map<String, dynamic>> toggleLike(String videoId, {String? token});
