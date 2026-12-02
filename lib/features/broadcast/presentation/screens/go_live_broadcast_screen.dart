@@ -71,6 +71,7 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
   // Live metrics
   Timer? _viewerTimer;
   Timer? _elapsedTimer;
+  Timer? _heartbeatTimer;
   int _viewerCount = 0;
   Duration _elapsed = Duration.zero;
 
@@ -360,6 +361,17 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
         if (!mounted) return;
         setState(() => _elapsed += const Duration(seconds: 1));
       });
+
+      final activeRoomId = streamId;
+      _heartbeatTimer?.cancel();
+      _heartbeatTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+        if (!mounted || !_isLive || _hasEndedRoom) {
+          _heartbeatTimer?.cancel();
+          _heartbeatTimer = null;
+          return;
+        }
+        unawaited(_sendLiveHeartbeat(activeRoomId));
+      });
     } finally {
       _isStartingLive = false;
     }
@@ -617,7 +629,36 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
     }
   }
 
+  Future<String?> _resolveAccessToken() async {
+    String? token = _cachedAccessToken;
+    if ((token == null || token.isEmpty) && mounted) {
+      token = ref.read(authControllerProvider).accessToken;
+    }
+    if (token == null || token.isEmpty) {
+      token = await SessionStorage.getAccessToken();
+    }
+    return token;
+  }
+
+  Future<void> _sendLiveHeartbeat(String roomId) async {
+    if (_hasEndedRoom || roomId.isEmpty) return;
+    try {
+      final token = await _resolveAccessToken();
+      if (token == null || token.isEmpty) return;
+      final hbUrl = Uri.parse('${ApiConfig.baseUrl}/api/live/rooms/$roomId/heartbeat');
+      await http.post(
+        hbUrl,
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+      ).timeout(const Duration(seconds: 10));
+    } catch (_) {}
+  }
+
   Future<void> _endLiveIfNeeded() async {
+    _heartbeatTimer?.cancel();
+    _heartbeatTimer = null;
     final roomId = _currentStreamId;
     if (_hasEndedRoom || roomId == null || roomId.isEmpty) return;
     _hasEndedRoom = true;
@@ -626,13 +667,7 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
 
   Future<void> _endLiveStreamBackend(String roomId) async {
     try {
-      String? token = _cachedAccessToken;
-      if ((token == null || token.isEmpty) && mounted) {
-        token = ref.read(authControllerProvider).accessToken;
-      }
-      if (token == null || token.isEmpty) {
-        token = await SessionStorage.getAccessToken();
-      }
+      final token = await _resolveAccessToken();
       final endUrl = Uri.parse('${ApiConfig.baseUrl}/api/live/rooms/$roomId/end');
       await http.post(
         endUrl,
@@ -647,6 +682,8 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _heartbeatTimer?.cancel();
+    _heartbeatTimer = null;
     if (_isLive && !_hasEndedRoom && _currentStreamId != null) {
       unawaited(_endLiveIfNeeded());
     }
