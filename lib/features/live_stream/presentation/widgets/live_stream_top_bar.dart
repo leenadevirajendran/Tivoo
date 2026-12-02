@@ -40,7 +40,7 @@ class LiveStreamTopBar extends StatelessWidget {
   void _openViewerList(BuildContext context) {
     LiveStreamViewersSheet.show(
       context,
-      totalViewersCount: '85,432',
+      totalViewersCount: viewersCount,
     );
   }
 
@@ -94,6 +94,7 @@ class LiveStreamTopBar extends StatelessWidget {
                               radius: 15,
                               assetPath: streamerAvatarAsset,
                               imageUrl: streamerAvatarUrl,
+                              fallbackText: streamerName,
                             ),
                           ),
                         ),

@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import '../../../../core/constants/app_assets.dart';
 import '../../../../core/widgets/comment_action_sheet.dart';
 import '../../../../core/widgets/custom_avatar.dart';
 import '../../domain/models/live_comment.dart';
@@ -60,21 +59,6 @@ class _LiveChatListViewState extends State<LiveChatListView> {
     super.dispose();
   }
 
-  String _getAvatarForComment(LiveComment comment) {
-    if (comment.userAssetPath != null && comment.userAssetPath!.isNotEmpty) {
-      return comment.userAssetPath!;
-    }
-    final avatars = [
-      AppAssets.status4,
-      AppAssets.status5,
-      AppAssets.status2,
-      AppAssets.status3,
-      AppAssets.status1,
-    ];
-    final hash = comment.userName.hashCode.abs();
-    return avatars[hash % avatars.length];
-  }
-
   String _formatRelativeTime(DateTime timestamp) {
     final diff = DateTime.now().difference(timestamp);
     if (diff.inMinutes < 1) return 'Just now';
@@ -85,33 +69,7 @@ class _LiveChatListViewState extends State<LiveChatListView> {
 
   @override
   Widget build(BuildContext context) {
-    // If empty, provide the authentic sample stream matching Image 4!
-    final displayComments = widget.comments.isNotEmpty
-        ? widget.comments
-        : [
-            LiveComment(
-              id: 'c1',
-              userName: 'Lucas_Gamer',
-              message: 'Beautiful view! ❤️',
-              userAssetPath: AppAssets.status3,
-              timestamp: DateTime.now().subtract(const Duration(minutes: 4)),
-            ),
-            LiveComment(
-              id: 'c2',
-              userName: 'Sam_99',
-              message: 'Play my favorite track please!',
-              userAssetPath: AppAssets.status5,
-              timestamp: DateTime.now().subtract(const Duration(minutes: 2)),
-            ),
-            LiveComment(
-              id: 'c3',
-              userName: 'Aurora_X',
-              message: 'Sent a Rose 🌹 x1',
-              userAssetPath: AppAssets.status4,
-              type: LiveCommentType.gift,
-              timestamp: DateTime.now().subtract(const Duration(seconds: 40)),
-            ),
-          ];
+    final displayComments = widget.comments;
 
     return ShaderMask(
       shaderCallback: (bounds) => const LinearGradient(
@@ -144,11 +102,7 @@ class _LiveChatListViewState extends State<LiveChatListView> {
   }
 
   Widget _buildCommentItem(LiveComment comment) {
-    final isGift = comment.type == LiveCommentType.gift ||
-        comment.message.toLowerCase().contains('sent a') ||
-        comment.message.toLowerCase().contains('rose') ||
-        comment.userName.contains('Aurora');
-    final avatarAsset = _getAvatarForComment(comment);
+    final isGift = comment.type == LiveCommentType.gift;
     final timeStr = _formatRelativeTime(comment.timestamp);
 
     return TweenAnimationBuilder<double>(
@@ -174,8 +128,10 @@ class _LiveChatListViewState extends State<LiveChatListView> {
               UserProfileBottomSheet.show(
                 context,
                 userName: comment.userName,
-                avatarAsset: avatarAsset,
-                userId: 'user_${comment.userName.toLowerCase().replaceAll(' ', '_')}',
+                avatarAsset: comment.userAssetPath,
+                avatarUrl: comment.userAvatarUrl,
+                userId: comment.senderId ??
+                    'user_${comment.userName.toLowerCase().replaceAll(' ', '_')}',
               );
             },
             onLongPress: () {
@@ -189,17 +145,16 @@ class _LiveChatListViewState extends State<LiveChatListView> {
               );
             },
             child: isGift
-                ? _buildSpecialGiftBubble(comment, avatarAsset)
-                : _buildRegularChatBubble(comment, avatarAsset, timeStr),
+                ? _buildSpecialGiftBubble(comment)
+                : _buildRegularChatBubble(comment, timeStr),
           ),
         ),
       ),
     );
   }
 
-  /// Special Gift Message matching Image 4:
-  /// Avatar + "Aurora_X" + "Sent a Rose 🌹 x1" with golden amber glowing border
-  Widget _buildSpecialGiftBubble(LiveComment comment, String avatarAsset) {
+  /// Special Gift Message capsule with real sender avatar, username & gift text.
+  Widget _buildSpecialGiftBubble(LiveComment comment) {
     return Container(
       constraints: const BoxConstraints(maxWidth: 320),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
@@ -221,7 +176,6 @@ class _LiveChatListViewState extends State<LiveChatListView> {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          // Avatar
           Container(
             decoration: BoxDecoration(
               shape: BoxShape.circle,
@@ -229,12 +183,12 @@ class _LiveChatListViewState extends State<LiveChatListView> {
             ),
             child: CustomAvatar(
               radius: 14,
-              assetPath: avatarAsset,
+              imageUrl: comment.userAvatarUrl,
+              assetPath: comment.userAssetPath,
+              fallbackText: comment.userName,
             ),
           ),
           const SizedBox(width: 8),
-
-          // User Name & Sent a Rose
           Flexible(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -248,28 +202,13 @@ class _LiveChatListViewState extends State<LiveChatListView> {
                     fontWeight: FontWeight.bold,
                   ),
                 ),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: const [
-                    Text(
-                      'Sent a Rose ',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                    Text('🌹 ', style: TextStyle(fontSize: 14)),
-                    Text(
-                      'x1',
-                      style: TextStyle(
-                        color: Color(0xFFFFE082),
-                        fontSize: 13,
-                        fontWeight: FontWeight.w900,
-                        fontStyle: FontStyle.italic,
-                      ),
-                    ),
-                  ],
+                Text(
+                  comment.message,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ],
             ),
@@ -279,9 +218,8 @@ class _LiveChatListViewState extends State<LiveChatListView> {
     );
   }
 
-  /// Regular Chat Bubble matching Image 4:
-  /// Avatar + Username + Message + Timestamp (2m ago)
-  Widget _buildRegularChatBubble(LiveComment comment, String avatarAsset, String timeStr) {
+  /// Regular Chat Bubble: real Avatar + Username + Message + Timestamp
+  Widget _buildRegularChatBubble(LiveComment comment, String timeStr) {
     return Container(
       constraints: const BoxConstraints(maxWidth: 310),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
@@ -298,7 +236,9 @@ class _LiveChatListViewState extends State<LiveChatListView> {
         children: [
           CustomAvatar(
             radius: 14,
-            assetPath: avatarAsset,
+            imageUrl: comment.userAvatarUrl,
+            assetPath: comment.userAssetPath,
+            fallbackText: comment.userName,
           ),
           const SizedBox(width: 8),
           Flexible(

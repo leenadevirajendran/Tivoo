@@ -334,11 +334,9 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
         token: token,
         onEvent: (event, data) {
           if (!mounted) return;
-          if ((event == 'live.viewer_count' || event == 'viewer_count_updated') &&
+          if (event == 'viewer_count_updated' &&
               data is Map<String, dynamic>) {
-            final count = (data['viewerCount'] as num?)?.toInt() ??
-                (data['count'] as num?)?.toInt() ??
-                _viewerCount;
+            final count = (data['viewerCount'] as num?)?.toInt() ?? _viewerCount;
             setState(() => _viewerCount = count);
           }
         },

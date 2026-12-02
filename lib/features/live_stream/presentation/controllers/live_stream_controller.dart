@@ -5,9 +5,26 @@ import '../../../../core/config/api_config.dart';
 import '../../../../core/services/session_storage.dart';
 import '../../../../core/services/tivoo_websocket_service.dart';
 import '../../../auth/presentation/controllers/auth_controller.dart';
-import '../../../profile/presentation/controllers/profile_controller.dart';
-import '../../domain/models/gift_item.dart';
+import '../../../gift/gift_options.dart';
 import '../../domain/models/live_comment.dart';
+
+class LiveGiftEvent {
+  final String transactionId;
+  final GiftItem gift;
+  final String senderId;
+  final String senderName;
+  final int quantity;
+  final int totalCoins;
+
+  const LiveGiftEvent({
+    required this.transactionId,
+    required this.gift,
+    required this.senderId,
+    required this.senderName,
+    this.quantity = 1,
+    this.totalCoins = 0,
+  });
+}
 
 class LiveStreamState {
   final List<LiveComment> comments;
@@ -17,15 +34,19 @@ class LiveStreamState {
   final bool isLiked;
   final bool isFollowing;
   final bool isWsConnected;
+  final bool isRoomEnded;
+  final LiveGiftEvent? latestGiftEvent;
 
   const LiveStreamState({
     required this.comments,
     this.likesCount = 0,
     this.commentsCount = 0,
-    this.viewerCount = 1,
+    this.viewerCount = 0,
     this.isLiked = false,
     this.isFollowing = false,
     this.isWsConnected = false,
+    this.isRoomEnded = false,
+    this.latestGiftEvent,
   });
 
   String get formattedLikes {
@@ -35,9 +56,7 @@ class LiveStreamState {
     return likesCount.toString();
   }
 
-  String get formattedComments {
-    return commentsCount.toString();
-  }
+  String get formattedComments => commentsCount.toString();
 
   String get formattedViewers {
     if (viewerCount >= 1000) {
@@ -54,6 +73,8 @@ class LiveStreamState {
     bool? isLiked,
     bool? isFollowing,
     bool? isWsConnected,
+    bool? isRoomEnded,
+    LiveGiftEvent? latestGiftEvent,
   }) {
     return LiveStreamState(
       comments: comments ?? this.comments,
@@ -63,6 +84,8 @@ class LiveStreamState {
       isLiked: isLiked ?? this.isLiked,
       isFollowing: isFollowing ?? this.isFollowing,
       isWsConnected: isWsConnected ?? this.isWsConnected,
+      isRoomEnded: isRoomEnded ?? this.isRoomEnded,
+      latestGiftEvent: latestGiftEvent ?? this.latestGiftEvent,
     );
   }
 }
@@ -74,7 +97,8 @@ class LiveStreamController extends StateNotifier<LiveStreamState> {
   bool _isCommentsPaused = false;
   bool get isCommentsPaused => _isCommentsPaused;
 
-  LiveStreamController([this._ref, this.streamId]) : super(const LiveStreamState(comments: [])) {
+  LiveStreamController([this._ref, this.streamId])
+      : super(const LiveStreamState(comments: [])) {
     if (streamId != null && streamId!.isNotEmpty) {
       _initLiveChat();
     }
@@ -88,11 +112,38 @@ class LiveStreamController extends StateNotifier<LiveStreamState> {
     return token;
   }
 
+  void _appendCommentIfNew(LiveComment comment) {
+    if (_isCommentsPaused) return;
+    if (comment.id.isNotEmpty && state.comments.any((c) => c.id == comment.id)) {
+      return;
+    }
+    state = state.copyWith(
+      comments: [...state.comments, comment],
+      commentsCount: state.commentsCount + 1,
+    );
+  }
+
   Future<void> _initLiveChat() async {
     final roomId = streamId!;
     final token = await _getToken();
 
-    // 1. Fetch real historical messages from MySQL
+    // 1. Fetch room status, real viewer count, and real likes count
+    try {
+      final roomUrl = Uri.parse('${ApiConfig.baseUrl}/api/live/rooms/$roomId');
+      final roomRes = await http.get(roomUrl).timeout(const Duration(seconds: 10));
+      if (roomRes.statusCode == 200) {
+        final roomData = jsonDecode(roomRes.body);
+        if (roomData is Map<String, dynamic> && mounted) {
+          state = state.copyWith(
+            viewerCount: (roomData['viewerCount'] as num?)?.toInt() ?? state.viewerCount,
+            likesCount: (roomData['likesCount'] as num?)?.toInt() ?? state.likesCount,
+            isRoomEnded: roomData['status']?.toString() == 'ended',
+          );
+        }
+      }
+    } catch (_) {}
+
+    // 2. Fetch real historical messages from MySQL
     try {
       final url = Uri.parse('${ApiConfig.baseUrl}/api/chat/live/$roomId/messages?limit=50');
       final res = await http.get(url).timeout(const Duration(seconds: 10));
@@ -100,7 +151,8 @@ class LiveStreamController extends StateNotifier<LiveStreamState> {
         final data = jsonDecode(res.body);
         if (data is Map<String, dynamic> && data['messages'] is List) {
           final history = (data['messages'] as List)
-              .map((m) => LiveComment.fromJson(m as Map<String, dynamic>, baseUrl: ApiConfig.baseUrl))
+              .whereType<Map<String, dynamic>>()
+              .map((m) => LiveComment.fromJson(m, baseUrl: ApiConfig.baseUrl))
               .toList();
           if (mounted) {
             state = state.copyWith(
@@ -112,28 +164,15 @@ class LiveStreamController extends StateNotifier<LiveStreamState> {
       }
     } catch (_) {}
 
-    // 2. Connect real WebSocket channel /ws/live/{room_id}
+    if (!mounted) return;
+
+    // 3. Connect real WebSocket channel /ws/live/{room_id}
     _wsClient = TivooWebSocketClient(
       path: '/ws/live/$roomId',
       token: token,
       onEvent: (event, data) {
-        if (!mounted || _isCommentsPaused) return;
-
-        if (event == 'live.message' && data is Map<String, dynamic>) {
-          final comment = LiveComment.fromJson(data, baseUrl: ApiConfig.baseUrl);
-          // Prevent duplicates
-          if (!state.comments.any((c) => c.id == comment.id)) {
-            state = state.copyWith(
-              comments: [...state.comments, comment],
-              commentsCount: state.commentsCount + 1,
-            );
-          }
-        } else if (event == 'live.viewer_count' && data is Map<String, dynamic>) {
-          final count = (data['count'] as num?)?.toInt() ?? state.viewerCount;
-          state = state.copyWith(viewerCount: count);
-        } else if (event == 'live.like') {
-          state = state.copyWith(likesCount: state.likesCount + 1);
-        }
+        if (!mounted) return;
+        handleSocketEvent(event, data);
       },
       onConnectionChanged: (connected) {
         if (mounted) {
@@ -141,6 +180,102 @@ class LiveStreamController extends StateNotifier<LiveStreamState> {
         }
       },
     );
+  }
+
+  /// Processes server-emitted WebSocket events on `/ws/live/{room_id}`.
+  void handleSocketEvent(String event, dynamic data) {
+    if (!mounted) return;
+
+    switch (event) {
+      case 'live_chat':
+      case 'live_barrage':
+        if (data is Map<String, dynamic>) {
+          final comment = LiveComment.fromJson(data, baseUrl: ApiConfig.baseUrl);
+          _appendCommentIfNew(comment);
+        }
+        break;
+
+      case 'live_like':
+        if (data is Map<String, dynamic>) {
+          final serverLikes = (data['likesCount'] as num?)?.toInt();
+          if (serverLikes != null) {
+            state = state.copyWith(likesCount: serverLikes);
+          }
+        }
+        break;
+
+      case 'viewer_count_updated':
+        if (data is Map<String, dynamic>) {
+          final count = (data['viewerCount'] as num?)?.toInt();
+          if (count != null) {
+            state = state.copyWith(viewerCount: count);
+          }
+        }
+        break;
+
+      case 'gift_sent':
+        if (data is Map<String, dynamic>) {
+          final gift = GiftCatalog.fromServerJson({
+            'id': data['giftId']?.toString() ?? '',
+            'code': data['giftCode']?.toString() ?? '',
+            'name': data['giftName']?.toString() ?? 'Gift',
+            'icon': data['icon']?.toString() ?? '🎁',
+            'animationUrl': data['animationUrl']?.toString() ?? '',
+            'coinCost': data['totalCoins'] ?? 0,
+          });
+          final txId = data['transactionId']?.toString() ??
+              '${DateTime.now().millisecondsSinceEpoch}';
+          final senderId = data['senderId']?.toString() ?? '';
+          final senderUsername = (data['senderUsername']?.toString() ?? '').trim();
+          final senderName = (data['senderName']?.toString() ?? '').trim();
+          final displaySender = senderUsername.isNotEmpty
+              ? senderUsername
+              : (senderName.isNotEmpty ? senderName : 'Tivoo user');
+          final quantity = (data['quantity'] as num?)?.toInt() ?? 1;
+          final totalCoins = (data['totalCoins'] as num?)?.toInt() ?? 0;
+
+          final giftEvent = LiveGiftEvent(
+            transactionId: txId,
+            gift: gift,
+            senderId: senderId,
+            senderName: displaySender,
+            quantity: quantity,
+            totalCoins: totalCoins,
+          );
+
+          final giftText = quantity > 1
+              ? 'sent a ${gift.name} ${gift.icon} x$quantity'
+              : 'sent a ${gift.name} ${gift.icon}';
+          final giftComment = LiveComment(
+            id: 'gift_$txId',
+            senderId: senderId.isNotEmpty ? senderId : null,
+            userName: displaySender,
+            message: giftText,
+            timestamp: DateTime.now(),
+            type: LiveCommentType.gift,
+          );
+
+          final alreadyExists = state.comments.any((c) => c.id == giftComment.id);
+          state = state.copyWith(
+            comments: (!_isCommentsPaused && !alreadyExists)
+                ? [...state.comments, giftComment]
+                : state.comments,
+            commentsCount: (!_isCommentsPaused && !alreadyExists)
+                ? state.commentsCount + 1
+                : state.commentsCount,
+            latestGiftEvent: giftEvent,
+          );
+        }
+        break;
+
+      case 'room_started':
+        state = state.copyWith(isRoomEnded: false);
+        break;
+
+      case 'room_ended':
+        state = state.copyWith(isRoomEnded: true, viewerCount: 0);
+        break;
+    }
   }
 
   void pauseIncomingComments() {
@@ -177,47 +312,30 @@ class LiveStreamController extends StateNotifier<LiveStreamState> {
     state = state.copyWith(comments: updatedList);
   }
 
-  /// Sends a real live stream comment over WebSocket and persists via REST if needed.
+  /// Sends a live stream comment using the backend WebSocket/REST format.
+  /// Displays the message only when echoed/returned by the server (`live_chat`).
   Future<void> addUserComment(String text) async {
     final trimmed = text.trim();
     if (trimmed.isEmpty) return;
 
-    final profile = _ref?.read(profileControllerProvider).profile;
-    final userName = (profile != null && profile.username.isNotEmpty) ? profile.username : 'You';
-    final userAvatar = profile?.avatarUrl;
-
-    final tempId = 'temp_${DateTime.now().millisecondsSinceEpoch}';
-    final userComment = LiveComment(
-      id: tempId,
-      userName: userName,
-      userAvatarUrl: userAvatar,
-      message: trimmed,
-      timestamp: DateTime.now(),
-      type: LiveCommentType.chat,
-    );
-
-    state = state.copyWith(
-      comments: [...state.comments, userComment],
-      commentsCount: state.commentsCount + 1,
-    );
-
-    // 1. Try WebSocket
+    // 1. Try WebSocket `{ "type": "chat", "content": ..., "colorHex": "#FFFFFF" }`
     final sentViaWs = _wsClient?.send({
       'type': 'chat',
       'content': trimmed,
       'colorHex': '#FFFFFF',
     }) ?? false;
 
-    // 2. If WS offline, send via REST API POST /api/chat/live/{room_id}/messages
-    if (!sentViaWs && streamId != null) {
+    // 2. If WS is not connected, persist via REST; server also broadcasts `live_chat`
+    if (!sentViaWs && streamId != null && streamId!.isNotEmpty) {
       try {
         final token = await _getToken();
+        if (token == null || token.isEmpty) return;
         final url = Uri.parse('${ApiConfig.baseUrl}/api/chat/live/$streamId/messages');
-        await http.post(
+        final res = await http.post(
           url,
           headers: {
             'Content-Type': 'application/json',
-            if (token != null) 'Authorization': 'Bearer $token',
+            'Authorization': 'Bearer $token',
           },
           body: jsonEncode({
             'messageType': 'chat',
@@ -225,66 +343,57 @@ class LiveStreamController extends StateNotifier<LiveStreamState> {
             'colorHex': '#FFFFFF',
           }),
         ).timeout(const Duration(seconds: 10));
+        if ((res.statusCode == 200 || res.statusCode == 201) && mounted) {
+          final decoded = jsonDecode(res.body);
+          if (decoded is Map<String, dynamic>) {
+            _appendCommentIfNew(
+              LiveComment.fromJson(decoded, baseUrl: ApiConfig.baseUrl),
+            );
+          }
+        }
       } catch (_) {}
     }
   }
 
   void toggleLike() {
-    final newIsLiked = !state.isLiked;
-    state = state.copyWith(
-      isLiked: newIsLiked,
-      likesCount: state.likesCount + (newIsLiked ? 1 : -1),
-    );
+    state = state.copyWith(isLiked: !state.isLiked);
     _dispatchLike();
   }
 
   void incrementLikesQuickTap() {
-    state = state.copyWith(
-      likesCount: state.likesCount + 1,
-      isLiked: true,
-    );
+    state = state.copyWith(isLiked: true);
     _dispatchLike();
   }
 
   void _dispatchLike() {
-    _wsClient?.send({'type': 'heart', 'content': 'heart'});
-    if (streamId != null) {
-      () async {
-        try {
-          final token = await _getToken();
-          final url = Uri.parse('${ApiConfig.baseUrl}/api/live/rooms/$streamId/like');
-          await http.post(
-            url,
-            headers: {
-              'Content-Type': 'application/json',
-              if (token != null) 'Authorization': 'Bearer $token',
-            },
-          ).timeout(const Duration(seconds: 10));
-        } catch (_) {}
-      }();
-    }
+    if (streamId == null || streamId!.isEmpty) return;
+    () async {
+      try {
+        final token = await _getToken();
+        if (token == null || token.isEmpty) return;
+        final url = Uri.parse('${ApiConfig.baseUrl}/api/live/rooms/$streamId/like');
+        final res = await http.post(
+          url,
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer $token',
+          },
+        ).timeout(const Duration(seconds: 10));
+        if (res.statusCode == 200 && mounted) {
+          final data = jsonDecode(res.body);
+          if (data is Map<String, dynamic>) {
+            final serverLikes = (data['likesCount'] as num?)?.toInt();
+            if (serverLikes != null) {
+              state = state.copyWith(likesCount: serverLikes);
+            }
+          }
+        }
+      } catch (_) {}
+    }();
   }
 
   void toggleFollow() {
     state = state.copyWith(isFollowing: !state.isFollowing);
-  }
-
-  void sendGift(GiftItem gift) {
-    final giftComment = LiveComment(
-      id: 'gift_${DateTime.now().millisecondsSinceEpoch}',
-      userName: 'You',
-      message: 'Sent ${gift.name} ${gift.icon} (+${gift.diamonds}💎)',
-      timestamp: DateTime.now(),
-      type: LiveCommentType.gift,
-    );
-
-    final updatedList = List<LiveComment>.from(state.comments)..add(giftComment);
-    state = state.copyWith(
-      comments: updatedList,
-      likesCount: state.likesCount + (gift.diamonds * 2),
-      commentsCount: state.commentsCount + 1,
-    );
-    // Gift ledger deduction and server room broadcast are handled by POST /api/gifts/send.
   }
 
   @override

@@ -1,3 +1,5 @@
+import '../../../../core/config/api_config.dart';
+
 enum LiveCommentType {
   chat,
   like,
@@ -7,6 +9,7 @@ enum LiveCommentType {
 
 class LiveComment {
   final String id;
+  final String? senderId;
   final String userName;
   final String? userAvatarUrl;
   final String? userAssetPath;
@@ -15,9 +18,11 @@ class LiveComment {
   final LiveCommentType type;
   final int? starsCount;
   final bool isReported;
+  final bool isBarrage;
 
   const LiveComment({
     required this.id,
+    this.senderId,
     required this.userName,
     this.userAvatarUrl,
     this.userAssetPath,
@@ -26,27 +31,49 @@ class LiveComment {
     this.type = LiveCommentType.chat,
     this.starsCount,
     this.isReported = false,
+    this.isBarrage = false,
   });
 
   factory LiveComment.fromJson(Map<String, dynamic> json, {String? baseUrl}) {
-    var avatar = json['userAvatar']?.toString() ?? json['authorAvatar']?.toString();
-    if (avatar != null && baseUrl != null && avatar.startsWith('/')) {
-      avatar = '$baseUrl$avatar';
+    final rawAvatar = json['senderAvatar']?.toString() ??
+        json['userAvatar']?.toString() ??
+        json['authorAvatar']?.toString();
+    var avatar = ApiConfig.resolveMediaUrl(rawAvatar);
+    if (avatar.isEmpty && rawAvatar != null && rawAvatar.startsWith('/') && baseUrl != null) {
+      avatar = '$baseUrl$rawAvatar';
     }
+
+    final senderUsername = (json['senderUsername']?.toString() ?? '').trim();
+    final senderName = (json['senderName']?.toString() ?? '').trim();
+    final legacyName = (json['userName']?.toString() ?? '').trim();
+
+    String resolvedName = 'Tivoo user';
+    if (senderUsername.isNotEmpty && senderUsername.toLowerCase() != 'viewer') {
+      resolvedName = senderUsername;
+    } else if (senderName.isNotEmpty && senderName.toLowerCase() != 'viewer') {
+      resolvedName = senderName;
+    } else if (legacyName.isNotEmpty) {
+      resolvedName = legacyName;
+    }
+
     final msgType = json['messageType']?.toString().toLowerCase() ?? 'chat';
     LiveCommentType type = LiveCommentType.chat;
+    var barrage = false;
     if (msgType == 'heart' || msgType == 'like') {
       type = LiveCommentType.like;
     } else if (msgType == 'gift') {
       type = LiveCommentType.gift;
     } else if (msgType == 'star') {
       type = LiveCommentType.star;
+    } else if (msgType == 'barrage') {
+      barrage = true;
     }
 
     return LiveComment(
       id: json['id']?.toString() ?? '',
-      userName: json['userName']?.toString() ?? 'User',
-      userAvatarUrl: (avatar != null && avatar.isNotEmpty) ? avatar : null,
+      senderId: json['senderId']?.toString(),
+      userName: resolvedName,
+      userAvatarUrl: avatar.isNotEmpty ? avatar : null,
       message: json['content']?.toString() ?? json['message']?.toString() ?? '',
       timestamp: json['createdAt'] != null
           ? (DateTime.tryParse(json['createdAt'].toString())?.toLocal() ?? DateTime.now())
@@ -54,11 +81,13 @@ class LiveComment {
       type: type,
       starsCount: (json['starsCount'] as num?)?.toInt(),
       isReported: json['isReported'] == true,
+      isBarrage: barrage,
     );
   }
 
   LiveComment copyWith({
     String? id,
+    String? senderId,
     String? userName,
     String? userAvatarUrl,
     String? userAssetPath,
@@ -67,9 +96,11 @@ class LiveComment {
     LiveCommentType? type,
     int? starsCount,
     bool? isReported,
+    bool? isBarrage,
   }) {
     return LiveComment(
       id: id ?? this.id,
+      senderId: senderId ?? this.senderId,
       userName: userName ?? this.userName,
       userAvatarUrl: userAvatarUrl ?? this.userAvatarUrl,
       userAssetPath: userAssetPath ?? this.userAssetPath,
@@ -78,6 +109,7 @@ class LiveComment {
       type: type ?? this.type,
       starsCount: starsCount ?? this.starsCount,
       isReported: isReported ?? this.isReported,
+      isBarrage: isBarrage ?? this.isBarrage,
     );
   }
 }

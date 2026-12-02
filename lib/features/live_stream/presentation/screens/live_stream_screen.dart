@@ -7,6 +7,8 @@ import '../../../../core/constants/app_assets.dart';
 import '../../../../core/services/session_storage.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/responsive.dart';
+import '../../../../core/widgets/custom_avatar.dart';
+import '../../../auth/presentation/controllers/auth_controller.dart';
 import '../../../home/domain/models/live_stream_card_model.dart';
 import '../../../../core/widgets/live_video_player.dart';
 import '../../domain/models/gift_item.dart';
@@ -103,6 +105,8 @@ class _LiveStreamPageState extends ConsumerState<_LiveStreamPage> {
   final GlobalKey<ActiveGiftAnimationOverlayState> _activeGiftKey = GlobalKey();
   final FocusNode _commentFocusNode = FocusNode();
   GiftItem? _recentGift;
+  String? _recentGiftSender;
+  int _recentGiftQuantity = 1;
 
   @override
   void initState() {
@@ -155,37 +159,46 @@ class _LiveStreamPageState extends ConsumerState<_LiveStreamPage> {
     }
   }
 
+  void _showGiftBanner({
+    required GiftItem gift,
+    required String senderName,
+    int quantity = 1,
+  }) {
+    if (!mounted) return;
+    setState(() {
+      _recentGift = gift;
+      _recentGiftSender = senderName;
+      _recentGiftQuantity = quantity;
+    });
+    Future.delayed(const Duration(milliseconds: 4500), () {
+      if (mounted && _recentGift == gift) {
+        setState(() {
+          _recentGift = null;
+          _recentGiftSender = null;
+          _recentGiftQuantity = 1;
+        });
+      }
+    });
+  }
+
   void _handleGiftTap(LiveStreamController controller) {
+    final currentUser = ref.read(authControllerProvider).currentUser;
+    final senderName = (currentUser?.username.trim().isNotEmpty == true)
+        ? currentUser!.username.trim()
+        : ((currentUser?.name.trim().isNotEmpty == true)
+            ? currentUser!.name.trim()
+            : 'Tivoo user');
+
     GiftBottomSheet.show(
       context,
       receiverId: widget.stream.userId,
       liveRoomId: widget.stream.id,
       (gift) {
-        controller.sendGift(gift);
-      final isStar = gift.id.startsWith('star_') || gift.name.toLowerCase().contains('star');
-      if (isStar) {
-        final multiplier = (gift.diamonds ~/ 10).clamp(1, 15);
-        _starsKey.currentState?.addStars(multiplier);
-        ref
-            .read(liveStreamControllerProvider(widget.stream.id).notifier)
-            .addUserComment('sent ${gift.name}! 🌟');
-        Future.delayed(const Duration(milliseconds: 1200), () {
-          if (!mounted) return;
-          GiftBalanceDetailsDialog.show(
-            context: context,
-            gift: gift,
-            quantity: 1,
-            recipient: widget.stream.streamerName,
-            deductedStars: gift.diamonds,
-            onSendMore: () => _handleGiftTap(controller),
-          );
-        });
-      } else {
-        _triggerHeartAnimation();
-        _activeGiftKey.currentState?.playGift(
-          gift,
-          senderName: 'You',
-          onComplete: () {
+        final isStar = gift.id.startsWith('star_') || gift.name.toLowerCase().contains('star');
+        if (isStar) {
+          final multiplier = (gift.diamonds ~/ 10).clamp(1, 15);
+          _starsKey.currentState?.addStars(multiplier);
+          Future.delayed(const Duration(milliseconds: 1200), () {
             if (!mounted) return;
             GiftBalanceDetailsDialog.show(
               context: context,
@@ -195,18 +208,32 @@ class _LiveStreamPageState extends ConsumerState<_LiveStreamPage> {
               deductedStars: gift.diamonds,
               onSendMore: () => _handleGiftTap(controller),
             );
-          },
-        );
-      }
-      setState(() {
-        _recentGift = gift;
-      });
-      Future.delayed(const Duration(milliseconds: 4500), () {
-        if (mounted) {
-          setState(() => _recentGift = null);
+          });
+        } else {
+          final heartsState = _heartsKey.currentState as dynamic;
+          if (heartsState != null && heartsState.addHeart != null) {
+            heartsState.addHeart();
+          }
+          _activeGiftKey.currentState?.playGift(
+            gift,
+            senderName: senderName,
+            recipient: widget.stream.streamerName,
+            onComplete: () {
+              if (!mounted) return;
+              GiftBalanceDetailsDialog.show(
+                context: context,
+                gift: gift,
+                quantity: 1,
+                recipient: widget.stream.streamerName,
+                deductedStars: gift.diamonds,
+                onSendMore: () => _handleGiftTap(controller),
+              );
+            },
+          );
         }
-      });
-    });
+        _showGiftBanner(gift: gift, senderName: senderName, quantity: 1);
+      },
+    );
   }
 
   void _openPkBattle() {
@@ -228,6 +255,32 @@ class _LiveStreamPageState extends ConsumerState<_LiveStreamPage> {
   Widget build(BuildContext context) {
     final controller = ref.read(
       liveStreamControllerProvider(widget.stream.id).notifier,
+    );
+    final isRoomEnded = ref.watch(
+      liveStreamControllerProvider(widget.stream.id).select((s) => s.isRoomEnded),
+    );
+
+    // Play incoming gifts from other viewers via server `gift_sent` event
+    ref.listen<LiveGiftEvent?>(
+      liveStreamControllerProvider(widget.stream.id).select((s) => s.latestGiftEvent),
+      (prev, next) {
+        if (next == null || next.transactionId == prev?.transactionId) return;
+        final currentUserId = ref.read(authControllerProvider).currentUser?.id;
+        if (currentUserId != null && currentUserId.isNotEmpty && next.senderId == currentUserId) {
+          return;
+        }
+        _activeGiftKey.currentState?.playGift(
+          next.gift,
+          senderName: next.senderName,
+          count: next.quantity,
+          recipient: widget.stream.streamerName,
+        );
+        _showGiftBanner(
+          gift: next.gift,
+          senderName: next.senderName,
+          quantity: next.quantity,
+        );
+      },
     );
 
     return ActiveGiftAnimationOverlay(
@@ -355,7 +408,7 @@ class _LiveStreamPageState extends ConsumerState<_LiveStreamPage> {
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
                                     Text(
-                                      'You sent ${_recentGift!.name}!',
+                                      '${_recentGiftSender ?? 'Tivoo user'} sent ${_recentGift!.name}!',
                                       style: const TextStyle(
                                         color: Colors.white,
                                         fontSize: 14,
@@ -363,7 +416,7 @@ class _LiveStreamPageState extends ConsumerState<_LiveStreamPage> {
                                       ),
                                     ),
                                     Text(
-                                      '💎 ${_recentGift!.diamonds}  •  x8291 COMBO',
+                                      '💎 ${_recentGift!.diamonds}${_recentGiftQuantity > 1 ? '  •  x$_recentGiftQuantity' : ''}',
                                       style: const TextStyle(
                                         color: Color(0xFFFFDF00),
                                         fontSize: 11,
@@ -407,6 +460,10 @@ class _LiveStreamPageState extends ConsumerState<_LiveStreamPage> {
                     // Top Bar (Streamer profile, ID, LIVE badge, viewers count, close                     // Top Bar (Streamer profile, ID, LIVE badge, viewers count, close ✕ button)
                     Consumer(
                       builder: (context, ref, _) {
+                        final formattedViewers = ref.watch(
+                          liveStreamControllerProvider(widget.stream.id)
+                              .select((s) => s.formattedViewers),
+                        );
                         final followMap = ref.watch(followControllerProvider);
                         final relationship = followMap[widget.stream.id] ??
                             ref.read(followControllerProvider.notifier).getRelationship(
@@ -422,8 +479,7 @@ class _LiveStreamPageState extends ConsumerState<_LiveStreamPage> {
                         return LiveStreamTopBar(
                           streamerName: widget.stream.streamerName,
                           streamerId: widget.stream.displayUserId,
-                          streamerAvatarAsset: widget.stream.streamerAssetPath ??
-                              (widget.stream.streamerAvatarUrl == null ? AppAssets.liveCard1 : null),
+                          streamerAvatarAsset: widget.stream.streamerAssetPath,
                           streamerAvatarUrl: widget.stream.streamerAvatarUrl,
                           isFollowing: relationship.isFollowingOrMutual,
                           isRequested: relationship.isRequested,
@@ -434,7 +490,7 @@ class _LiveStreamPageState extends ConsumerState<_LiveStreamPage> {
                               stream: widget.stream,
                             );
                           },
-                          viewersCount: widget.stream.viewersCount,
+                          viewersCount: formattedViewers,
                           onCloseTap: () => Navigator.of(context).pop(),
                         );
                       },
@@ -509,13 +565,8 @@ class _LiveStreamPageState extends ConsumerState<_LiveStreamPage> {
                                                 );
 
                                         return LiveActionBar(
-                                          streamerAvatarAsset:
-                                              widget.stream.streamerAssetPath ??
-                                              (widget.stream.streamerAvatarUrl == null
-                                                  ? AppAssets.liveCard1
-                                                  : null),
-                                          streamerAvatarUrl:
-                                              widget.stream.streamerAvatarUrl,
+                                          streamerAvatarAsset: widget.stream.streamerAssetPath,
+                                          streamerAvatarUrl: widget.stream.streamerAvatarUrl,
                                           isFollowing: relationship.isFollowingOrMutual,
                                           isRequested: relationship.isRequested,
                                           commentsCount: liveState.formattedComments,
@@ -555,11 +606,79 @@ class _LiveStreamPageState extends ConsumerState<_LiveStreamPage> {
                   ],
                 ),
               ),
+
+              if (isRoomEnded && !widget.isCreator)
+                Positioned.fill(
+                  child: _buildLiveEndedOverlay(),
+                ),
             ],
           ),
         ),
       ),
     ),
+    );
+  }
+
+  Widget _buildLiveEndedOverlay() {
+    return Container(
+      color: Colors.black.withValues(alpha: 0.88),
+      padding: const EdgeInsets.symmetric(horizontal: 28),
+      child: SafeArea(
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(3),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(color: Colors.white24, width: 2),
+                ),
+                child: CustomAvatar(
+                  radius: 44,
+                  imageUrl: widget.stream.streamerAvatarUrl,
+                  assetPath: widget.stream.streamerAssetPath,
+                  fallbackText: widget.stream.streamerName,
+                ),
+              ),
+              const SizedBox(height: 18),
+              const Text(
+                'Live ended',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 24,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                '${widget.stream.streamerName} has finished this live stream.',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: Colors.white70,
+                  fontSize: 14,
+                ),
+              ),
+              const SizedBox(height: 24),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.primaryPink,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 12),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(24),
+                  ),
+                ),
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Text(
+                  'Back to Home',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -601,11 +720,22 @@ class _LiveStreamPageState extends ConsumerState<_LiveStreamPage> {
         memCacheWidth: 800,
         memCacheHeight: 1400,
         placeholder: (context, url) => Container(color: AppColors.background),
-        errorWidget: (context, url, error) =>
-            Image.asset(AppAssets.liveCard1, fit: BoxFit.cover, cacheWidth: 800),
+        errorWidget: (context, url, error) => _buildFallbackBackdrop(),
       );
     }
-    return Image.asset(AppAssets.liveCard1, fit: BoxFit.cover, cacheWidth: 800);
+    return _buildFallbackBackdrop();
+  }
+
+  Widget _buildFallbackBackdrop() {
+    return Container(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFF1A1436), Color(0xFF0B091D)],
+        ),
+      ),
+    );
   }
 
   void _showBeautyFilterModal() {
