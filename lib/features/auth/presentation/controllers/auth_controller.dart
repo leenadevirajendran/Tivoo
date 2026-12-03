@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
@@ -47,10 +48,23 @@ class AuthState {
 }
 
 class AuthController extends StateNotifier<AuthState> {
-  final Ref _ref;
+  static const Duration _requestTimeout = Duration(seconds: 15);
 
-  AuthController(this._ref) : super(const AuthState()) {
-    restoreSession();
+  final Ref _ref;
+  final http.Client _httpClient;
+  Future<bool>? _restoreFuture;
+  Future<bool>? _refreshFuture;
+  bool _lastRefreshRejectedByServer = false;
+
+  AuthController(
+    this._ref, {
+    http.Client? httpClient,
+    bool autoRestore = true,
+  })  : _httpClient = httpClient ?? http.Client(),
+        super(const AuthState()) {
+    if (autoRestore) {
+      restoreSession();
+    }
   }
 
   void togglePasswordVisibility() {
@@ -58,38 +72,85 @@ class AuthController extends StateNotifier<AuthState> {
   }
 
   /// Automatically restores saved login session from device storage on launch.
-  Future<bool> restoreSession() async {
+  Future<bool> restoreSession() {
+    return _restoreFuture ??= _performRestoreSession().whenComplete(() {
+      _restoreFuture = null;
+    });
+  }
+
+  Future<bool> _performRestoreSession() async {
     try {
       final token = await SessionStorage.getAccessToken();
       final refreshToken = await SessionStorage.getRefreshToken();
       final userData = await SessionStorage.getUserData();
 
-      if (token != null && token.isNotEmpty) {
-        UserProfileModel? user;
-        if (userData != null) {
-          user = UserProfileModel.fromJson(userData);
-          _ref.read(profileControllerProvider.notifier).setProfile(user);
+      UserProfileModel? user;
+      if (userData != null) {
+        user = UserProfileModel.fromJson(userData);
+        _ref.read(profileControllerProvider.notifier).setProfile(user);
+      }
+
+      if (token == null || token.isEmpty) {
+        if (refreshToken != null && refreshToken.isNotEmpty) {
+          if (user != null) {
+            state = state.copyWith(
+              isAuthenticated: true,
+              refreshToken: refreshToken,
+              currentUser: user,
+            );
+          }
+          return await refreshAccessToken(refreshToken);
         }
+        return false;
+      }
 
-        state = state.copyWith(
-          isAuthenticated: true,
-          accessToken: token,
-          refreshToken: refreshToken,
-          currentUser: user,
-        );
+      state = state.copyWith(
+        isAuthenticated: true,
+        accessToken: token,
+        refreshToken: refreshToken,
+        currentUser: user,
+      );
 
-        // Verify and refresh profile in background without blocking app startup
-        _verifySessionInBackground(token, refreshToken);
+      // If the cached JWT is expired (or within 30s of expiry), refresh now so
+      // subsequent API calls use a valid access token after restart.
+      if (_isJwtExpiredOrExpiring(token) &&
+          refreshToken != null &&
+          refreshToken.isNotEmpty) {
+        final refreshed = await refreshAccessToken(refreshToken);
+        if (!refreshed && _lastRefreshRejectedByServer) {
+          return false;
+        }
         return true;
       }
-    } catch (_) {}
-    return false;
+
+      // Verify and refresh profile in background without blocking app startup.
+      _verifySessionInBackground(token, refreshToken);
+      return true;
+    } catch (_) {
+      return state.isAuthenticated;
+    }
+  }
+
+  bool _isJwtExpiredOrExpiring(String token) {
+    try {
+      final parts = token.split('.');
+      if (parts.length != 3) return false;
+      final normalized = base64Url.normalize(parts[1]);
+      final payload = jsonDecode(utf8.decode(base64Url.decode(normalized)));
+      if (payload is! Map<String, dynamic>) return false;
+      final exp = payload['exp'];
+      if (exp is! num) return false;
+      final nowSec = DateTime.now().toUtc().millisecondsSinceEpoch ~/ 1000;
+      return exp.toInt() <= nowSec + 30;
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<void> _verifySessionInBackground(String token, String? refreshToken) async {
     try {
       final url = Uri.parse('${ApiConfig.baseUrl}/api/profiles/me');
-      final res = await http.get(
+      final res = await _httpClient.get(
         url,
         headers: {
           'Content-Type': 'application/json',
@@ -98,14 +159,16 @@ class AuthController extends StateNotifier<AuthState> {
       ).timeout(const Duration(seconds: 12));
 
       if (res.statusCode == 200) {
-        final data = jsonDecode(res.body);
-        if (data is Map<String, dynamic>) {
+        final data = _decodeJsonMap(res.body);
+        if (data != null) {
           final user = UserProfileModel.fromJson(data);
           _ref.read(profileControllerProvider.notifier).setProfile(user);
           await SessionStorage.updateUserData(data);
           state = state.copyWith(currentUser: user);
         }
-      } else if (res.statusCode == 401 && refreshToken != null && refreshToken.isNotEmpty) {
+      } else if (res.statusCode == 401 &&
+          refreshToken != null &&
+          refreshToken.isNotEmpty) {
         // Access token expired -> automatically refresh without logging out!
         await refreshAccessToken(refreshToken);
       }
@@ -114,52 +177,77 @@ class AuthController extends StateNotifier<AuthState> {
     }
   }
 
-  /// Rotates tokens via POST /api/auth/refresh to keep the user permanently logged in.
-  Future<bool> refreshAccessToken([String? customRefreshToken]) async {
-    final rToken = customRefreshToken ?? state.refreshToken ?? await SessionStorage.getRefreshToken();
+  /// Rotates tokens via POST /api/auth/refresh to keep the user logged in.
+  Future<bool> refreshAccessToken([String? customRefreshToken]) {
+    return _refreshFuture ??=
+        _performRefreshAccessToken(customRefreshToken).whenComplete(() {
+      _refreshFuture = null;
+    });
+  }
+
+  Future<bool> _performRefreshAccessToken([String? customRefreshToken]) async {
+    _lastRefreshRejectedByServer = false;
+    final rToken = customRefreshToken ??
+        state.refreshToken ??
+        await SessionStorage.getRefreshToken();
     if (rToken == null || rToken.isEmpty) return false;
 
     try {
       final url = Uri.parse('${ApiConfig.baseUrl}/api/auth/refresh');
-      final res = await http.post(
-        url,
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({'refreshToken': rToken}),
-      ).timeout(const Duration(seconds: 15));
+      final res = await _httpClient
+          .post(
+            url,
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'refreshToken': rToken}),
+          )
+          .timeout(_requestTimeout);
 
-      if (res.statusCode == 200) {
-        final data = jsonDecode(res.body);
-        if (data is Map<String, dynamic>) {
-          final newAccess = data['accessToken']?.toString() ?? '';
-          final newRefresh = data['refreshToken']?.toString() ?? rToken;
-          final userData = data['user'] as Map<String, dynamic>?;
+      final data = _decodeJsonMap(res.body);
+      if (res.statusCode == 200 && data != null) {
+        final newAccess = data['accessToken']?.toString() ?? '';
+        final newRefresh = data['refreshToken']?.toString() ?? rToken;
+        if (newAccess.isEmpty) return false;
 
-          await SessionStorage.updateTokens(accessToken: newAccess, refreshToken: newRefresh);
-          if (userData != null) {
-            final user = UserProfileModel.fromJson(userData);
-            _ref.read(profileControllerProvider.notifier).setProfile(user);
-            await SessionStorage.updateUserData(userData);
-            state = state.copyWith(
-              accessToken: newAccess,
-              refreshToken: newRefresh,
-              currentUser: user,
-            );
-          } else {
-            state = state.copyWith(
-              accessToken: newAccess,
-              refreshToken: newRefresh,
-            );
-          }
-          return true;
+        final userData = data['user'] as Map<String, dynamic>?;
+        await SessionStorage.updateTokens(
+          accessToken: newAccess,
+          refreshToken: newRefresh,
+        );
+        if (userData != null) {
+          final user = UserProfileModel.fromJson(userData);
+          _ref.read(profileControllerProvider.notifier).setProfile(user);
+          await SessionStorage.updateUserData(userData);
+          state = state.copyWith(
+            isAuthenticated: true,
+            accessToken: newAccess,
+            refreshToken: newRefresh,
+            currentUser: user,
+          );
+        } else {
+          state = state.copyWith(
+            isAuthenticated: true,
+            accessToken: newAccess,
+            refreshToken: newRefresh,
+          );
         }
+        return true;
+      }
+
+      if (res.statusCode == 401 || res.statusCode == 403) {
+        _lastRefreshRejectedByServer = true;
+        await SessionStorage.clearSession();
+        state = const AuthState(isAuthenticated: false);
       }
     } catch (_) {}
     return false;
   }
 
   Future<bool> login(String identifier, String password) async {
-    if (identifier.isEmpty) {
-      state = state.copyWith(errorMessage: 'Please enter your email, username, or phone number');
+    final cleanIdentifier = identifier.trim();
+    if (cleanIdentifier.isEmpty) {
+      state = state.copyWith(
+        errorMessage: 'Please enter your email or username',
+      );
       return false;
     }
     if (password.isEmpty) {
@@ -171,51 +259,30 @@ class AuthController extends StateNotifier<AuthState> {
 
     try {
       final url = Uri.parse('${ApiConfig.baseUrl}/api/auth/login');
-      final res = await http.post(
-        url,
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'identifier': identifier,
-          'password': password,
-          'deviceInfo': 'flutter-app',
-        }),
-      );
+      final res = await _httpClient
+          .post(
+            url,
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'identifier': cleanIdentifier,
+              'password': password,
+              'deviceInfo': 'flutter-app',
+            }),
+          )
+          .timeout(_requestTimeout);
 
-      final data = jsonDecode(res.body);
-
-      if (res.statusCode == 200 && data is Map<String, dynamic>) {
-        final userData = data['user'] as Map<String, dynamic>?;
-        UserProfileModel? user;
-        if (userData != null) {
-          user = UserProfileModel.fromJson(userData);
-          _ref.read(profileControllerProvider.notifier).setProfile(user);
-        }
-
-        final accessToken = data['accessToken']?.toString();
-        final refreshToken = data['refreshToken']?.toString();
-
-        if (userData != null && accessToken != null && accessToken.isNotEmpty) {
-          await SessionStorage.saveSession(
-            accessToken: accessToken,
-            refreshToken: refreshToken ?? '',
-            userJson: userData,
-          );
-        }
-
-        state = state.copyWith(
-          isLoading: false,
-          isAuthenticated: true,
-          currentUser: user,
-          accessToken: accessToken,
-          refreshToken: refreshToken,
-          errorMessage: null,
-        );
+      final data = _decodeJsonMap(res.body);
+      if (res.statusCode == 200 && data != null) {
+        await _applyAuthSession(data);
         return true;
-      } else {
-        final errorMsg = _extractErrorMessage(res, 'Login failed');
-        state = state.copyWith(isLoading: false, errorMessage: errorMsg);
-        return false;
       }
+
+      final errorMsg = _extractErrorMessage(
+        res,
+        'Unable to log in. Please check your credentials.',
+      );
+      state = state.copyWith(isLoading: false, errorMessage: errorMsg);
+      return false;
     } catch (e) {
       state = state.copyWith(
         isLoading: false,
@@ -236,58 +303,34 @@ class AuthController extends StateNotifier<AuthState> {
 
     try {
       final url = Uri.parse('${ApiConfig.baseUrl}/api/auth/register');
-      final res = await http.post(
-        url,
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'name': name,
-          'username': username,
-          'email': email,
-          if (phoneNumber != null && phoneNumber.isNotEmpty) 'phoneNumber': phoneNumber,
-          'password': password,
-          'deviceInfo': 'flutter-app',
-        }),
-      );
+      final res = await _httpClient
+          .post(
+            url,
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'name': name.trim(),
+              'username': username.trim(),
+              'email': email.trim(),
+              if (phoneNumber != null && phoneNumber.trim().isNotEmpty)
+                'phoneNumber': phoneNumber.trim(),
+              'password': password,
+              'deviceInfo': 'flutter-app',
+            }),
+          )
+          .timeout(_requestTimeout);
 
-      Map<String, dynamic>? data;
-      try {
-        final decoded = jsonDecode(res.body);
-        if (decoded is Map<String, dynamic>) data = decoded;
-      } catch (_) {}
-
+      final data = _decodeJsonMap(res.body);
       if ((res.statusCode == 200 || res.statusCode == 201) && data != null) {
-        final userData = data['user'] as Map<String, dynamic>?;
-        UserProfileModel? user;
-        if (userData != null) {
-          user = UserProfileModel.fromJson(userData);
-          _ref.read(profileControllerProvider.notifier).setProfile(user);
-        }
-
-        final accessToken = data['accessToken']?.toString();
-        final refreshToken = data['refreshToken']?.toString();
-
-        if (userData != null && accessToken != null && accessToken.isNotEmpty) {
-          await SessionStorage.saveSession(
-            accessToken: accessToken,
-            refreshToken: refreshToken ?? '',
-            userJson: userData,
-          );
-        }
-
-        state = state.copyWith(
-          isLoading: false,
-          isAuthenticated: true,
-          currentUser: user,
-          accessToken: accessToken,
-          refreshToken: refreshToken,
-          errorMessage: null,
-        );
+        await _applyAuthSession(data);
         return true;
-      } else {
-        final errorMsg = _extractErrorMessage(res, 'Registration failed');
-        state = state.copyWith(isLoading: false, errorMessage: errorMsg);
-        return false;
       }
+
+      final errorMsg = _extractErrorMessage(
+        res,
+        'Could not create account. Please try again.',
+      );
+      state = state.copyWith(isLoading: false, errorMessage: errorMsg);
+      return false;
     } catch (e) {
       state = state.copyWith(
         isLoading: false,
@@ -297,30 +340,117 @@ class AuthController extends StateNotifier<AuthState> {
     }
   }
 
-  String _extractErrorMessage(http.Response res, String defaultMsg) {
+  Future<void> _applyAuthSession(Map<String, dynamic> data) async {
+    final userData = data['user'] as Map<String, dynamic>?;
+    UserProfileModel? user;
+    if (userData != null) {
+      user = UserProfileModel.fromJson(userData);
+      _ref.read(profileControllerProvider.notifier).setProfile(user);
+    }
+
+    final accessToken = data['accessToken']?.toString();
+    final refreshToken = data['refreshToken']?.toString();
+
+    if (userData != null && accessToken != null && accessToken.isNotEmpty) {
+      await SessionStorage.saveSession(
+        accessToken: accessToken,
+        refreshToken: refreshToken ?? '',
+        userJson: userData,
+      );
+    }
+
+    state = state.copyWith(
+      isLoading: false,
+      isAuthenticated: true,
+      currentUser: user,
+      accessToken: accessToken,
+      refreshToken: refreshToken,
+      errorMessage: null,
+    );
+  }
+
+  Map<String, dynamic>? _decodeJsonMap(String body) {
     try {
-      final decoded = jsonDecode(res.body);
-      if (decoded is Map<String, dynamic>) {
-        if (decoded['error'] != null && decoded['error'].toString().isNotEmpty) {
-          return decoded['error'].toString();
-        }
-        if (decoded['message'] != null && decoded['message'].toString().isNotEmpty) {
-          return decoded['message'].toString();
-        }
-        final detail = decoded['detail'];
-        if (detail is String && detail.isNotEmpty) {
-          return detail;
-        }
-        if (detail is List && detail.isNotEmpty) {
-          final first = detail.first;
-          if (first is Map && first['msg'] != null) {
-            return first['msg'].toString();
-          }
-          return first.toString();
+      final decoded = jsonDecode(body);
+      if (decoded is Map<String, dynamic>) return decoded;
+    } catch (_) {}
+    return null;
+  }
+
+  String _extractErrorMessage(http.Response res, String defaultMsg) {
+    final data = _decodeJsonMap(res.body);
+    if (data != null) {
+      for (final key in const ['error', 'message']) {
+        final raw = data[key]?.toString().trim() ?? '';
+        if (raw.isNotEmpty && raw.toLowerCase() != 'null') {
+          return raw;
         }
       }
-    } catch (_) {}
-    return '$defaultMsg (HTTP ${res.statusCode})';
+      final detail = data['detail'];
+      if (detail is String) {
+        final trimmed = detail.trim();
+        if (trimmed.isNotEmpty && trimmed.toLowerCase() != 'null') {
+          return trimmed;
+        }
+      }
+      if (detail is List && detail.isNotEmpty) {
+        final first = detail.first;
+        if (first is Map) {
+          final formatted = _formatValidationError(first);
+          if (formatted != null) return formatted;
+        }
+        final str = first?.toString().trim() ?? '';
+        if (str.isNotEmpty && str.toLowerCase() != 'null') {
+          return str;
+        }
+      }
+    }
+    if (res.statusCode == 404) {
+      return 'Account not found.';
+    }
+    if (res.statusCode >= 500) {
+      return 'Server is temporarily unavailable. Please try again in a moment.';
+    }
+    return '$defaultMsg (Error ${res.statusCode}).';
+  }
+
+  String? _formatValidationError(Map first) {
+    final msg = first['msg']?.toString().trim() ?? '';
+    if (msg.isEmpty || msg.toLowerCase() == 'null') return null;
+
+    final locList = first['loc'] is List
+        ? (first['loc'] as List).map((e) => e.toString().toLowerCase()).toList()
+        : const <String>[];
+    final lowerMsg = msg.toLowerCase();
+
+    if (locList.contains('newpassword') || locList.contains('password')) {
+      if (lowerMsg.contains('at least 8')) {
+        return 'Password must be at least 8 characters long.';
+      }
+      if (lowerMsg.contains('at most 72')) {
+        return 'Password must be 72 characters or fewer.';
+      }
+    }
+    if (locList.contains('username')) {
+      if (lowerMsg.contains('at least 3')) {
+        return 'Username must be at least 3 characters long.';
+      }
+      if (lowerMsg.contains('pattern') || lowerMsg.contains('match')) {
+        return 'Username can only contain letters, numbers, dots (.), and underscores (_).';
+      }
+    }
+    if (locList.contains('email') || locList.contains('target')) {
+      if (lowerMsg.contains('valid email') || lowerMsg.contains('email')) {
+        return 'Please enter a valid email address.';
+      }
+    }
+    if (locList.contains('otp') && lowerMsg.contains('at least')) {
+      return 'Please enter the 6-digit verification code.';
+    }
+    if (locList.contains('name') && lowerMsg.contains('at least 2')) {
+      return 'Full name must be at least 2 characters long.';
+    }
+    return msg;
   }
 
   /// Explicit user logout: revokes tokens and purges stored credentials.
@@ -337,101 +467,150 @@ class AuthController extends StateNotifier<AuthState> {
         if (aToken != null && aToken.isNotEmpty) {
           headers['Authorization'] = 'Bearer $aToken';
         }
-        await http.post(
-          Uri.parse('${ApiConfig.baseUrl}/api/auth/logout'),
-          headers: headers,
-          body: jsonEncode({'refreshToken': rToken}),
-        ).timeout(const Duration(seconds: 5));
+        await _httpClient
+            .post(
+              Uri.parse('${ApiConfig.baseUrl}/api/auth/logout'),
+              headers: headers,
+              body: jsonEncode({'refreshToken': rToken}),
+            )
+            .timeout(const Duration(seconds: 5));
       } catch (_) {}
     }
   }
 
   Future<bool> sendEmailOtp(String email, {String purpose = 'login'}) async {
-    if (email.trim().isEmpty) {
+    final cleanEmail = email.trim();
+    if (cleanEmail.isEmpty) {
       state = state.copyWith(errorMessage: 'Please enter your email address');
       return false;
     }
     state = state.copyWith(isLoading: true, errorMessage: null);
     try {
       final url = Uri.parse('${ApiConfig.baseUrl}/api/auth/email/send-otp');
-      final res = await http.post(
-        url,
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'email': email.trim(),
-          'purpose': purpose,
-        }),
-      );
-      state = state.copyWith(isLoading: false);
+      final res = await _httpClient
+          .post(
+            url,
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'email': cleanEmail,
+              'purpose': purpose,
+            }),
+          )
+          .timeout(_requestTimeout);
       if (res.statusCode == 200 || res.statusCode == 201) {
+        state = state.copyWith(isLoading: false, errorMessage: null);
         return true;
-      } else {
-        final err = _extractErrorMessage(res, 'Failed to send OTP');
-        state = state.copyWith(errorMessage: err);
-        return false;
       }
+      final err = _extractErrorMessage(res, 'Could not send verification code');
+      state = state.copyWith(isLoading: false, errorMessage: err);
+      return false;
     } catch (e) {
-      state = state.copyWith(isLoading: false, errorMessage: _formatNetworkError(e));
+      state = state.copyWith(
+        isLoading: false,
+        errorMessage: _formatNetworkError(e),
+      );
       return false;
     }
   }
 
-  Future<bool> verifyEmailOtp(String email, String otp, {String purpose = 'login', String? name}) async {
-    if (otp.trim().isEmpty) {
+  Future<bool> verifyEmailOtp(
+    String email,
+    String otp, {
+    String purpose = 'login',
+    String? name,
+  }) async {
+    final cleanOtp = otp.trim();
+    if (cleanOtp.isEmpty) {
       state = state.copyWith(errorMessage: 'Please enter the verification code');
       return false;
     }
     state = state.copyWith(isLoading: true, errorMessage: null);
     try {
       final url = Uri.parse('${ApiConfig.baseUrl}/api/auth/email/verify-otp');
-      final res = await http.post(
-        url,
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'email': email.trim(),
-          'otp': otp.trim(),
-          'purpose': purpose,
-          if (name != null && name.trim().isNotEmpty) 'name': name.trim(),
-          'deviceInfo': 'flutter-app',
-        }),
-      );
+      final res = await _httpClient
+          .post(
+            url,
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'email': email.trim(),
+              'otp': cleanOtp,
+              'purpose': purpose,
+              if (name != null && name.trim().isNotEmpty) 'name': name.trim(),
+              'deviceInfo': 'flutter-app',
+            }),
+          )
+          .timeout(_requestTimeout);
 
-      final data = jsonDecode(res.body);
-      if (res.statusCode == 200 && data is Map<String, dynamic>) {
-        final userData = data['user'] as Map<String, dynamic>?;
-        UserProfileModel? user;
-        if (userData != null) {
-          user = UserProfileModel.fromJson(userData);
-          _ref.read(profileControllerProvider.notifier).setProfile(user);
-        }
-
-        final accessToken = data['accessToken']?.toString();
-        final refreshToken = data['refreshToken']?.toString();
-
-        if (userData != null && accessToken != null && accessToken.isNotEmpty) {
-          await SessionStorage.saveSession(
-            accessToken: accessToken,
-            refreshToken: refreshToken ?? '',
-            userJson: userData,
-          );
-        }
-
-        state = state.copyWith(
-          isLoading: false,
-          isAuthenticated: true,
-          currentUser: user,
-          accessToken: accessToken,
-          refreshToken: refreshToken,
-          errorMessage: null,
-        );
+      final data = _decodeJsonMap(res.body);
+      if (res.statusCode == 200 && data != null) {
+        await _applyAuthSession(data);
         return true;
-      } else {
-        final err = _extractErrorMessage(res, 'Invalid verification code');
-        state = state.copyWith(isLoading: false, errorMessage: err);
-        return false;
       }
+      final err = _extractErrorMessage(res, 'Invalid verification code');
+      state = state.copyWith(isLoading: false, errorMessage: err);
+      return false;
     } catch (e) {
-      state = state.copyWith(isLoading: false, errorMessage: _formatNetworkError(e));
+      state = state.copyWith(
+        isLoading: false,
+        errorMessage: _formatNetworkError(e),
+      );
+      return false;
+    }
+  }
+
+  /// Resets the account password via POST /api/auth/reset-password.
+  Future<bool> resetPassword({
+    required String email,
+    required String otp,
+    required String newPassword,
+  }) async {
+    final cleanEmail = email.trim();
+    final cleanOtp = otp.trim();
+    if (cleanEmail.isEmpty || !cleanEmail.contains('@')) {
+      state = state.copyWith(errorMessage: 'Please enter a valid email address');
+      return false;
+    }
+    if (cleanOtp.length < 6) {
+      state = state.copyWith(
+        errorMessage: 'Please enter the 6-digit verification code',
+      );
+      return false;
+    }
+    if (newPassword.length < 8) {
+      state = state.copyWith(
+        errorMessage: 'Password must be at least 8 characters long.',
+      );
+      return false;
+    }
+
+    state = state.copyWith(isLoading: true, errorMessage: null);
+    try {
+      final url = Uri.parse('${ApiConfig.baseUrl}/api/auth/reset-password');
+      final res = await _httpClient
+          .post(
+            url,
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'channel': 'email',
+              'target': cleanEmail,
+              'otp': cleanOtp,
+              'newPassword': newPassword,
+            }),
+          )
+          .timeout(_requestTimeout);
+
+      if (res.statusCode == 200 || res.statusCode == 201) {
+        state = state.copyWith(isLoading: false, errorMessage: null);
+        return true;
+      }
+      final err = _extractErrorMessage(res, 'Could not reset password');
+      state = state.copyWith(isLoading: false, errorMessage: err);
+      return false;
+    } catch (e) {
+      state = state.copyWith(
+        isLoading: false,
+        errorMessage: _formatNetworkError(e),
+      );
       return false;
     }
   }
@@ -441,13 +620,21 @@ class AuthController extends StateNotifier<AuthState> {
     if (str.contains('failed host lookup') ||
         str.contains('no address associated') ||
         str.contains('network is unreachable') ||
-        str.contains('socketexception')) {
+        str.contains('socketexception') ||
+        str.contains('connection refused') ||
+        str.contains('connection reset')) {
       return 'No internet connection. Please check your phone Wi-Fi or mobile data.';
     }
     if (str.contains('timeout') || str.contains('timed out')) {
-      return 'Connection timed out. The server may be waking up, please retry in 10 seconds.';
+      return 'Request timed out. The server may be waking up, please retry in a moment.';
     }
-    return 'Connection failed: $error';
+    if (str.contains('clientexception')) {
+      return 'Unable to reach the server. Please check your internet connection and try again.';
+    }
+    if (str.contains('formatexception')) {
+      return 'Received an unexpected response from the server. Please try again.';
+    }
+    return 'Something went wrong while connecting. Please try again.';
   }
 }
 

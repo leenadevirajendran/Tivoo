@@ -80,13 +80,45 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen>
     final fullName = _fullNameController.text.trim();
     final username = _usernameController.text.trim();
     final email = _emailController.text.trim();
-    final password = _passwordController.text.trim();
-    final confirmPassword = _confirmPasswordController.text.trim();
+    final password = _passwordController.text;
+    final confirmPassword = _confirmPasswordController.text;
 
-    if (fullName.isEmpty || username.isEmpty || email.isEmpty || password.isEmpty) {
+    if (fullName.length < 2) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Please fill in all required fields.'),
+          content: Text('Full name must be at least 2 characters long.'),
+          duration: Duration(seconds: 2),
+        ),
+      );
+      return;
+    }
+
+    if (!RegExp(r'^[a-zA-Z0-9._]{3,50}$').hasMatch(username)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Username must be 3+ characters using letters, numbers, dots (.) or underscores (_).',
+          ),
+          duration: Duration(seconds: 3),
+        ),
+      );
+      return;
+    }
+
+    if (!email.contains('@') || !email.contains('.') || email.contains(' ')) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Please enter a valid email address.'),
+          duration: Duration(seconds: 2),
+        ),
+      );
+      return;
+    }
+
+    if (password.length < 8) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Password must be at least 8 characters long.'),
           duration: Duration(seconds: 2),
         ),
       );
@@ -133,8 +165,10 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen>
   void _onGoogleSignUp() {
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
-        content: Text('Google sign-up selected'),
-        duration: Duration(seconds: 1),
+        content: Text(
+          'Google sign-up is coming soon. Please create an account with your email above.',
+        ),
+        duration: Duration(seconds: 3),
       ),
     );
   }
@@ -775,7 +809,7 @@ class _OtpVerificationDialogState extends ConsumerState<_OtpVerificationDialog> 
     if (success) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('New OTP code dispatched to ${widget.email} from Tivoo5477@gmail.com!'),
+          content: Text('A new verification code was sent to ${widget.email}.'),
           backgroundColor: Colors.green,
         ),
       );
@@ -841,12 +875,6 @@ class _OtpVerificationDialogState extends ConsumerState<_OtpVerificationDialog> 
               style: const TextStyle(color: AppColors.primaryYellow, fontSize: 13.5, fontWeight: FontWeight.bold),
               textAlign: TextAlign.center,
             ),
-            const SizedBox(height: 2),
-            Text(
-              'Sender: Tivoo5477@gmail.com',
-              style: TextStyle(color: Colors.white.withValues(alpha: 0.45), fontSize: 11),
-              textAlign: TextAlign.center,
-            ),
             const SizedBox(height: 20),
             Container(
               decoration: BoxDecoration(
@@ -890,7 +918,7 @@ class _OtpVerificationDialogState extends ConsumerState<_OtpVerificationDialog> 
             ),
             const SizedBox(height: 16),
             GradientButton(
-              text: 'Verify & Continue to Login',
+              text: 'Verify & Continue',
               height: 48,
               borderRadius: 24,
               isLoading: _isLoading,

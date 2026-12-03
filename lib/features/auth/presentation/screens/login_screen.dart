@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/constants/app_assets.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -10,6 +12,7 @@ import '../controllers/auth_controller.dart';
 import '../widgets/auth_text_field.dart';
 import '../widgets/login_hero_section.dart';
 import '../widgets/social_login_buttons.dart';
+import 'forgot_password_screen.dart';
 import 'register_screen.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
@@ -26,6 +29,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   final _otpController = TextEditingController();
   bool _isOtpMode = false;
   bool _otpSent = false;
+  Timer? _otpResendTimer;
+  int _otpResendSeconds = 0;
 
   @override
   void initState() {
@@ -37,17 +42,35 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
   @override
   void dispose() {
+    _otpResendTimer?.cancel();
     _emailController.dispose();
     _passwordController.dispose();
     _otpController.dispose();
     super.dispose();
   }
 
+  void _startOtpCountdown() {
+    _otpResendTimer?.cancel();
+    setState(() => _otpResendSeconds = 30);
+    _otpResendTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      if (_otpResendSeconds <= 1) {
+        timer.cancel();
+        setState(() => _otpResendSeconds = 0);
+      } else {
+        setState(() => _otpResendSeconds -= 1);
+      }
+    });
+  }
+
   void _onLogin() async {
     final authController = ref.read(authControllerProvider.notifier);
     final success = await authController.login(
       _emailController.text.trim(),
-      _passwordController.text.trim(),
+      _passwordController.text,
     );
 
     if (!mounted) return;
@@ -79,32 +102,75 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     }
   }
 
+  Future<void> _onForgotPassword() async {
+    final resultEmail = await Navigator.of(context).push<String>(
+      MaterialPageRoute(
+        builder: (_) => ForgotPasswordScreen(
+          initialEmail: _emailController.text.trim(),
+        ),
+      ),
+    );
+    if (!mounted || resultEmail == null) return;
+
+    setState(() {
+      _isOtpMode = false;
+      if (resultEmail.isNotEmpty) {
+        _emailController.text = resultEmail;
+      }
+      _passwordController.clear();
+    });
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(
+        const SnackBar(
+          content: Text('Password changed'),
+          backgroundColor: Colors.green,
+          duration: Duration(seconds: 3),
+        ),
+      );
+  }
+
+  void _onSocialLoginTap(String provider) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          '$provider sign-in is coming soon. Please log in with your email and password.',
+        ),
+        duration: const Duration(seconds: 3),
+      ),
+    );
+  }
+
   void _onSendOtp() async {
     final email = _emailController.text.trim();
-    if (email.isEmpty) {
+    if (email.isEmpty || !email.contains('@')) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Please enter your email address to receive an OTP.'),
+          content: Text('Please enter a valid email address to receive an OTP.'),
           backgroundColor: Colors.redAccent,
         ),
       );
       return;
     }
 
-    final success = await ref.read(authControllerProvider.notifier).sendEmailOtp(email, purpose: 'login');
+    final success = await ref
+        .read(authControllerProvider.notifier)
+        .sendEmailOtp(email, purpose: 'login');
     if (!mounted) return;
 
     if (success) {
       setState(() => _otpSent = true);
+      _startOtpCountdown();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('OTP sent from Tivoo5477@gmail.com to $email!'),
+          content: Text('Verification code sent to $email.'),
           backgroundColor: Colors.green,
           duration: const Duration(seconds: 4),
         ),
       );
     } else {
-      final error = ref.read(authControllerProvider).errorMessage ?? 'Failed to send OTP.';
+      final error =
+          ref.read(authControllerProvider).errorMessage ?? 'Failed to send code.';
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(error), backgroundColor: Colors.redAccent),
       );
@@ -297,10 +363,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                               const SizedBox(height: 14),
 
                               if (!_isOtpMode) ...[
-                                // Email or Phone Number Input Field
+                                // Email or Username Input Field (phone login disabled)
                                 AuthTextField(
                                   controller: _emailController,
-                                  hintText: 'Email or Phone Number',
+                                  hintText: 'Email or Username',
                                   prefixIcon: Icons.mail_outline_rounded,
                                   keyboardType: TextInputType.emailAddress,
                                 ),
@@ -323,14 +389,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                 Align(
                                   alignment: Alignment.centerRight,
                                   child: GestureDetector(
-                                    onTap: () {
-                                      ScaffoldMessenger.of(context).showSnackBar(
-                                        const SnackBar(
-                                          content: Text('Password reset link sent to email'),
-                                          duration: Duration(seconds: 1),
-                                        ),
-                                      );
-                                    },
+                                    onTap: _onForgotPassword,
                                     child: const Text(
                                       'Forgot Password?',
                                       style: TextStyle(
@@ -368,16 +427,28 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                     hintText: '6-digit OTP Code',
                                     prefixIcon: Icons.pin_outlined,
                                     keyboardType: TextInputType.number,
+                                    maxLength: 6,
+                                    inputFormatters: [
+                                      FilteringTextInputFormatter.digitsOnly,
+                                      LengthLimitingTextInputFormatter(6),
+                                    ],
                                   ),
                                   const SizedBox(height: 6),
                                   Align(
                                     alignment: Alignment.centerRight,
                                     child: GestureDetector(
-                                      onTap: _onSendOtp,
-                                      child: const Text(
-                                        'Resend OTP',
+                                      onTap: (authState.isLoading ||
+                                              _otpResendSeconds > 0)
+                                          ? null
+                                          : _onSendOtp,
+                                      child: Text(
+                                        _otpResendSeconds > 0
+                                            ? 'Resend OTP (${_otpResendSeconds}s)'
+                                            : 'Resend OTP',
                                         style: TextStyle(
-                                          color: AppColors.primaryYellow,
+                                          color: _otpResendSeconds > 0
+                                              ? Colors.white38
+                                              : AppColors.primaryYellow,
                                           fontSize: 12,
                                           fontWeight: FontWeight.w600,
                                         ),
@@ -405,7 +476,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
                                 const SizedBox(height: 8),
                                 Text(
-                                  'OTP sent from Tivoo5477@gmail.com',
+                                  'Check your email inbox or spam folder for the 6-digit code.',
                                   style: TextStyle(
                                     color: Colors.white.withValues(alpha: 0.45),
                                     fontSize: 11,
@@ -455,9 +526,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
                       // Social Logins: Google, Apple, Facebook
                       SocialLoginButtons(
-                        onGoogleTap: _onLogin,
-                        onAppleTap: _onLogin,
-                        onFacebookTap: _onLogin,
+                        onGoogleTap: () => _onSocialLoginTap('Google'),
+                        onAppleTap: () => _onSocialLoginTap('Apple'),
+                        onFacebookTap: () => _onSocialLoginTap('Facebook'),
                       ),
 
                       const SizedBox(height: 16),
