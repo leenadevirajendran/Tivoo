@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/widgets/custom_avatar.dart';
+import '../../../profile/domain/models/follow_relationship.dart';
+import '../../../profile/domain/models/user_profile_model.dart';
 import '../../../profile/presentation/controllers/follow_controller.dart';
+import '../../../profile/presentation/controllers/profile_controller.dart';
 import '../../../profile/presentation/screens/profile_screen.dart';
 import '../../../profile/presentation/widgets/instagram_follow_button.dart';
 import '../../../messages/presentation/widgets/profile_message_button.dart';
@@ -31,6 +34,42 @@ class StreamerIdProfileSheet extends ConsumerStatefulWidget {
 }
 
 class _StreamerIdProfileSheetState extends ConsumerState<StreamerIdProfileSheet> {
+  UserProfileModel? _serverProfile;
+
+  String get _targetUserId {
+    final uid = widget.stream.userId?.trim() ?? '';
+    return uid.isNotEmpty ? uid : widget.stream.id;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _loadProfile();
+    });
+  }
+
+  Future<void> _loadProfile() async {
+    final targetId = _targetUserId.trim();
+    if (targetId.isEmpty) return;
+    final profile = await ref
+        .read(profileControllerProvider.notifier)
+        .fetchPublicProfile(targetId);
+    if (!mounted || profile == null) return;
+
+    ref.read(followControllerProvider.notifier).seedRelationships([
+      FollowRelationship(
+        userId: profile.id.isNotEmpty ? profile.id : targetId,
+        userName: profile.username,
+        userFullName: profile.name,
+        userAvatar: profile.avatarUrl,
+        status: parseFollowStatus(profile.followStatus),
+        followerCount: profile.followersCountNum,
+      ),
+    ]);
+    setState(() => _serverProfile = profile);
+  }
+
   void _openFullProfile() {
     Navigator.of(context).pop();
     Navigator.of(context).push(
@@ -110,14 +149,16 @@ class _StreamerIdProfileSheetState extends ConsumerState<StreamerIdProfileSheet>
   @override
   Widget build(BuildContext context) {
     final stream = widget.stream;
+    final targetId = _targetUserId;
     final followMap = ref.watch(followControllerProvider);
-    final relationship = followMap[stream.id] ??
+    final relationship = followMap[targetId] ??
         ref.read(followControllerProvider.notifier).getRelationship(
-              stream.id,
+              targetId,
               defaultName: stream.streamerName,
               defaultAvatar: stream.streamerAssetPath ?? stream.streamerAvatarUrl ?? '',
-              initialFollowers: 120400,
+              initialFollowers: _serverProfile?.followersCountNum ?? 0,
               initialFollowing: stream.isFollowing,
+              initialFollowStatus: _serverProfile?.followStatus,
             );
 
     return Container(
@@ -359,8 +400,13 @@ class _StreamerIdProfileSheetState extends ConsumerState<StreamerIdProfileSheet>
                 mainAxisAlignment: MainAxisAlignment.spaceAround,
                 children: [
                   _buildStatItem('Followers', relationship.formattedFollowers),
-                  _buildDivider(),
-                  _buildStatItem('Following', '142'),
+                  if (_serverProfile != null) ...[
+                    _buildDivider(),
+                    _buildStatItem(
+                      'Following',
+                      '${_serverProfile!.followingCount}',
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -374,11 +420,12 @@ class _StreamerIdProfileSheetState extends ConsumerState<StreamerIdProfileSheet>
                 Expanded(
                   flex: 5,
                   child: InstagramFollowButton(
-                    userId: stream.id,
+                    userId: targetId,
                     userName: stream.streamerName,
                     userAvatar: stream.streamerAssetPath ?? stream.streamerAvatarUrl ?? '',
-                    initialFollowers: 120400,
+                    initialFollowers: _serverProfile?.followersCountNum ?? 0,
                     initialFollowing: stream.isFollowing,
+                    initialFollowStatus: _serverProfile?.followStatus,
                     height: 44,
                   ),
                 ),

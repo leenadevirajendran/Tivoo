@@ -19,11 +19,14 @@ import '../../../wallet/presentation/screens/wallet_screen.dart';
 import '../../data/local_drafts_repository.dart';
 import '../../domain/models/user_profile_model.dart';
 import '../controllers/follow_controller.dart';
+import '../controllers/follow_requests_controller.dart';
 import '../controllers/profile_controller.dart';
 import '../widgets/instagram_follow_button.dart';
 import '../widgets/profile_luxe_sections.dart';
 import '../widgets/profile_photo_sheet.dart';
 import '../widgets/tiki_verification_sheet.dart';
+import 'follow_list_screen.dart';
+import 'follow_requests_screen.dart';
 import 'package:tivoo/features/messages/messages.dart';
 
 /// Profile screen in the Luxe style: top bar, identity header, bio, actions,
@@ -596,6 +599,12 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                         children: [
                           ProfileTopBar(
                             onBack: _goBack,
+                            onRequests: isViewingStreamer
+                                ? null
+                                : () => _open(const FollowRequestsScreen()),
+                            pendingRequestsCount: isViewingStreamer
+                                ? 0
+                                : ref.watch(pendingFollowRequestsCountProvider),
                             onMenu: isViewingStreamer ? null : _showMenu,
                             onSettings: isViewingStreamer
                                 ? null
@@ -615,21 +624,23 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                             likesCount: likesCountStr,
                             onFollowersTap: targetId.isEmpty
                                 ? null
-                                : () => showFollowersListSheet(
-                                    context,
-                                    ref,
-                                    userId: targetId,
-                                    showFollowers: true,
-                                    profileName: displayName,
+                                : () => _open(
+                                    FollowListScreen(
+                                      userId: targetId,
+                                      profileName: displayName,
+                                      initialShowFollowers: true,
+                                      isOwnProfile: !isViewingStreamer,
+                                    ),
                                   ),
                             onFollowingTap: targetId.isEmpty
                                 ? null
-                                : () => showFollowersListSheet(
-                                    context,
-                                    ref,
-                                    userId: targetId,
-                                    showFollowers: false,
-                                    profileName: displayName,
+                                : () => _open(
+                                    FollowListScreen(
+                                      userId: targetId,
+                                      profileName: displayName,
+                                      initialShowFollowers: false,
+                                      isOwnProfile: !isViewingStreamer,
+                                    ),
                                   ),
                             onAvatarCamera: isViewingStreamer
                                 ? () => AvatarPhotoViewer.show(

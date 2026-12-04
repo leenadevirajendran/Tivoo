@@ -207,9 +207,11 @@ class _RingButton extends StatelessWidget {
   }
 }
 
-/// [←] ................. [≡] [⚙]
+/// [←] ................. [🔔] [≡] [⚙]
 class ProfileTopBar extends StatelessWidget {
   final VoidCallback onBack;
+  final VoidCallback? onRequests;
+  final int pendingRequestsCount;
   final VoidCallback? onMenu;
   final VoidCallback? onSettings;
   final bool showActions;
@@ -217,6 +219,8 @@ class ProfileTopBar extends StatelessWidget {
   const ProfileTopBar({
     super.key,
     required this.onBack,
+    this.onRequests,
+    this.pendingRequestsCount = 0,
     this.onMenu,
     this.onSettings,
     this.showActions = true,
@@ -235,6 +239,47 @@ class ProfileTopBar extends StatelessWidget {
           onTap: onBack,
         ),
         const Spacer(),
+        if (showActions && onRequests != null) ...[
+          Stack(
+            clipBehavior: Clip.none,
+            children: [
+              _RingButton(
+                icon: Icons.person_add_alt_1_rounded,
+                label: 'Follow Requests',
+                size: size,
+                onTap: onRequests!,
+              ),
+              if (pendingRequestsCount > 0)
+                Positioned(
+                  top: -3,
+                  right: -3,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 5,
+                      vertical: 1,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFF4D67),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                        color: const Color(0xFF0B0920),
+                        width: 1.5,
+                      ),
+                    ),
+                    child: Text(
+                      pendingRequestsCount > 99 ? '99+' : '$pendingRequestsCount',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          if (onMenu != null || onSettings != null) SizedBox(width: 9 * s),
+        ],
         if (showActions && onMenu != null)
           _RingButton(
             icon: Icons.menu_rounded,

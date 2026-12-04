@@ -243,7 +243,6 @@ class LiveStreamCard extends ConsumerWidget {
               stream.id,
               defaultName: stream.streamerName,
               defaultAvatar: stream.streamerAssetPath ?? stream.streamerAvatarUrl ?? '',
-              initialFollowers: 120400,
               initialFollowing: stream.isFollowing,
             );
 

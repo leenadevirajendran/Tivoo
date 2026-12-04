@@ -391,7 +391,6 @@ class _ExploreReelCardState extends ConsumerState<ExploreReelCard> with SingleTi
                         userId: _s.id,
                         userName: _s.streamerName,
                         userAvatar: _s.avatarAssetPath ?? _s.avatarUrl ?? '',
-                        initialFollowers: 120400,
                         initialFollowing: false,
                         height: 30,
                         fontSize: 11.5,
@@ -427,7 +426,6 @@ class _ExploreReelCardState extends ConsumerState<ExploreReelCard> with SingleTi
               _s.id,
               defaultName: _s.streamerName,
               defaultAvatar: _s.avatarAssetPath ?? _s.avatarUrl ?? '',
-              initialFollowers: 120400,
               initialFollowing: false,
             );
 

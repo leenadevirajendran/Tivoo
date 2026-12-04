@@ -68,8 +68,8 @@ class _UserProfileBottomSheetState extends ConsumerState<UserProfileBottomSheet>
           : '✨ Creator on Tivoo • Good Vibes Only ✨',
       streamerAssetPath: widget.avatarAsset,
       streamerAvatarUrl: widget.avatarUrl,
-      viewersCount: '1.2K',
-      diamondsCount: '45.2K',
+      viewersCount: '0',
+      diamondsCount: '0',
       category: widget.roleBadge ?? 'Creator',
       isFollowing: false,
     );
@@ -158,7 +158,6 @@ class _UserProfileBottomSheetState extends ConsumerState<UserProfileBottomSheet>
               displayId,
               defaultName: widget.userName,
               defaultAvatar: widget.avatarAsset ?? widget.avatarUrl ?? '',
-              initialFollowers: 14200,
             );
 
     return Container(
@@ -335,7 +334,6 @@ class _UserProfileBottomSheetState extends ConsumerState<UserProfileBottomSheet>
                     userId: displayId,
                     userName: widget.userName,
                     userAvatar: widget.avatarAsset ?? widget.avatarUrl ?? '',
-                    initialFollowers: 14200,
                     height: 44,
                   ),
                 ),

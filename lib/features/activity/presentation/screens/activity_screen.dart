@@ -5,6 +5,8 @@ import '../../../../core/widgets/luxury_atmosphere_background.dart';
 import '../../../family/presentation/controllers/family_controller.dart';
 import '../../../home/domain/models/live_stream_card_model.dart';
 import '../../../live_stream/presentation/screens/live_stream_screen.dart';
+import '../../../profile/presentation/controllers/follow_requests_controller.dart';
+import '../../../profile/presentation/screens/follow_requests_screen.dart';
 import '../../domain/models/activity_item_model.dart';
 import '../controllers/activity_controller.dart';
 import '../widgets/activity_card.dart';
@@ -19,8 +21,8 @@ LiveStreamCardModel _toLiveStreamCardModel(ActivityItemModel item) {
     streamerAssetPath: item.userAvatarAsset,
     coverImageUrl: item.previewImageUrl,
     coverAssetPath: item.previewAssetPath,
-    viewersCount: item.viewersCount ?? '10.5K',
-    diamondsCount: '18.2K',
+    viewersCount: item.viewersCount ?? '0',
+    diamondsCount: '0',
     isLive: true,
   );
 }
@@ -43,6 +45,7 @@ class ActivityScreen extends ConsumerWidget {
     final familyState = ref.watch(familyControllerProvider);
     final family = familyState.currentFamily;
     final pendingRequests = family.pendingRequests;
+    final followRequestsCount = ref.watch(pendingFollowRequestsCountProvider);
 
     // Convert live family join requests into high-priority notifications
     final familyJoinItems = pendingRequests.map((req) {
@@ -95,8 +98,96 @@ class ActivityScreen extends ConsumerWidget {
 
                 const SliverToBoxAdapter(child: SizedBox(height: 12)),
 
+                if (followRequestsCount > 0)
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                      child: InkWell(
+                        onTap: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => const FollowRequestsScreen(),
+                            ),
+                          );
+                        },
+                        borderRadius: BorderRadius.circular(14),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 12,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF171333),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: const Color(0xFFFFD600).withValues(
+                                alpha: 0.45,
+                              ),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.person_add_alt_1_rounded,
+                                color: Color(0xFFFFD600),
+                                size: 22,
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text(
+                                      'Follow requests',
+                                      style: TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                    Text(
+                                      '$followRequestsCount pending ${followRequestsCount == 1 ? 'request' : 'requests'}',
+                                      style: const TextStyle(
+                                        color: Colors.white60,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFFFD600),
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  '$followRequestsCount',
+                                  style: const TextStyle(
+                                    color: Colors.black,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              const Icon(
+                                Icons.chevron_right_rounded,
+                                color: Colors.white70,
+                                size: 20,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+
                 // 2. Activity / Notification Items List
-                if (allActivities.isEmpty)
+                if (allActivities.isEmpty && followRequestsCount == 0)
                   SliverToBoxAdapter(
                     child: Padding(
                       padding: const EdgeInsets.only(top: 60),

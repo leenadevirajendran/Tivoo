@@ -472,7 +472,6 @@ class _LiveStreamPageState extends ConsumerState<_LiveStreamPage> {
                                   defaultAvatar: widget.stream.streamerAssetPath ??
                                       widget.stream.streamerAvatarUrl ??
                                       '',
-                                  initialFollowers: 120400,
                                   initialFollowing: widget.stream.isFollowing,
                                 );
 
@@ -560,7 +559,6 @@ class _LiveStreamPageState extends ConsumerState<_LiveStreamPage> {
                                                   defaultAvatar: widget.stream.streamerAssetPath ??
                                                       widget.stream.streamerAvatarUrl ??
                                                       '',
-                                                  initialFollowers: 120400,
                                                   initialFollowing: widget.stream.isFollowing,
                                                 );
 
@@ -961,7 +959,6 @@ class _LiveStreamPageState extends ConsumerState<_LiveStreamPage> {
               stream.id,
               defaultName: stream.streamerName,
               defaultAvatar: stream.streamerAssetPath ?? stream.streamerAvatarUrl ?? '',
-              initialFollowers: 120400,
               initialFollowing: stream.isFollowing,
             );
 

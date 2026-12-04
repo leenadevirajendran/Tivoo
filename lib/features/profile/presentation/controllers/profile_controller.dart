@@ -17,6 +17,26 @@ class UsernameCheckResult {
   const UsernameCheckResult({required this.available, required this.message});
 }
 
+class ProfileSearchResult {
+  final List<UserProfileModel> profiles;
+  final String? errorMessage;
+
+  const ProfileSearchResult({
+    this.profiles = const [],
+    this.errorMessage,
+  });
+}
+
+class FollowListResult {
+  final List<FollowRelationship> items;
+  final String? errorMessage;
+
+  const FollowListResult({
+    this.items = const [],
+    this.errorMessage,
+  });
+}
+
 class ProfileState {
   final UserProfileModel profile;
   final int selectedTab; // 0 = Videos, 1 = Images
@@ -186,7 +206,17 @@ class ProfileController extends StateNotifier<ProfileState> {
     String userId, {
     required bool followers,
   }) async {
-    if (userId.trim().isEmpty) return const [];
+    final result = await fetchFollowListResult(userId, followers: followers);
+    return result.items;
+  }
+
+  Future<FollowListResult> fetchFollowListResult(
+    String userId, {
+    required bool followers,
+  }) async {
+    if (userId.trim().isEmpty) {
+      return const FollowListResult();
+    }
     try {
       final token = await _resolveToken();
       final suffix = followers ? 'followers' : 'following';
@@ -205,14 +235,76 @@ class ProfileController extends StateNotifier<ProfileState> {
         final items =
             decoded is Map<String, dynamic> ? decoded['items'] : null;
         if (items is List) {
-          return items
-              .whereType<Map<String, dynamic>>()
-              .map(FollowRelationship.fromJson)
-              .toList();
+          return FollowListResult(
+            items: items
+                .whereType<Map<String, dynamic>>()
+                .map(FollowRelationship.fromJson)
+                .toList(),
+          );
         }
       }
-    } catch (_) {}
-    return const [];
+      return FollowListResult(
+        errorMessage: _extractError(
+          res,
+          followers
+              ? 'Could not load followers.'
+              : 'Could not load following list.',
+        ),
+      );
+    } catch (e) {
+      return FollowListResult(errorMessage: _formatNetworkError(e));
+    }
+  }
+
+  /// Searches profiles or returns suggested creators when [query] is empty.
+  /// Always filters out the logged-in user on the client as a safeguard.
+  Future<ProfileSearchResult> searchProfiles(
+    String query, {
+    int limit = 25,
+  }) async {
+    try {
+      final token = await _resolveToken();
+      final trimmed = query.trim();
+      final uri = Uri.parse('${ApiConfig.baseUrl}/api/profiles/search').replace(
+        queryParameters: {
+          if (trimmed.isNotEmpty) 'q': trimmed,
+          'limit': '$limit',
+        },
+      );
+      final res = await _httpClient
+          .get(
+            uri,
+            headers: {
+              'Content-Type': 'application/json',
+              if (token != null && token.isNotEmpty)
+                'Authorization': 'Bearer $token',
+            },
+          )
+          .timeout(const Duration(seconds: 12));
+
+      if (res.statusCode == 200) {
+        final decoded = jsonDecode(res.body);
+        final rawProfiles =
+            decoded is Map<String, dynamic> ? decoded['profiles'] : null;
+        if (rawProfiles is List) {
+          final myId = state.profile.id.isNotEmpty
+              ? state.profile.id
+              : (_ref.read(authControllerProvider).currentUser?.id ?? '');
+          final profiles = rawProfiles
+              .whereType<Map<String, dynamic>>()
+              .map((json) => UserProfileModel.fromJson(json))
+              .where((p) => myId.isEmpty || p.id != myId)
+              .toList();
+          return ProfileSearchResult(profiles: profiles);
+        }
+      }
+
+      return ProfileSearchResult(
+        errorMessage: _extractError(res, 'Could not load people.'),
+      );
+    } catch (e) {
+      return ProfileSearchResult(errorMessage: _formatNetworkError(e));
+    }
   }
 
   /// Checks handle syntax + uniqueness via GET /api/profiles/check-username.

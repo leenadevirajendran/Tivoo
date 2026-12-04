@@ -19,6 +19,7 @@ class InstagramFollowButton extends ConsumerWidget {
   final String userAvatar;
   final int? initialFollowers;
   final bool? initialFollowing;
+  final String? initialFollowStatus;
   final double height;
   final double fontSize;
   final VoidCallback? onStatusChanged;
@@ -30,20 +31,24 @@ class InstagramFollowButton extends ConsumerWidget {
     this.userAvatar = '',
     this.initialFollowers,
     this.initialFollowing,
+    this.initialFollowStatus,
     this.height = 42.0,
     this.fontSize = 13.0,
     this.onStatusChanged,
   });
 
   void _notify(BuildContext context, String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        backgroundColor: const Color(0xFF192233),
-        behavior: SnackBarBehavior.floating,
-        duration: const Duration(seconds: 2),
-      ),
-    );
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          backgroundColor: const Color(0xFF192233),
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 2),
+        ),
+      );
   }
 
   @override
@@ -56,6 +61,7 @@ class InstagramFollowButton extends ConsumerWidget {
               defaultAvatar: userAvatar,
               initialFollowers: initialFollowers,
               initialFollowing: initialFollowing,
+              initialFollowStatus: initialFollowStatus,
             );
 
     switch (relationship.status) {
@@ -79,8 +85,8 @@ class InstagramFollowButton extends ConsumerWidget {
     return SizedBox(
       height: height,
       child: ElevatedButton(
-        onPressed: () {
-          ref.read(followControllerProvider.notifier).sendFollowRequest(
+        onPressed: () async {
+          await ref.read(followControllerProvider.notifier).sendFollowRequest(
                 userId,
                 targetName: userName,
                 targetAvatar: userAvatar,

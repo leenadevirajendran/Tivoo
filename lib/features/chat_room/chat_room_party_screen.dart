@@ -415,7 +415,6 @@ class _ChatRoomPartyScreenState extends ConsumerState<ChatRoomPartyScreen> {
               userId,
               defaultName: name,
               defaultAvatar: avatar,
-              initialFollowers: 14200,
             );
 
     if (rel.isNotFollowing) {
@@ -423,7 +422,6 @@ class _ChatRoomPartyScreenState extends ConsumerState<ChatRoomPartyScreen> {
             userId,
             targetName: name,
             targetAvatar: avatar,
-            initialFollowers: 14200,
             onStatusNotify: (msg) {
               ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(
@@ -489,7 +487,7 @@ class _ChatRoomPartyScreenState extends ConsumerState<ChatRoomPartyScreen> {
       streamerBio: '👑 Room Host • ${_room.tagline}',
       streamerAssetPath: _room.avatar,
       viewersCount: '${_room.members}',
-      diamondsCount: '89.5K',
+      diamondsCount: '0',
       category: 'Room Host',
       isFollowing: rel?.isFollowingOrMutual ?? false,
     );
@@ -516,9 +514,9 @@ class _ChatRoomPartyScreenState extends ConsumerState<ChatRoomPartyScreen> {
       userId: name.toLowerCase().replaceAll(' ', '_'),
       streamerName: name,
       streamerBio: '🎙️ Audio Speaker • Active Member',
-      streamerAssetPath: avatar ?? AppAssets.avatarMeena,
-      viewersCount: '1.2K',
-      diamondsCount: '45.2K',
+      streamerAssetPath: avatar,
+      viewersCount: '0',
+      diamondsCount: '0',
       category: 'Audio Speaker',
       isFollowing: rel?.isFollowingOrMutual ?? false,
     );
@@ -535,7 +533,6 @@ class _ChatRoomPartyScreenState extends ConsumerState<ChatRoomPartyScreen> {
               seatId,
               defaultName: seat.name,
               defaultAvatar: seat.avatar,
-              initialFollowers: 14200,
             );
 
     showSeatSheet(

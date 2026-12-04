@@ -2,12 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/services/reel_video_manager.dart';
 import '../../../../core/widgets/luxury_atmosphere_background.dart';
+import '../../activity/presentation/controllers/activity_controller.dart';
 import '../../activity/presentation/screens/activity_screen.dart';
 import '../../explore/presentation/screens/explore_screen.dart';
 import '../../video_creator/presentation/screens/video_camera_screen.dart';
 import '../../home/presentation/controllers/home_controller.dart';
 import '../../home/presentation/screens/home_screen.dart';
 import '../../home/presentation/widgets/floating_bottom_nav_bar.dart';
+import '../../profile/presentation/controllers/follow_requests_controller.dart';
 import '../../profile/presentation/screens/profile_screen.dart';
 
 class MainNavigationScreen extends ConsumerWidget {
@@ -16,6 +18,10 @@ class MainNavigationScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final selectedIndex = ref.watch(bottomNavIndexProvider);
+    final unreadNotifications =
+        ref.watch(activityControllerProvider).allActivities.length;
+    final pendingFollowRequests = ref.watch(pendingFollowRequestsCountProvider);
+    final totalBadgeCount = unreadNotifications + pendingFollowRequests;
 
     final pages = [
       const ExploreScreen(),
@@ -46,7 +52,7 @@ class MainNavigationScreen extends ConsumerWidget {
             bottom: 0,
             child: FloatingBottomNavBar(
               currentIndex: selectedIndex,
-              activityBadgeCount: 5,
+              activityBadgeCount: totalBadgeCount,
               onTap: (index) {
                 if (index != 0) {
                   ReelVideoManager.instance.pauseAll();

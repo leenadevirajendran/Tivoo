@@ -51,13 +51,12 @@ class InstagramFollowActionsSheet extends ConsumerWidget {
     return showModalBottomSheet<void>(
       context: context,
       backgroundColor: Colors.transparent,
-      builder: (ctx) => Container(
-        decoration: const BoxDecoration(
-          color: Color(0xFF141A28),
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-        ),
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
-        child: SafeArea(
+      builder: (ctx) => Material(
+        color: const Color(0xFF141A28),
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+          child: SafeArea(
           top: false,
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -118,6 +117,7 @@ class InstagramFollowActionsSheet extends ConsumerWidget {
               ),
             ],
           ),
+        ),
         ),
       ),
     );

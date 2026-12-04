@@ -31,7 +31,7 @@ class ExploreStreamModel {
     this.coverAssetPath,
     this.videoAssetPath,
     required this.viewersCount,
-    this.diamondsCount = '10.5K',
+    this.diamondsCount = '0',
     this.isLive = true,
     this.isVerified = true,
     this.isLiked = false,

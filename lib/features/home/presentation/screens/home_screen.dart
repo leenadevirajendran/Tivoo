@@ -11,6 +11,8 @@ import '../../../activity/presentation/controllers/activity_controller.dart';
 import '../../../activity/presentation/screens/activity_screen.dart';
 import '../../../broadcast/presentation/screens/go_live_broadcast_screen.dart';
 import '../../../chat_room/chat_room_party_screen.dart';
+import '../../../profile/presentation/controllers/follow_requests_controller.dart';
+import '../../../profile/presentation/screens/find_people_screen.dart';
 import '../../../wallet/presentation/screens/wallet_screen.dart';
 
 /// Home: header, hero banner, category pills (Live / PK Battle / Chat Room / Popular)
@@ -44,10 +46,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     setState(() => _tab = index);
   }
 
-  void _toast(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message), duration: const Duration(seconds: 1)));
-  }
-
   void _openGoLive() {
     Navigator.of(context).push(
       MaterialPageRoute(builder: (_) => const GoLiveBroadcastScreen()),
@@ -77,8 +75,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(14, 18, 14, 14),
                     child: HomeHeader(
-                      notificationCount: notifCount,
-                      onSearchTap: () => _toast('Search people, live streams & tags'),
+                      notificationCount: notifCount +
+                          ref.watch(pendingFollowRequestsCountProvider),
+                      onSearchTap: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => const FindPeopleScreen(),
+                          ),
+                        );
+                      },
                       onWalletTap: () => WalletScreen.push(context),
                       onNotificationsTap: () {
                         Navigator.of(context).push(

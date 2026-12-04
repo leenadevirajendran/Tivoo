@@ -583,7 +583,6 @@ abstract class PkBattleViewState<T extends PkBattleView> extends ConsumerState<T
           hostId,
           defaultName: host.name,
           defaultAvatar: host.avatarAsset,
-          initialFollowers: isLeft ? 120400 : 98700,
         );
 
     if (rel.isNotFollowing) {
@@ -591,7 +590,6 @@ abstract class PkBattleViewState<T extends PkBattleView> extends ConsumerState<T
         hostId,
         targetName: host.name,
         targetAvatar: host.avatarAsset,
-        initialFollowers: isLeft ? 120400 : 98700,
         onStatusNotify: showSnack,
       );
     } else if (rel.isRequested) {
@@ -619,7 +617,6 @@ abstract class PkBattleViewState<T extends PkBattleView> extends ConsumerState<T
               hostId,
               defaultName: host.name,
               defaultAvatar: host.avatarAsset,
-              initialFollowers: isLeft ? 120400 : 98700,
             );
 
     StreamerIdProfileSheet.show(
@@ -705,7 +702,6 @@ abstract class PkBattleViewState<T extends PkBattleView> extends ConsumerState<T
           leftId,
           defaultName: left.name,
           defaultAvatar: left.avatarAsset,
-          initialFollowers: 120400,
         );
     final rightRel =
         followMap[rightId] ??
@@ -713,7 +709,6 @@ abstract class PkBattleViewState<T extends PkBattleView> extends ConsumerState<T
           rightId,
           defaultName: right.name,
           defaultAvatar: right.avatarAsset,
-          initialFollowers: 98700,
         );
 
     return ActiveGiftAnimationOverlay(

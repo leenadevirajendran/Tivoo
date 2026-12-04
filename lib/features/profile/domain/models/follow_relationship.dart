@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import '../../../../core/config/api_config.dart';
 
 /// Status of the follow relationship resembling Instagram.
 enum FollowStatus {
@@ -18,11 +19,27 @@ enum FollowStatus {
   blocked,
 }
 
+FollowStatus parseFollowStatus(String? val) {
+  switch (val) {
+    case 'requested':
+      return FollowStatus.requested;
+    case 'following':
+      return FollowStatus.following;
+    case 'mutual':
+      return FollowStatus.mutual;
+    case 'blocked':
+      return FollowStatus.blocked;
+    default:
+      return FollowStatus.notFollowing;
+  }
+}
+
 /// Represents the persistent relationship state between current user and a target profile.
 @immutable
 class FollowRelationship {
   final String userId;
   final String userName;
+  final String userFullName;
   final String userAvatar;
   final FollowStatus status;
   final bool theyFollowMe;
@@ -35,6 +52,7 @@ class FollowRelationship {
   const FollowRelationship({
     required this.userId,
     this.userName = '',
+    this.userFullName = '',
     this.userAvatar = '',
     this.status = FollowStatus.notFollowing,
     this.theyFollowMe = false,
@@ -44,6 +62,13 @@ class FollowRelationship {
     this.requestedAt,
     this.followedAt,
   });
+
+  /// Best human-readable display name for UI headers and list rows.
+  String get displayName {
+    if (userFullName.trim().isNotEmpty) return userFullName.trim();
+    if (userName.trim().isNotEmpty) return userName.trim();
+    return 'Tivoo user';
+  }
 
   /// True if current user is actively following (either one-way or mutual).
   bool get isFollowingOrMutual =>
@@ -72,6 +97,7 @@ class FollowRelationship {
   FollowRelationship copyWith({
     String? userId,
     String? userName,
+    String? userFullName,
     String? userAvatar,
     FollowStatus? status,
     bool? theyFollowMe,
@@ -84,6 +110,7 @@ class FollowRelationship {
     return FollowRelationship(
       userId: userId ?? this.userId,
       userName: userName ?? this.userName,
+      userFullName: userFullName ?? this.userFullName,
       userAvatar: userAvatar ?? this.userAvatar,
       status: status ?? this.status,
       theyFollowMe: theyFollowMe ?? this.theyFollowMe,
@@ -96,26 +123,17 @@ class FollowRelationship {
   }
 
   factory FollowRelationship.fromJson(Map<String, dynamic> json) {
-    FollowStatus parseStatus(String? val) {
-      switch (val) {
-        case 'requested':
-          return FollowStatus.requested;
-        case 'following':
-          return FollowStatus.following;
-        case 'mutual':
-          return FollowStatus.mutual;
-        case 'blocked':
-          return FollowStatus.blocked;
-        default:
-          return FollowStatus.notFollowing;
-      }
+    String avatar = json['userAvatar']?.toString() ?? '';
+    if (avatar.startsWith('/')) {
+      avatar = '${ApiConfig.baseUrl}$avatar';
     }
 
     return FollowRelationship(
       userId: json['userId']?.toString() ?? '',
-      userName: json['userName']?.toString() ?? json['userFullName']?.toString() ?? '',
-      userAvatar: json['userAvatar']?.toString() ?? '',
-      status: parseStatus(json['status']?.toString()),
+      userName: json['userName']?.toString() ?? '',
+      userFullName: json['userFullName']?.toString() ?? '',
+      userAvatar: avatar,
+      status: parseFollowStatus(json['status']?.toString()),
       theyFollowMe: json['theyFollowMe'] == true,
       followerCount: (json['followerCount'] as num?)?.toInt() ?? 0,
       isCloseFriend: json['isCloseFriend'] == true,
@@ -128,6 +146,7 @@ class FollowRelationship {
   Map<String, dynamic> toJson() => {
     'userId': userId,
     'userName': userName,
+    'userFullName': userFullName,
     'userAvatar': userAvatar,
     'status': status.name,
     'theyFollowMe': theyFollowMe,
