@@ -270,6 +270,7 @@ class InstagramFollowActionsSheet extends ConsumerWidget {
                   radius: 24,
                   assetPath: currentRel.userAvatar.startsWith('assets/') ? currentRel.userAvatar : null,
                   imageUrl: currentRel.userAvatar.startsWith('assets/') ? null : currentRel.userAvatar,
+                  fallbackText: currentRel.userName,
                 ),
                 const SizedBox(width: 12),
                 Expanded(

@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import '../../../../core/constants/app_assets.dart';
 import '../../../../core/widgets/custom_avatar.dart';
 import 'live_stream_viewers_sheet.dart';
 
@@ -334,92 +333,28 @@ class LiveStreamTopBar extends StatelessWidget {
   }
 
   Widget _buildViewersAvatarStack(BuildContext context) {
-    final screenWidth = MediaQuery.sizeOf(context).width;
-    final isCompact = screenWidth < 380;
-
-    final viewerData = isCompact
-        ? [
-            {'name': 'Karthik', 'asset': AppAssets.status5},
-            {'name': 'Aurora_X', 'asset': AppAssets.status4},
-          ]
-        : [
-            {'name': 'Karthik', 'asset': AppAssets.status5},
-            {'name': 'Aurora_X', 'asset': AppAssets.status4},
-            {'name': 'Sam_99', 'asset': AppAssets.status2},
-          ];
-
-    final stackWidth = isCompact ? 54.0 : 76.0;
-    final badgeLeft = isCompact ? 28.0 : 48.0;
-
-    return SizedBox(
-      height: 28,
-      width: stackWidth,
-      child: Stack(
-        clipBehavior: Clip.none,
+    return Container(
+      height: 26,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      decoration: BoxDecoration(
+        color: const Color(0xFF141724),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: const Color(0xFFFFB300),
+          width: 1.4,
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          // Overlapping Viewers
-          for (int i = 0; i < viewerData.length; i++)
-            Positioned(
-              left: i * (isCompact ? 14.0 : 16.0),
-              top: 1,
-              child: Container(
-                width: 26,
-                height: 26,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: Colors.white,
-                    width: 1.5,
-                  ),
-                  boxShadow: const [
-                    BoxShadow(
-                      color: Colors.black45,
-                      blurRadius: 4,
-                      offset: Offset(0, 1),
-                    ),
-                  ],
-                ),
-                child: ClipOval(
-                  child: CustomAvatar(
-                    radius: 12,
-                    assetPath: viewerData[i]['asset']!,
-                  ),
-                ),
-              ),
-            ),
-
-          // [+3] Badge with Glowing Golden/Orange Halo Ring
-          Positioned(
-            left: badgeLeft,
-            top: 0,
-            child: Container(
-              width: 26,
-              height: 26,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: const Color(0xFF141724),
-                border: Border.all(
-                  color: const Color(0xFFFFB300),
-                  width: 1.8,
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: const Color(0xFFFFB300).withValues(alpha: 0.85),
-                    blurRadius: 8,
-                    spreadRadius: 1.5,
-                  ),
-                ],
-              ),
-              child: const Center(
-                child: Text(
-                  '+3',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w900,
-                  ),
-                ),
-              ),
+          const Icon(Icons.group_rounded, color: Color(0xFFFFD700), size: 13),
+          const SizedBox(width: 4),
+          Text(
+            viewersCount,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 10.5,
+              fontWeight: FontWeight.w800,
             ),
           ),
         ],

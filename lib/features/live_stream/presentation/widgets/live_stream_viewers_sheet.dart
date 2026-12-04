@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import '../../../../core/constants/app_assets.dart';
 import '../../../../core/widgets/custom_avatar.dart';
 import 'user_profile_bottom_sheet.dart';
 
@@ -43,7 +42,7 @@ class _LiveStreamViewersSheetState extends State<LiveStreamViewersSheet> {
       'name': 'Queen_Anu',
       'hasCrown': true,
       'watchTime': 'Watching for 2h 12m',
-      'avatar': AppAssets.status4,
+      'avatar': '',
       'isFollowing': false,
     },
     {
@@ -51,7 +50,7 @@ class _LiveStreamViewersSheetState extends State<LiveStreamViewersSheet> {
       'name': 'Karthik_07',
       'hasCrown': false,
       'watchTime': 'Watching for 1h 48m',
-      'avatar': AppAssets.status5,
+      'avatar': '',
       'isFollowing': false,
     },
     {
@@ -59,7 +58,7 @@ class _LiveStreamViewersSheetState extends State<LiveStreamViewersSheet> {
       'name': 'Priya_Love',
       'hasCrown': false,
       'watchTime': 'Watching for 1h 20m',
-      'avatar': AppAssets.status3,
+      'avatar': '',
       'isFollowing': true,
     },
     {
@@ -67,7 +66,7 @@ class _LiveStreamViewersSheetState extends State<LiveStreamViewersSheet> {
       'name': 'Vicky_S',
       'hasCrown': false,
       'watchTime': 'Watching for 58m',
-      'avatar': AppAssets.status2,
+      'avatar': '',
       'isFollowing': false,
     },
     {
@@ -75,7 +74,7 @@ class _LiveStreamViewersSheetState extends State<LiveStreamViewersSheet> {
       'name': 'Nandhu_Official',
       'hasCrown': false,
       'watchTime': 'Watching for 45m',
-      'avatar': AppAssets.status1,
+      'avatar': '',
       'isFollowing': false,
     },
     {
@@ -83,7 +82,7 @@ class _LiveStreamViewersSheetState extends State<LiveStreamViewersSheet> {
       'name': 'Sweety_Girl',
       'hasCrown': false,
       'watchTime': 'Watching for 32m',
-      'avatar': AppAssets.avatarSneha,
+      'avatar': '',
       'isFollowing': false,
     },
     {
@@ -91,7 +90,7 @@ class _LiveStreamViewersSheetState extends State<LiveStreamViewersSheet> {
       'name': 'Mani_Raj',
       'hasCrown': false,
       'watchTime': 'Watching for 28m',
-      'avatar': AppAssets.avatarSaran,
+      'avatar': '',
       'isFollowing': true,
     },
     {
@@ -99,7 +98,7 @@ class _LiveStreamViewersSheetState extends State<LiveStreamViewersSheet> {
       'name': 'Divya_Creations',
       'hasCrown': false,
       'watchTime': 'Watching for 20m',
-      'avatar': AppAssets.avatarDiya,
+      'avatar': '',
       'isFollowing': false,
     },
     {
@@ -107,7 +106,7 @@ class _LiveStreamViewersSheetState extends State<LiveStreamViewersSheet> {
       'name': 'Hari_Editz',
       'hasCrown': false,
       'watchTime': 'Watching for 15m',
-      'avatar': AppAssets.avatarArun,
+      'avatar': '',
       'isFollowing': false,
     },
     {
@@ -115,7 +114,7 @@ class _LiveStreamViewersSheetState extends State<LiveStreamViewersSheet> {
       'name': 'Lovely_Sana',
       'hasCrown': false,
       'watchTime': 'Watching for 10m',
-      'avatar': AppAssets.avatarMeena,
+      'avatar': '',
       'isFollowing': false,
     },
   ];
@@ -293,7 +292,8 @@ class _LiveStreamViewersSheetState extends State<LiveStreamViewersSheet> {
                   ),
                   child: CustomAvatar(
                     radius: 20,
-                    assetPath: avatar,
+                    imageUrl: avatar,
+                    fallbackText: name,
                   ),
                 ),
                 if (hasCrown)

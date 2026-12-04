@@ -1,6 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../../core/constants/app_assets.dart';
 import '../../../../core/services/session_storage.dart';
 import '../../../auth/presentation/controllers/auth_controller.dart';
 import '../../../profile/presentation/controllers/profile_controller.dart';
@@ -45,7 +44,7 @@ class CommentsController extends StateNotifier<List<PostComment>> {
     final optimisticComment = PostComment(
       id: tempId,
       authorName: profile.username.isNotEmpty ? profile.username : 'You',
-      authorAvatar: profile.avatarUrl.isNotEmpty ? profile.avatarUrl : AppAssets.status5,
+      authorAvatar: profile.avatarUrl,
       text: trimmed,
       createdAt: DateTime.now(),
       isMine: true,

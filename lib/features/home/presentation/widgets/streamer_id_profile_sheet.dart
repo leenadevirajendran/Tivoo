@@ -179,6 +179,7 @@ class _StreamerIdProfileSheetState extends ConsumerState<StreamerIdProfileSheet>
                       radius: 40,
                       assetPath: stream.streamerAssetPath,
                       imageUrl: stream.streamerAvatarUrl,
+                      fallbackText: stream.streamerName,
                     ),
                   ),
                   if (stream.isLive)

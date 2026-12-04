@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../../core/constants/app_assets.dart';
 import '../../../../core/widgets/custom_avatar.dart';
 import '../../../profile/presentation/controllers/profile_controller.dart';
 import '../../domain/models/post_comment.dart';
@@ -239,7 +238,8 @@ class _CommentsSheetState extends ConsumerState<CommentsSheet> {
               children: [
                 CustomAvatar(
                   radius: 16,
-                  imageUrl: profile.avatarUrl.isNotEmpty ? profile.avatarUrl : AppAssets.status5,
+                  imageUrl: profile.avatarUrl,
+                  fallbackText: profile.name.isNotEmpty ? profile.name : profile.username,
                 ),
                 const SizedBox(width: 8),
                 Expanded(
@@ -313,7 +313,11 @@ class _CommentTile extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            CustomAvatar(radius: 17, imageUrl: comment.authorAvatar),
+            CustomAvatar(
+              radius: 17,
+              imageUrl: comment.authorAvatar,
+              fallbackText: comment.authorName,
+            ),
             const SizedBox(width: 12),
             Expanded(
               child: Column(

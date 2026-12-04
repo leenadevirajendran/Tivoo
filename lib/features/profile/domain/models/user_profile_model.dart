@@ -17,9 +17,9 @@ class ProfileMediaPost {
     required this.type,
     required this.title,
     required this.mediaUrl,
-    this.duration = '10:00',
-    this.viewsCount = '1.2K',
-    this.likesCount = '850',
+    this.duration = '0s',
+    this.viewsCount = '0',
+    this.likesCount = '0',
     required this.createdAt,
   });
 
@@ -52,6 +52,10 @@ class UserProfileModel {
   final String username;
   final String bio;
   final String aboutMe;
+  final List<String> links;
+  final String gender;
+  final DateTime? dateOfBirth;
+  final String category;
   final String avatarUrl;
   final String coverBackgroundUrl;
   final String email;
@@ -59,11 +63,15 @@ class UserProfileModel {
   final List<String> roles;
   final bool isVerified;
   final bool isOnline;
+  final int postsCount;
   final int followingCount;
   final String followersCount;
+  final int followersCountNum;
   final String likesCount;
+  final int likesCountNum;
   final int liveStreamsCount;
   final String totalViews;
+  final String followStatus;
   final List<ProfileMediaPost> posts;
 
   const UserProfileModel({
@@ -72,20 +80,66 @@ class UserProfileModel {
     required this.username,
     required this.bio,
     required this.aboutMe,
+    this.links = const [],
+    this.gender = '',
+    this.dateOfBirth,
+    this.category = '',
     required this.avatarUrl,
     required this.coverBackgroundUrl,
     this.email = '',
     this.phoneNumber = '',
-    this.roles = const ['Streamer', 'Content Creator'],
-    this.isVerified = true,
+    this.roles = const ['Creator'],
+    this.isVerified = false,
     this.isOnline = true,
+    this.postsCount = 0,
     required this.followingCount,
     required this.followersCount,
+    this.followersCountNum = 0,
     required this.likesCount,
+    this.likesCountNum = 0,
     required this.liveStreamsCount,
     required this.totalViews,
+    this.followStatus = 'notFollowing',
     required this.posts,
   });
+
+  factory UserProfileModel.empty() => const UserProfileModel(
+    id: '',
+    name: '',
+    username: '',
+    bio: '',
+    aboutMe: '',
+    links: [],
+    gender: '',
+    dateOfBirth: null,
+    category: '',
+    avatarUrl: '',
+    coverBackgroundUrl: '',
+    email: '',
+    phoneNumber: '',
+    roles: ['Creator'],
+    isVerified: false,
+    isOnline: true,
+    postsCount: 0,
+    followingCount: 0,
+    followersCount: '0',
+    followersCountNum: 0,
+    likesCount: '0',
+    likesCountNum: 0,
+    liveStreamsCount: 0,
+    totalViews: '0',
+    followStatus: 'notFollowing',
+    posts: [],
+  );
+
+  String get formattedDateOfBirth {
+    final dob = dateOfBirth;
+    if (dob == null) return '';
+    final y = dob.year.toString().padLeft(4, '0');
+    final m = dob.month.toString().padLeft(2, '0');
+    final d = dob.day.toString().padLeft(2, '0');
+    return '$y-$m-$d';
+  }
 
   UserProfileModel copyWith({
     String? id,
@@ -93,6 +147,11 @@ class UserProfileModel {
     String? username,
     String? bio,
     String? aboutMe,
+    List<String>? links,
+    String? gender,
+    DateTime? dateOfBirth,
+    bool clearDateOfBirth = false,
+    String? category,
     String? avatarUrl,
     String? coverBackgroundUrl,
     String? email,
@@ -100,11 +159,15 @@ class UserProfileModel {
     List<String>? roles,
     bool? isVerified,
     bool? isOnline,
+    int? postsCount,
     int? followingCount,
     String? followersCount,
+    int? followersCountNum,
     String? likesCount,
+    int? likesCountNum,
     int? liveStreamsCount,
     String? totalViews,
+    String? followStatus,
     List<ProfileMediaPost>? posts,
   }) {
     return UserProfileModel(
@@ -113,6 +176,10 @@ class UserProfileModel {
       username: username ?? this.username,
       bio: bio ?? this.bio,
       aboutMe: aboutMe ?? this.aboutMe,
+      links: links ?? this.links,
+      gender: gender ?? this.gender,
+      dateOfBirth: clearDateOfBirth ? null : (dateOfBirth ?? this.dateOfBirth),
+      category: category ?? this.category,
       avatarUrl: avatarUrl ?? this.avatarUrl,
       coverBackgroundUrl: coverBackgroundUrl ?? this.coverBackgroundUrl,
       email: email ?? this.email,
@@ -120,11 +187,15 @@ class UserProfileModel {
       roles: roles ?? this.roles,
       isVerified: isVerified ?? this.isVerified,
       isOnline: isOnline ?? this.isOnline,
+      postsCount: postsCount ?? this.postsCount,
       followingCount: followingCount ?? this.followingCount,
       followersCount: followersCount ?? this.followersCount,
+      followersCountNum: followersCountNum ?? this.followersCountNum,
       likesCount: likesCount ?? this.likesCount,
+      likesCountNum: likesCountNum ?? this.likesCountNum,
       liveStreamsCount: liveStreamsCount ?? this.liveStreamsCount,
       totalViews: totalViews ?? this.totalViews,
+      followStatus: followStatus ?? this.followStatus,
       posts: posts ?? this.posts,
     );
   }
@@ -142,25 +213,47 @@ class UserProfileModel {
       cover = '${ApiConfig.baseUrl}$cover';
     }
 
+    final rawLinks = json['links'];
+    final parsedLinks = rawLinks is List
+        ? rawLinks
+              .map((e) => e?.toString().trim() ?? '')
+              .where((e) => e.isNotEmpty)
+              .toList()
+        : const <String>[];
+
+    final rawDob = json['dateOfBirth']?.toString().trim() ?? '';
+    final parsedDob = rawDob.isEmpty ? null : DateTime.tryParse(rawDob);
+
     return UserProfileModel(
       id: json['id']?.toString() ?? '',
-      name: json['name']?.toString() ?? 'User',
+      name: json['name']?.toString() ?? '',
       username: json['username']?.toString() ?? '',
       bio: json['bio']?.toString() ?? '',
       aboutMe: json['aboutMe']?.toString() ?? '',
+      links: parsedLinks,
+      gender: json['gender']?.toString() ?? '',
+      dateOfBirth: parsedDob,
+      category: json['category']?.toString() ?? '',
       avatarUrl: avatar,
       coverBackgroundUrl: cover,
       email: json['email']?.toString() ?? '',
       phoneNumber: json['phoneNumber']?.toString() ?? '',
-      roles: (json['roles'] as List<dynamic>?)?.map((e) => e.toString()).toList() ??
+      roles:
+          (json['roles'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .toList() ??
           const ['Creator'],
       isVerified: json['isVerified'] == true,
       isOnline: json['isOnline'] != false,
+      postsCount: (json['postsCount'] as num?)?.toInt() ?? posts.length,
       followingCount: (json['followingCount'] as num?)?.toInt() ?? 0,
       followersCount: json['followersCount']?.toString() ?? '0',
+      followersCountNum: (json['followersCountNum'] as num?)?.toInt() ?? 0,
       likesCount: json['likesCount']?.toString() ?? '0',
+      likesCountNum: (json['likesCountNum'] as num?)?.toInt() ?? 0,
       liveStreamsCount: (json['liveStreamsCount'] as num?)?.toInt() ?? 0,
       totalViews: json['totalViews']?.toString() ?? '0',
+      followStatus: json['followStatus']?.toString() ?? 'notFollowing',
       posts: posts,
     );
   }
@@ -171,6 +264,10 @@ class UserProfileModel {
     'username': username,
     'bio': bio,
     'aboutMe': aboutMe,
+    'links': links,
+    'gender': gender,
+    'dateOfBirth': dateOfBirth != null ? formattedDateOfBirth : null,
+    'category': category,
     'avatarUrl': avatarUrl,
     'coverBackgroundUrl': coverBackgroundUrl,
     'email': email,
@@ -178,10 +275,14 @@ class UserProfileModel {
     'roles': roles,
     'isVerified': isVerified,
     'isOnline': isOnline,
+    'postsCount': postsCount,
     'followingCount': followingCount,
     'followersCount': followersCount,
+    'followersCountNum': followersCountNum,
     'likesCount': likesCount,
+    'likesCountNum': likesCountNum,
     'liveStreamsCount': liveStreamsCount,
     'totalViews': totalViews,
+    'followStatus': followStatus,
   };
 }

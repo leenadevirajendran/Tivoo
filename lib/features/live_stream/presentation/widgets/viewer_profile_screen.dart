@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../../core/constants/app_assets.dart';
 import '../../../../core/widgets/custom_avatar.dart';
 import 'user_profile_bottom_sheet.dart';
 import '../../../profile/domain/models/follow_relationship.dart';
@@ -35,9 +34,9 @@ class ViewerProfileScreen extends ConsumerStatefulWidget {
     this.handle,
     this.avatarAsset,
     this.bio,
-    this.postsCount = '532',
-    this.followersCount = '1.2M',
-    this.followingCount = '256',
+    this.postsCount = '0',
+    this.followersCount = '0',
+    this.followingCount = '0',
     this.isVerified = true,
     this.initialFollowing = false,
   });
@@ -48,9 +47,9 @@ class ViewerProfileScreen extends ConsumerStatefulWidget {
     String? handle,
     String? avatarAsset,
     String? bio,
-    String postsCount = '532',
-    String followersCount = '1.2M',
-    String followingCount = '256',
+    String postsCount = '0',
+    String followersCount = '0',
+    String followingCount = '0',
     bool isVerified = true,
     bool initialFollowing = false,
   }) {
@@ -69,25 +68,18 @@ class ViewerProfileScreen extends ConsumerStatefulWidget {
 class _ViewerProfileScreenState extends ConsumerState<ViewerProfileScreen> {
   int _selectedTab = 0; // 0 = Videos, 1 = Live, 2 = Liked
 
-  final List<Map<String, String>> _videoPosts = [
-    {'image': AppAssets.status4, 'views': '125K'},
-    {'image': AppAssets.status3, 'views': '98K'},
-    {'image': AppAssets.status5, 'views': '210K'},
-    {'image': AppAssets.status2, 'views': '76K'},
-    {'image': AppAssets.status1, 'views': '145K'},
-    {'image': AppAssets.avatarSneha, 'views': '320K'},
-  ];
+  final List<Map<String, String>> _videoPosts = const [];
 
   int _parseFollowers(String raw) {
     final clean = raw.trim().toUpperCase();
     if (clean.endsWith('M')) {
-      final val = double.tryParse(clean.replaceAll('M', '')) ?? 1.2;
+      final val = double.tryParse(clean.replaceAll('M', '')) ?? 0;
       return (val * 1000000).toInt();
     } else if (clean.endsWith('K')) {
-      final val = double.tryParse(clean.replaceAll('K', '')) ?? 10.0;
+      final val = double.tryParse(clean.replaceAll('K', '')) ?? 0;
       return (val * 1000).toInt();
     }
-    return int.tryParse(clean.replaceAll(',', '')) ?? 12500;
+    return int.tryParse(clean.replaceAll(',', '')) ?? 0;
   }
 
   @override
@@ -102,13 +94,10 @@ class _ViewerProfileScreenState extends ConsumerState<ViewerProfileScreen> {
               initialFollowers: _parseFollowers(widget.followersCount),
               initialFollowing: widget.initialFollowing,
             );
-    final avatar = widget.avatarAsset ?? AppAssets.status4;
+    final avatar = widget.avatarAsset ?? '';
     final handle = widget.handle ??
         '@${widget.userName.toLowerCase().replaceAll(' ', '_').replaceAll('👑', '').trim()}';
-    final bioText = widget.bio ??
-        (widget.userName.toLowerCase().contains('aurora')
-            ? '✨ Dream • Create • Inspire\n🌸 Good Vibes Only\n📍 Chennai, India'
-            : 'Dance • Travel • Positive Vibes ✨\nBelieve in Yourself 💕');
+    final bioText = widget.bio ?? '';
 
     final screenHeight = MediaQuery.of(context).size.height;
     final coverHeight = screenHeight * 0.44;
@@ -117,7 +106,7 @@ class _ViewerProfileScreenState extends ConsumerState<ViewerProfileScreen> {
       backgroundColor: const Color(0xFF0A0D18),
       body: Stack(
         children: [
-          // 1. Large Top Cover Image (Matching Image 1 Step 3: full image without cutoff)
+          // 1. Top Cover Background
           Positioned(
             top: 0,
             left: 0,
@@ -126,15 +115,17 @@ class _ViewerProfileScreenState extends ConsumerState<ViewerProfileScreen> {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                Image.asset(
-                  avatar,
-                  fit: BoxFit.cover,
-                  alignment: Alignment.topCenter,
-                  errorBuilder: (context, error, stackTrace) => Container(
-                    color: const Color(0xFF1E2235),
-                    child: const Icon(Icons.person, color: Colors.white24, size: 80),
-                  ),
-                ),
+                if (avatar.startsWith('http://') || avatar.startsWith('https://'))
+                  Image.network(
+                    avatar,
+                    fit: BoxFit.cover,
+                    alignment: Alignment.topCenter,
+                    errorBuilder: (context, error, stackTrace) => Container(
+                      color: const Color(0xFF1E2235),
+                    ),
+                  )
+                else
+                  Container(color: const Color(0xFF1E2235)),
                 // Gradient vignette on top for nav bar and bottom for smooth transition
                 DecoratedBox(
                   decoration: BoxDecoration(
@@ -369,7 +360,9 @@ class _ViewerProfileScreenState extends ConsumerState<ViewerProfileScreen> {
                 padding: const EdgeInsets.all(2.5),
                 child: CustomAvatar(
                   radius: 43,
-                  assetPath: avatar,
+                  imageUrl: avatar.startsWith('assets/') ? null : avatar,
+                  assetPath: avatar.startsWith('assets/') ? avatar : null,
+                  fallbackText: widget.userName,
                 ),
               ),
             ),

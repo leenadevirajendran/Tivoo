@@ -241,7 +241,7 @@ class _LiveStreamPageState extends ConsumerState<_LiveStreamPage> {
       context: context,
       host: PkHost(
         name: widget.stream.streamerName,
-        avatarAsset: widget.stream.streamerAssetPath ?? AppAssets.avatarPriya,
+        avatarAsset: widget.stream.streamerAssetPath ?? widget.stream.streamerAvatarUrl ?? '',
         videoAsset: widget.stream.videoUrl ?? AppAssets.video2,
         likes: widget.stream.likesCount ?? '12.4K',
         viewers: widget.stream.viewersCount,

@@ -1,8 +1,15 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
+import '../../features/auth/presentation/controllers/auth_controller.dart';
+import '../config/api_config.dart';
 import '../constants/app_assets.dart';
+import '../services/session_storage.dart';
 import '../theme/luxe_theme.dart';
+import 'custom_avatar.dart';
 
 /// Unified Instagram-style Share Bottom Sheet for Tivoo.
 /// Used across Live Stream, PK Battle, Chat Room, Explore Reels, and Profile.
@@ -82,25 +89,9 @@ class _ShareFollower {
 class _TivooShareSheetState extends State<TivooShareSheet> {
   final TextEditingController _searchController = TextEditingController();
   final Set<String> _sentFollowerIds = {};
+  List<_ShareFollower> _allFollowers = const [];
   String _searchQuery = '';
   bool _showAllFollowers = false;
-
-  static const List<_ShareFollower> _allFollowers = [
-    _ShareFollower(id: 'f1', name: 'Diya Sharma', username: '@diya_official', avatar: AppAssets.avatarDiya, isOnline: true),
-    _ShareFollower(id: 'f2', name: 'Priya Singh', username: '@priya_star', avatar: AppAssets.avatarPriya, isOnline: true),
-    _ShareFollower(id: 'f3', name: 'Neha Verma', username: '@neha_live', avatar: AppAssets.avatarNeha, isOnline: true),
-    _ShareFollower(id: 'f4', name: 'Arun Kumar', username: '@arun_k', avatar: AppAssets.avatarArun, isOnline: false),
-    _ShareFollower(id: 'f5', name: 'Vicky', username: '@vicky_vibes', avatar: AppAssets.avatarVicky, isOnline: true),
-    _ShareFollower(id: 'f6', name: 'Sneha', username: '@sneha_dance', avatar: AppAssets.avatarSneha, isOnline: true),
-    _ShareFollower(id: 'f7', name: 'Karthik', username: '@karthik_pro', avatar: AppAssets.avatarKarthik, isOnline: false),
-    _ShareFollower(id: 'f8', name: 'Saran', username: '@saran_dev', avatar: AppAssets.avatarSaran, isOnline: true),
-    _ShareFollower(id: 'f9', name: 'Meena', username: '@meena_music', avatar: AppAssets.avatarMeena, isOnline: true),
-    _ShareFollower(id: 'f10', name: 'Pooja', username: '@pooja_live', avatar: AppAssets.status1, isOnline: true),
-    _ShareFollower(id: 'f11', name: 'Ananya', username: '@ananya_sing', avatar: AppAssets.status2, isOnline: true),
-    _ShareFollower(id: 'f12', name: 'Lucas', username: '@lucas_vibes', avatar: AppAssets.status3, isOnline: false),
-    _ShareFollower(id: 'f13', name: 'Aurora', username: '@aurora_star', avatar: AppAssets.status4, isOnline: true),
-    _ShareFollower(id: 'f14', name: 'Sam', username: '@sam_99', avatar: AppAssets.status5, isOnline: false),
-  ];
 
   @override
   void initState() {
@@ -108,6 +99,58 @@ class _TivooShareSheetState extends State<TivooShareSheet> {
     _searchController.addListener(() {
       setState(() => _searchQuery = _searchController.text.trim().toLowerCase());
     });
+    _loadRealFollowers();
+  }
+
+  Future<void> _loadRealFollowers() async {
+    try {
+      String? userId;
+      String? token;
+      try {
+        final container = ProviderScope.containerOf(context, listen: false);
+        final auth = container.read(authControllerProvider);
+        userId = auth.currentUser?.id;
+        token = auth.accessToken;
+      } catch (_) {}
+
+      token ??= await SessionStorage.getAccessToken();
+      if (userId == null || userId.isEmpty) {
+        final userData = await SessionStorage.getUserData();
+        userId = userData?['id']?.toString();
+      }
+      if (userId == null || userId.isEmpty) return;
+
+      final res = await http
+          .get(
+            Uri.parse('${ApiConfig.baseUrl}/api/follows/$userId/followers'),
+            headers: {
+              'Content-Type': 'application/json',
+              if (token != null && token.isNotEmpty)
+                'Authorization': 'Bearer $token',
+            },
+          )
+          .timeout(const Duration(seconds: 10));
+
+      if (res.statusCode == 200 && mounted) {
+        final decoded = jsonDecode(res.body);
+        final items = (decoded is Map<String, dynamic> ? decoded['items'] : null)
+            as List<dynamic>?;
+        if (items == null) return;
+        setState(() {
+          _allFollowers = items.whereType<Map<String, dynamic>>().map((item) {
+            final fullName = item['userFullName']?.toString().trim() ?? '';
+            final handle = item['userName']?.toString().trim() ?? 'user';
+            return _ShareFollower(
+              id: item['userId']?.toString() ?? '',
+              name: fullName.isNotEmpty ? fullName : handle,
+              username: handle.startsWith('@') ? handle : '@$handle',
+              avatar: item['userAvatar']?.toString() ?? '',
+              isOnline: false,
+            );
+          }).where((f) => f.id.isNotEmpty).toList();
+        });
+      }
+    } catch (_) {}
   }
 
   @override
@@ -462,24 +505,10 @@ class _TivooShareSheetState extends State<TivooShareSheet> {
                                         ? const LinearGradient(colors: [Colors.white24, Colors.white12])
                                         : const LinearGradient(colors: [Color(0xFFFF2A85), Color(0xFFFFD700)]),
                                   ),
-                                  child: ClipOval(
-                                    child: Image.asset(
-                                      follower.avatar,
-                                      width: 40,
-                                      height: 40,
-                                      fit: BoxFit.cover,
-                                      errorBuilder: (_, _, _) => Container(
-                                        width: 40,
-                                        height: 40,
-                                        color: const Color(0xFF2E2460),
-                                        child: Center(
-                                          child: Text(
-                                            follower.name.substring(0, 1),
-                                            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
+                                  child: CustomAvatar(
+                                    radius: 20,
+                                    imageUrl: follower.avatar,
+                                    fallbackText: follower.name,
                                   ),
                                 ),
                                 if (follower.isOnline)
@@ -607,24 +636,10 @@ class _TivooShareSheetState extends State<TivooShareSheet> {
                                         ? const LinearGradient(colors: [Colors.white24, Colors.white12])
                                         : const LinearGradient(colors: [Color(0xFFFF2A85), Color(0xFFFFD700)]),
                                   ),
-                                  child: ClipOval(
-                                    child: Image.asset(
-                                      follower.avatar,
-                                      width: 50,
-                                      height: 50,
-                                      fit: BoxFit.cover,
-                                      errorBuilder: (_, _, _) => Container(
-                                        width: 50,
-                                        height: 50,
-                                        color: const Color(0xFF2E2460),
-                                        child: Center(
-                                          child: Text(
-                                            follower.name.substring(0, 1),
-                                            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
+                                  child: CustomAvatar(
+                                    radius: 25,
+                                    imageUrl: follower.avatar,
+                                    fallbackText: follower.name,
                                   ),
                                 ),
                                 if (follower.isOnline)

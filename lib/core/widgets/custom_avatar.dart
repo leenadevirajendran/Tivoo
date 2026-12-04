@@ -29,18 +29,33 @@ class CustomAvatar extends StatelessWidget {
     this.fallbackText,
   });
 
+  static const List<List<Color>> _placeholderPalettes = [
+    [Color(0xFF4A2574), Color(0xFF231645)],
+    [Color(0xFF1F4E6E), Color(0xFF11293D)],
+    [Color(0xFF6B2D5C), Color(0xFF33152C)],
+    [Color(0xFF255C53), Color(0xFF12302B)],
+    [Color(0xFF5D4037), Color(0xFF2E1E19)],
+    [Color(0xFF364175), Color(0xFF1A203E)],
+  ];
+
   Widget _buildDefaultPlaceholder() {
-    final letter = (fallbackText != null && fallbackText!.trim().isNotEmpty)
-        ? fallbackText!.trim().substring(0, 1).toUpperCase()
-        : null;
+    var cleaned = (fallbackText ?? '').trim();
+    if (cleaned.startsWith('@') && cleaned.length > 1) {
+      cleaned = cleaned.substring(1).trim();
+    }
+    final letter = cleaned.isNotEmpty ? cleaned.substring(0, 1).toUpperCase() : null;
+    final paletteIndex = letter != null
+        ? letter.codeUnitAt(0) % _placeholderPalettes.length
+        : 0;
+    final colors = _placeholderPalettes[paletteIndex];
 
     return Container(
       width: radius * 2,
       height: radius * 2,
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         shape: BoxShape.circle,
         gradient: LinearGradient(
-          colors: [Color(0xFF3B1E6D), Color(0xFF1B1438)],
+          colors: colors,
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
@@ -141,15 +156,21 @@ class CustomAvatar extends StatelessWidget {
         } else {
           try {
             final filePath = url.replaceFirst('file://', '');
-            avatarImage = Image.file(
-              File(filePath),
-              fit: BoxFit.cover,
-              alignment: effectiveAlignment,
-              filterQuality: FilterQuality.high,
-              width: radius * 2,
-              height: radius * 2,
-              errorBuilder: (context, error, stackTrace) => _buildDefaultPlaceholder(),
-            );
+            final file = File(filePath);
+            if (!file.existsSync()) {
+              avatarImage = _buildDefaultPlaceholder();
+            } else {
+              avatarImage = Image.file(
+                file,
+                fit: BoxFit.cover,
+                alignment: effectiveAlignment,
+                filterQuality: FilterQuality.high,
+                width: radius * 2,
+                height: radius * 2,
+                errorBuilder: (context, error, stackTrace) =>
+                    _buildDefaultPlaceholder(),
+              );
+            }
           } catch (_) {
             avatarImage = _buildDefaultPlaceholder();
           }

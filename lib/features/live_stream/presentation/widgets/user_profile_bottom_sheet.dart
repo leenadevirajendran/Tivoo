@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../../core/constants/app_assets.dart';
 import '../../../../core/widgets/custom_avatar.dart';
 import '../../../home/domain/models/live_stream_card_model.dart';
 import '../../../profile/presentation/controllers/follow_controller.dart';
@@ -247,7 +246,8 @@ class _UserProfileBottomSheetState extends ConsumerState<UserProfileBottomSheet>
                   CustomAvatar(
                     radius: 40,
                     imageUrl: widget.avatarUrl,
-                    assetPath: widget.avatarAsset ?? AppAssets.status1,
+                    assetPath: widget.avatarAsset,
+                    fallbackText: widget.userName,
                   ),
                   Positioned(
                     bottom: 0,

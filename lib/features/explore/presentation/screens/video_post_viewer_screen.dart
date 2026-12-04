@@ -298,7 +298,11 @@ class _PostPageState extends State<_PostPage> {
               children: [
                 Row(
                   children: [
-                    CustomAvatar(radius: isSmall ? 15 : 17, imageUrl: post.authorAvatar),
+                    CustomAvatar(
+                      radius: isSmall ? 15 : 17,
+                      imageUrl: post.authorAvatar,
+                      fallbackText: post.authorUsername,
+                    ),
                     const SizedBox(width: 8),
                     Flexible(
                       child: Text(

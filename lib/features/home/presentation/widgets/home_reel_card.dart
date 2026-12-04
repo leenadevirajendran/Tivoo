@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import '../../../../core/constants/app_assets.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/comment_action_sheet.dart';
 import '../../../../core/widgets/custom_avatar.dart';
@@ -370,7 +369,8 @@ class _HomeReelCardState extends State<HomeReelCard> with SingleTickerProviderSt
                                       CustomAvatar(
                                         radius: 15,
                                         imageUrl: comment.userAvatarUrl,
-                                        assetPath: comment.userAssetPath ?? AppAssets.status4,
+                                        assetPath: comment.userAssetPath,
+                                        fallbackText: comment.userName,
                                       ),
                                       const SizedBox(width: 10),
                                       Expanded(
@@ -735,6 +735,7 @@ class _HomeReelCardState extends State<HomeReelCard> with SingleTickerProviderSt
                             radius: 20,
                             assetPath: widget.stream.streamerAssetPath,
                             imageUrl: widget.stream.streamerAvatarUrl,
+                            fallbackText: widget.stream.streamerName,
                           ),
                         ),
                       ),
@@ -785,28 +786,17 @@ class _HomeReelCardState extends State<HomeReelCard> with SingleTickerProviderSt
     );
   }
 
-  /// Top Viewers Profile Photos Stack ("malla yaru yella pakuragalo avuga photo varanu")
+  /// Top viewers indicator (no fake hardcoded avatar photos).
   Widget _buildViewersAvatarStack() {
-    const viewerAssets = [AppAssets.status1, AppAssets.status2, AppAssets.status4];
-
-    return SizedBox(
+    return Container(
       height: 22,
-      width: 42,
-      child: Stack(
-        children: List.generate(viewerAssets.length, (i) {
-          return Positioned(
-            left: i * 11.0,
-            child: Container(
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(color: Colors.white, width: 1.2),
-                boxShadow: const [BoxShadow(color: Colors.black45, blurRadius: 3)],
-              ),
-              child: CustomAvatar(radius: 8.5, assetPath: viewerAssets[i]),
-            ),
-          );
-        }),
+      width: 22,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: Colors.black.withValues(alpha: 0.45),
+        border: Border.all(color: Colors.white54, width: 1.2),
       ),
+      child: const Icon(Icons.visibility_rounded, color: Colors.white, size: 12),
     );
   }
 

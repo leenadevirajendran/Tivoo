@@ -121,6 +121,7 @@ class LiveStreamCard extends ConsumerWidget {
                           radius: 23,
                           assetPath: stream.streamerAssetPath,
                           imageUrl: stream.streamerAvatarUrl,
+                          fallbackText: stream.streamerName,
                         ),
                         const SizedBox(width: 12),
 

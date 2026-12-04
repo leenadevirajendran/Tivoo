@@ -2,15 +2,16 @@
 //
 // Sizes are designed for a 390 px wide phone and scale with the screen ([profileScale]).
 
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-import '../../../../core/constants/app_assets.dart';
 import '../../../../core/theme/luxe_theme.dart';
 import '../../../../core/widgets/custom_avatar.dart';
 import 'package:tivoo/features/explore/domain/models/video_post.dart';
 import 'package:tivoo/features/explore/presentation/widgets/video_thumbnail_view.dart';
+import 'package:tivoo/features/profile/data/local_drafts_repository.dart';
 
 /// Ink used on gold surfaces.
 const Color _ink = Color(0xFF1A1300);
@@ -263,24 +264,32 @@ class ProfileTopBar extends StatelessWidget {
 /// the "Good Vibes Only ♡" script on the right.
 class ProfileIdentityHeader extends StatelessWidget {
   final String username;
+  final String? fallbackText;
   final String avatarAsset;
   final VoidCallback onAvatarCamera;
+  final String postsCount;
   final String followersCount;
   final String followingCount;
   final String likesCount;
   final int level;
   final VoidCallback? onLevelTap;
+  final VoidCallback? onFollowersTap;
+  final VoidCallback? onFollowingTap;
 
   const ProfileIdentityHeader({
     super.key,
     required this.username,
+    this.fallbackText,
     required this.avatarAsset,
     required this.onAvatarCamera,
-    this.followersCount = '4.7K',
-    this.followingCount = '300',
-    this.likesCount = '53.1K',
-    this.level = 18,
+    this.postsCount = '0',
+    this.followersCount = '0',
+    this.followingCount = '0',
+    this.likesCount = '0',
+    this.level = 1,
     this.onLevelTap,
+    this.onFollowersTap,
+    this.onFollowingTap,
   });
 
   @override
@@ -295,6 +304,7 @@ class ProfileIdentityHeader extends StatelessWidget {
           child: _Avatar(
             size: avatar,
             asset: avatarAsset,
+            fallbackText: fallbackText ?? username,
             onCamera: onAvatarCamera,
           ),
         ),
@@ -328,19 +338,15 @@ class ProfileIdentityHeader extends StatelessWidget {
                   ],
                 ),
               ),
-              SizedBox(height: 3 * s),
-              Text(
-                '#DreamBig  #LiveMore  #Tivoo',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: LuxeColors.textMuted, fontSize: 11 * s),
-              ),
-              SizedBox(height: 9 * s),
+              SizedBox(height: 11 * s),
               _StatsCard(
                 s: s,
+                posts: postsCount,
                 followers: followersCount,
                 following: followingCount,
                 likes: likesCount,
+                onFollowersTap: onFollowersTap,
+                onFollowingTap: onFollowingTap,
               ),
             ],
           ),
@@ -355,10 +361,12 @@ class ProfileIdentityHeader extends StatelessWidget {
 class _Avatar extends StatelessWidget {
   final double size;
   final String asset;
+  final String? fallbackText;
   final VoidCallback onCamera;
   const _Avatar({
     required this.size,
     required this.asset,
+    this.fallbackText,
     required this.onCamera,
   });
 
@@ -366,62 +374,68 @@ class _Avatar extends StatelessWidget {
   Widget build(BuildContext context) {
     final photoInset = size * 0.115;
     final innerDiameter = size - photoInset * 2;
-    return SizedBox(
-      width: size,
-      height: size,
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          // Outer glow
-          Positioned.fill(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                boxShadow: [
-                  BoxShadow(
-                    color: const Color(0xAAFFC928),
-                    blurRadius: size * 0.2,
-                    spreadRadius: size * 0.01,
-                  ),
-                  BoxShadow(
-                    color: const Color(0x55FF9A00),
-                    blurRadius: size * 0.34,
-                    spreadRadius: size * 0.03,
-                  ),
-                ],
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onCamera,
+      child: SizedBox(
+        width: size,
+        height: size,
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            // Outer glow
+            Positioned.fill(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  boxShadow: [
+                    BoxShadow(
+                      color: const Color(0xAAFFC928),
+                      blurRadius: size * 0.2,
+                      spreadRadius: size * 0.01,
+                    ),
+                    BoxShadow(
+                      color: const Color(0x55FF9A00),
+                      blurRadius: size * 0.34,
+                      spreadRadius: size * 0.03,
+                    ),
+                  ],
+                ),
               ),
             ),
-          ),
-          Positioned.fill(
-            child: Padding(
-              padding: EdgeInsets.all(photoInset),
-              child: ClipOval(
-                child: GestureDetector(
-                  onTap: onCamera,
+            Positioned.fill(
+              child: Padding(
+                padding: EdgeInsets.all(photoInset),
+                child: ClipOval(
                   child: ColoredBox(
-                    color: Colors.white,
+                    color: const Color(0xFF14112E),
                     child: CustomAvatar(
                       radius: innerDiameter / 2,
-                      imageUrl: asset,
+                      imageUrl: asset.startsWith('assets/') ? null : asset,
                       assetPath: asset.startsWith('assets/') ? asset : null,
+                      fallbackText: fallbackText,
                     ),
                   ),
                 ),
               ),
             ),
-          ),
-          const Positioned.fill(
-            child: CustomPaint(painter: _AvatarRingPainter()),
-          ),
-          Positioned(
-            top: -size * 0.24,
-            left: size * 0.02,
-            child: Transform.rotate(
-              angle: -0.36,
-              child: LuxeCrown(size: size * 0.38),
+            const Positioned.fill(
+              child: IgnorePointer(
+                child: CustomPaint(painter: _AvatarRingPainter()),
+              ),
             ),
-          ),
-        ],
+            Positioned(
+              top: -size * 0.24,
+              left: size * 0.02,
+              child: IgnorePointer(
+                child: Transform.rotate(
+                  angle: -0.36,
+                  child: LuxeCrown(size: size * 0.38),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -592,38 +606,48 @@ class _LevelPill extends StatelessWidget {
 
 class _StatsCard extends StatelessWidget {
   final double s;
+  final String posts;
   final String followers;
   final String following;
   final String likes;
+  final VoidCallback? onFollowersTap;
+  final VoidCallback? onFollowingTap;
 
   const _StatsCard({
     required this.s,
-    this.followers = '4.7K',
-    this.following = '300',
-    this.likes = '53.1K',
+    this.posts = '0',
+    this.followers = '0',
+    this.following = '0',
+    this.likes = '0',
+    this.onFollowersTap,
+    this.onFollowingTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    Widget stat(String value, String label) => Expanded(
-      child: FittedBox(
-        fit: BoxFit.scaleDown,
-        child: Column(
-          children: [
-            Text(
-              value,
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 17 * s,
-                fontWeight: FontWeight.w600,
-                height: 1.2,
+    Widget stat(String value, String label, {VoidCallback? onTap}) => Expanded(
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Column(
+            children: [
+              Text(
+                value,
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 16 * s,
+                  fontWeight: FontWeight.w600,
+                  height: 1.2,
+                ),
               ),
-            ),
-            Text(
-              label,
-              style: TextStyle(color: LuxeColors.textMuted, fontSize: 10.5 * s),
-            ),
-          ],
+              Text(
+                label,
+                style: TextStyle(color: LuxeColors.textMuted, fontSize: 10 * s),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -638,9 +662,11 @@ class _StatsCard extends StatelessWidget {
       decoration: _glass(16 * s),
       child: Row(
         children: [
-          stat(followers, 'Followers'),
+          stat(posts, 'Posts'),
           divider(),
-          stat(following, 'Following'),
+          stat(followers, 'Followers', onTap: onFollowersTap),
+          divider(),
+          stat(following, 'Following', onTap: onFollowingTap),
           divider(),
           stat(likes, 'Likes'),
         ],
@@ -656,47 +682,87 @@ class _StatsCard extends StatelessWidget {
 class ProfileBio extends StatelessWidget {
   final String name;
   final String bio;
-  const ProfileBio({super.key, required this.name, required this.bio});
+  final String category;
+  final List<String> links;
+
+  const ProfileBio({
+    super.key,
+    required this.name,
+    required this.bio,
+    this.category = '',
+    this.links = const [],
+  });
 
   @override
   Widget build(BuildContext context) {
     final s = profileScale(context);
+    final cleanCategory = category.trim();
+    final cleanBio = bio.trim();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Container(
-          padding: EdgeInsets.symmetric(horizontal: 8 * s, vertical: 2 * s),
-          decoration: BoxDecoration(
-            gradient: LuxeColors.goldGradient,
-            borderRadius: BorderRadius.circular(10),
+        if (cleanCategory.isNotEmpty) ...[
+          Container(
+            padding: EdgeInsets.symmetric(horizontal: 8 * s, vertical: 2 * s),
+            decoration: BoxDecoration(
+              gradient: LuxeColors.goldGradient,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Text(
+              cleanCategory,
+              style: TextStyle(
+                color: _ink,
+                fontSize: 11 * s,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
           ),
-          child: Text(
-            '#Knowledge',
+          SizedBox(height: 5 * s),
+        ],
+        if (name.trim().isNotEmpty)
+          Text(
+            name,
             style: TextStyle(
-              color: _ink,
-              fontSize: 11 * s,
+              color: Colors.white,
+              fontSize: 15 * s,
               fontWeight: FontWeight.w600,
             ),
           ),
-        ),
-        SizedBox(height: 5 * s),
-        Text(
-          name,
-          style: TextStyle(
-            color: Colors.white,
-            fontSize: 15 * s,
-            fontWeight: FontWeight.w600,
+        if (cleanBio.isNotEmpty) ...[
+          SizedBox(height: 2 * s),
+          Text(
+            cleanBio,
+            style: TextStyle(
+              color: const Color(0xFFD9D6EE),
+              fontSize: 12 * s,
+              height: 1.4,
+            ),
           ),
-        ),
-        SizedBox(height: 2 * s),
-        Text(
-          bio.toUpperCase(),
-          style: TextStyle(
-            color: const Color(0xFFD9D6EE),
-            fontSize: 11.5 * s,
-            height: 1.4,
-          ),
-        ),
+        ],
+        for (final link in links)
+          if (link.trim().isNotEmpty)
+            Padding(
+              padding: EdgeInsets.only(top: 4 * s),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.link_rounded, color: LuxeColors.gold, size: 14 * s),
+                  SizedBox(width: 4 * s),
+                  Flexible(
+                    child: Text(
+                      link.trim(),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: LuxeColors.goldLight,
+                        fontSize: 12 * s,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
       ],
     );
   }
@@ -977,16 +1043,36 @@ class ProfileBadgesRow extends StatelessWidget {
                   children: [
                     Positioned(
                       left: 0,
-                      child: CustomAvatar(
-                        radius: 11 * s,
-                        assetPath: AppAssets.avatarPriya,
+                      child: Container(
+                        width: 22 * s,
+                        height: 22 * s,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: const Color(0xFF3B1E6D),
+                          border: Border.all(color: Colors.white24),
+                        ),
+                        child: Icon(
+                          Icons.favorite_rounded,
+                          color: const Color(0xFFFF4D8D),
+                          size: 12 * s,
+                        ),
                       ),
                     ),
                     Positioned(
                       left: 18 * s,
-                      child: CustomAvatar(
-                        radius: 11 * s,
-                        assetPath: AppAssets.avatarNeha,
+                      child: Container(
+                        width: 22 * s,
+                        height: 22 * s,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: const Color(0xFF28204F),
+                          border: Border.all(color: Colors.white24),
+                        ),
+                        child: Icon(
+                          Icons.auto_awesome_rounded,
+                          color: LuxeColors.gold,
+                          size: 12 * s,
+                        ),
                       ),
                     ),
                   ],
@@ -1139,11 +1225,11 @@ class _RoundIcon extends StatelessWidget {
 // CONTENT GRID (Instagram style)
 // =============================================================================
 
-/// One tile in the profile grid: a photo post, an uploaded video, or the Drafts folder.
+/// One tile in the profile grid: an uploaded video or the Drafts folder.
 class ProfileVideo {
   final String asset;
 
-  /// Likes (photos) or views (videos), e.g. "3.5K".
+  /// Views label, e.g. "3.5K".
   final String? views;
   final bool isDraftFolder;
 
@@ -1158,38 +1244,21 @@ class ProfileVideo {
   });
 
   ProfileVideo.uploaded(VideoPost post)
-    : this(AppAssets.liveCard1, views: post.formattedViews, post: post);
+    : this('', views: post.formattedViews, post: post);
 
   bool get isVideo => post != null;
-}
-
-/// Model representing a draft video.
-class DraftVideoItem {
-  final String id;
-  final String asset;
-  final String title;
-  final String duration;
-  final String date;
-
-  const DraftVideoItem({
-    required this.id,
-    required this.asset,
-    required this.title,
-    required this.duration,
-    required this.date,
-  });
 }
 
 /// Posts grid (3 columns on phones, 4 on tablets) with in-place Drafts viewing.
 class ProfileContentPanel extends StatelessWidget {
   final bool isViewingDrafts;
   final List<ProfileVideo> videos;
-  final List<DraftVideoItem> draftVideos;
+  final List<LocalDraft> draftVideos;
   final ValueChanged<ProfileVideo> onOpen;
   final ValueChanged<ProfileVideo>? onLongPressVideo;
   final VoidCallback? onOpenDrafts;
   final VoidCallback? onCloseDrafts;
-  final ValueChanged<DraftVideoItem>? onOpenDraft;
+  final ValueChanged<LocalDraft>? onOpenDraft;
 
   const ProfileContentPanel({
     super.key,
@@ -1297,16 +1366,46 @@ class ProfileContentPanel extends StatelessWidget {
             ],
           ),
         ),
-        grid(draftVideos.length, (i) {
-          final d = draftVideos[i];
-          return _GridTile(
-            onTap: () => onOpenDraft?.call(d),
-            image: _asset(d.asset),
-            topRight: Icons.edit_rounded,
-            bottomIcon: Icons.schedule_rounded,
-            bottomText: d.duration,
-          );
-        }),
+        if (draftVideos.isEmpty)
+          Center(
+            child: Padding(
+              padding: EdgeInsets.symmetric(vertical: 36 * s),
+              child: Column(
+                children: [
+                  Icon(
+                    Icons.folder_open_rounded,
+                    color: Colors.white38,
+                    size: 42 * s,
+                  ),
+                  SizedBox(height: 10 * s),
+                  Text(
+                    'No drafts yet',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 15 * s,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  SizedBox(height: 4 * s),
+                  Text(
+                    'Drafts saved on this phone will appear here.',
+                    style: TextStyle(color: Colors.white54, fontSize: 12.5 * s),
+                  ),
+                ],
+              ),
+            ),
+          )
+        else
+          grid(draftVideos.length, (i) {
+            final d = draftVideos[i];
+            return _GridTile(
+              onTap: () => onOpenDraft?.call(d),
+              image: _draftThumb(d),
+              topRight: Icons.edit_rounded,
+              bottomIcon: Icons.schedule_rounded,
+              bottomText: d.duration,
+            );
+          }),
       ],
     );
   }
@@ -1314,11 +1413,15 @@ class ProfileContentPanel extends StatelessWidget {
   /// The Drafts folder or an uploaded video.
   Widget _tileFor(ProfileVideo v) {
     if (v.isDraftFolder) {
+      final firstThumb =
+          draftVideos.isNotEmpty ? _draftThumb(draftVideos.first) : _emptyDraftFolderBg();
       return _GridTile(
         onTap: () => onOpenDrafts?.call(),
-        image: _asset(v.asset),
+        image: firstThumb,
         bottomIcon: Icons.folder_rounded,
-        bottomText: 'Drafts',
+        bottomText: draftVideos.isEmpty
+            ? 'Drafts'
+            : 'Drafts (${draftVideos.length})',
       );
     }
     return _GridTile(
@@ -1331,8 +1434,31 @@ class ProfileContentPanel extends StatelessWidget {
     );
   }
 
-  static Widget _asset(String path) =>
-      Image.asset(path, fit: BoxFit.cover, cacheWidth: 420);
+  static Widget _emptyDraftFolderBg() => Container(
+    decoration: const BoxDecoration(
+      gradient: LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [Color(0xFF211A45), Color(0xFF100D28)],
+      ),
+    ),
+    child: const Center(
+      child: Icon(Icons.video_file_outlined, color: Color(0x66FFC928), size: 32),
+    ),
+  );
+
+  static Widget _draftThumb(LocalDraft d) {
+    final thumbPath = d.thumbnailPath;
+    if (thumbPath != null && thumbPath.isNotEmpty) {
+      return Image.file(
+        File(thumbPath),
+        fit: BoxFit.cover,
+        cacheWidth: 420,
+        errorBuilder: (_, _, _) => _emptyDraftFolderBg(),
+      );
+    }
+    return _emptyDraftFolderBg();
+  }
 }
 
 /// Rounded tile with a type icon at the top right and a stat at the bottom left.

@@ -1,6 +1,5 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
-import '../../core/constants/app_assets.dart';
 import '../../core/widgets/custom_avatar.dart';
 import '../../features/live_stream/domain/models/live_comment.dart';
 
@@ -241,7 +240,8 @@ class _InstantReportDialog extends StatelessWidget {
                       CustomAvatar(
                         radius: 15,
                         imageUrl: comment.userAvatarUrl,
-                        assetPath: comment.userAssetPath ?? AppAssets.status4,
+                        assetPath: comment.userAssetPath,
+                        fallbackText: comment.userName,
                       ),
                       const SizedBox(width: 10),
                       Expanded(

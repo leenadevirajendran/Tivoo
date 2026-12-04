@@ -71,6 +71,12 @@ class AuthController extends StateNotifier<AuthState> {
     state = state.copyWith(isPasswordVisible: !state.isPasswordVisible);
   }
 
+  /// Keeps cached auth user synced after profile/avatar edits or deletions.
+  Future<void> updateCachedUser(UserProfileModel user) async {
+    state = state.copyWith(currentUser: user);
+    await SessionStorage.updateUserData(user.toJson());
+  }
+
   /// Automatically restores saved login session from device storage on launch.
   Future<bool> restoreSession() {
     return _restoreFuture ??= _performRestoreSession().whenComplete(() {

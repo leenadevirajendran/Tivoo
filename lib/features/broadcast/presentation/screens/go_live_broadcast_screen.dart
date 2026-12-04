@@ -537,7 +537,7 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
         name: streamerName,
         avatarAsset: (user?.avatarUrl.isNotEmpty == true)
             ? ApiConfig.resolveMediaUrl(user!.avatarUrl)
-            : AppAssets.avatarPriya,
+            : '',
         videoAsset: AppAssets.video1,
         likes: '0',
         viewers: _formattedViewers,

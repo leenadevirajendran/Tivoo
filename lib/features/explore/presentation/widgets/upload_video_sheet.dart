@@ -10,6 +10,7 @@ import 'package:tivoo/core/config/api_config.dart';
 import 'package:tivoo/features/explore/data/video_processor.dart';
 import 'package:tivoo/features/explore/presentation/controllers/posts_controller.dart';
 import 'package:tivoo/features/home/presentation/controllers/home_controller.dart';
+import 'package:tivoo/features/profile/data/local_drafts_repository.dart';
 import 'package:tivoo/features/video_creator/presentation/screens/video_camera_screen.dart';
 
 const _gold = Color(0xFFFFC928);
@@ -169,6 +170,27 @@ class _UploadVideoSheetState extends ConsumerState<UploadVideoSheet> {
     }
   }
 
+  Future<void> _saveAsDraft() async {
+    final file = _file;
+    if (file == null || _uploading) return;
+    await LocalDraftsRepository.saveDraft(
+      videoFile: file,
+      thumbnailFile: _thumb,
+      caption: _caption.text,
+      duration: _duration,
+    );
+    if (!mounted) return;
+    Navigator.of(context).pop();
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(
+        const SnackBar(
+          content: Text('Saved to Drafts on this phone.'),
+          duration: Duration(seconds: 2),
+        ),
+      );
+  }
+
   String get _buttonLabel {
     if (!_uploading) return _file != null ? 'Post Video' : 'Select Video';
     final pct = (_progress * 100).clamp(0, 100).toStringAsFixed(0);
@@ -281,17 +303,41 @@ class _UploadVideoSheetState extends ConsumerState<UploadVideoSheet> {
                         progress: _uploading ? _progress : null,
                         onTap: _uploading ? null : (hasFile ? _post : () => _pickWithImagePicker(ImageSource.gallery)),
                       ),
-                      const SizedBox(height: 4),
-                      TextButton(
-                        onPressed: _uploading ? null : () => Navigator.of(context).pop(),
-                        child: Text(
-                          'Cancel',
-                          style: TextStyle(
-                            color: _uploading ? Colors.white24 : _muted,
-                            fontSize: isSmall ? 14 : 15,
-                            fontWeight: FontWeight.w700,
+                      const SizedBox(height: 6),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          if (hasFile) ...[
+                            TextButton.icon(
+                              onPressed: _uploading ? null : _saveAsDraft,
+                              icon: const Icon(
+                                Icons.bookmark_border_rounded,
+                                size: 17,
+                                color: _gold,
+                              ),
+                              label: Text(
+                                'Save Draft',
+                                style: TextStyle(
+                                  color: _uploading ? Colors.white24 : _gold,
+                                  fontSize: isSmall ? 13.5 : 14.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                          ],
+                          TextButton(
+                            onPressed: _uploading ? null : () => Navigator.of(context).pop(),
+                            child: Text(
+                              'Cancel',
+                              style: TextStyle(
+                                color: _uploading ? Colors.white24 : _muted,
+                                fontSize: isSmall ? 14 : 15,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
                           ),
-                        ),
+                        ],
                       ),
                     ],
                   ),

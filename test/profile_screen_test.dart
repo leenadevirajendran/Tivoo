@@ -1,12 +1,54 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:tivoo/features/profile/domain/models/user_profile_model.dart';
+import 'package:tivoo/features/profile/presentation/controllers/profile_controller.dart';
 import 'package:tivoo/features/profile/presentation/screens/profile_screen.dart';
 
+ProviderScope _wrapProfile(UserProfileModel profile) {
+  return ProviderScope(
+    overrides: [
+      profileControllerProvider.overrideWith((ref) {
+        final ctrl = ProfileController(ref, autoFetch: false);
+        ctrl.setProfile(profile);
+        return ctrl;
+      }),
+    ],
+    child: const MaterialApp(home: ProfileScreen()),
+  );
+}
+
 void main() {
-  testWidgets('ProfileScreen renders VIP Gold theme, identity header, stats, and 3-column video grid',
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+  });
+
+  final serverProfile = UserProfileModel(
+    id: 'u1',
+    name: 'Leena',
+    username: 'leena_live',
+    bio: 'Streaming live music',
+    aboutMe: '',
+    category: 'Music',
+    links: const ['https://tivoo.app'],
+    avatarUrl: '',
+    coverBackgroundUrl: '',
+    postsCount: 3,
+    followingCount: 15,
+    followersCount: '24',
+    followersCountNum: 24,
+    likesCount: '88',
+    likesCountNum: 88,
+    liveStreamsCount: 1,
+    totalViews: '200',
+    posts: const [],
+  );
+
+  testWidgets('ProfileScreen renders VIP Gold theme and server profile data without mock values',
       (WidgetTester tester) async {
-    // Provide phone screen size
     tester.view.physicalSize = const Size(1080, 2400);
     tester.view.devicePixelRatio = 2.75;
     addTearDown(() {
@@ -14,71 +56,36 @@ void main() {
       tester.view.resetDevicePixelRatio();
     });
 
-    await tester.pumpWidget(
-      const ProviderScope(
-        child: MaterialApp(
-          home: ProfileScreen(),
-        ),
-      ),
-    );
+    await tester.pumpWidget(_wrapProfile(serverProfile));
     await tester.pumpAndSettle();
 
-    // 1. Verify Top Bar: VIP badge and back button
-    expect(find.text('VIP'), findsOneWidget);
     expect(find.byIcon(Icons.arrow_back_rounded), findsOneWidget);
-    expect(find.byIcon(Icons.qr_code_scanner_rounded), findsNothing);
     expect(find.byIcon(Icons.menu_rounded), findsOneWidget);
     expect(find.byIcon(Icons.settings_rounded), findsOneWidget);
 
-    // 2. Verify Profile Identity Header
-    expect(find.text('Rohit_Rajdhani66'), findsOneWidget);
-    expect(find.byIcon(Icons.verified_rounded), findsOneWidget);
-    expect(find.text('Lv 10'), findsOneWidget);
-    expect(find.text('#DreamBig  #LiveMore  #Tivoo'), findsOneWidget);
+    expect(find.text('leena_live'), findsOneWidget);
+    expect(find.text('Leena'), findsOneWidget);
+    expect(find.text('Music'), findsOneWidget);
+    expect(find.text('Streaming live music'), findsOneWidget);
+    expect(find.text('https://tivoo.app'), findsOneWidget);
 
-    // 3. Verify Stats
-    expect(find.text('4.7K'), findsOneWidget);
+    expect(find.text('3'), findsOneWidget);
+    expect(find.text('Posts'), findsOneWidget);
+    expect(find.text('24'), findsOneWidget);
     expect(find.text('Followers'), findsOneWidget);
-    expect(find.text('300'), findsOneWidget);
+    expect(find.text('15'), findsOneWidget);
     expect(find.text('Following'), findsOneWidget);
-    expect(find.text('53.1K'), findsOneWidget);
+    expect(find.text('88'), findsOneWidget);
     expect(find.text('Likes'), findsOneWidget);
 
-    // 4. Verify Artistic Calligraphy
-    expect(find.text('Good\nVibes\nOnly'), findsOneWidget);
+    // Ensure old mock values are gone
+    expect(find.text('Rohit_Rajdhani66'), findsNothing);
+    expect(find.text('4.7K'), findsNothing);
+    expect(find.text('53.1K'), findsNothing);
 
-    // 5. Verify Bio Section
-    expect(find.text('#Knowledge'), findsOneWidget);
-    expect(find.text('Rohit Rajdhani'), findsOneWidget);
-    expect(find.text('OFFICIAL HOST BANNE KE LIYE MASSAGE KARE 80848 06861 LIVE AANE KA TIME 9PM 👑'), findsOneWidget);
-
-    // 6. Verify Action Buttons
     expect(find.text('Edit Profile'), findsOneWidget);
-    expect(find.text('Find Friends'), findsOneWidget);
-
-    // 7. Verify Badges
-    expect(find.text('Tivoo Star'), findsOneWidget);
-    expect(find.text('Angels'), findsOneWidget);
-    expect(find.text('Share'), findsOneWidget);
-    expect(find.text('Family'), findsOneWidget);
-    expect(find.text('RS TECH'), findsOneWidget);
-
-    // 8. Verify Video Stats Highlight Bar
-    expect(find.text('Videos 411'), findsOneWidget);
-    expect(find.text('Likes 39637'), findsOneWidget);
-
-    // 9. Verify Sub-Tabs
+    expect(find.text('Messages'), findsOneWidget);
     expect(find.text('Drafts'), findsWidgets);
-    expect(find.text('Pinned'), findsWidgets);
-    expect(find.text('My Posts'), findsOneWidget);
-
-    // 10. Verify Video Grid Items
-    expect(find.text('12 Videos'), findsOneWidget);
-    expect(find.text('4.9K'), findsOneWidget);
-    expect(find.text('6.3K'), findsOneWidget);
-    expect(find.text('8.2K'), findsOneWidget);
-    expect(find.text('5.7K'), findsOneWidget);
-    expect(find.text('9.1K'), findsOneWidget);
   });
 
   testWidgets('ProfileScreen renders without overflow on compact 320px phone',
@@ -90,18 +97,11 @@ void main() {
       tester.view.resetDevicePixelRatio();
     });
 
-    await tester.pumpWidget(
-      const ProviderScope(
-        child: MaterialApp(
-          home: ProfileScreen(),
-        ),
-      ),
-    );
+    await tester.pumpWidget(_wrapProfile(serverProfile));
     await tester.pumpAndSettle();
 
-    expect(find.text('Rohit_Rajdhani66'), findsOneWidget);
+    expect(find.text('leena_live'), findsOneWidget);
     expect(find.text('Edit Profile'), findsOneWidget);
-    expect(find.text('Videos 411'), findsOneWidget);
   });
 
   testWidgets('ProfileScreen renders without overflow on 800px tablet',
@@ -113,17 +113,9 @@ void main() {
       tester.view.resetDevicePixelRatio();
     });
 
-    await tester.pumpWidget(
-      const ProviderScope(
-        child: MaterialApp(
-          home: ProfileScreen(),
-        ),
-      ),
-    );
+    await tester.pumpWidget(_wrapProfile(serverProfile));
     await tester.pumpAndSettle();
 
-    expect(find.text('Rohit_Rajdhani66'), findsOneWidget);
-    expect(find.text('Edit Profile'), findsOneWidget);
-    expect(find.text('Videos 411'), findsOneWidget);
+    expect(find.text('leena_live'), findsOneWidget);
   });
 }

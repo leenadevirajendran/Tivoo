@@ -477,7 +477,12 @@ class _ExploreReelCardState extends ConsumerState<ExploreReelCard> with SingleTi
           child: Container(
             padding: const EdgeInsets.all(2.2),
             decoration: const BoxDecoration(shape: BoxShape.circle, gradient: _ringGradient),
-            child: CustomAvatar(radius: 22, assetPath: _s.avatarAssetPath, imageUrl: _s.avatarUrl),
+            child: CustomAvatar(
+              radius: 22,
+              assetPath: _s.avatarAssetPath,
+              imageUrl: _s.avatarUrl,
+              fallbackText: _s.streamerName,
+            ),
           ),
         ),
         if (!_isOwnPost)
