@@ -114,6 +114,7 @@ class FollowController extends StateNotifier<Map<String, FollowRelationship>> {
           if (!wasFollowing && serverRel.isFollowingOrMutual) {
             _ref?.read(profileControllerProvider.notifier).modifyFollowing(1);
           }
+          _ref?.read(profileControllerProvider.notifier).fetchMyProfile();
           onStatusNotify?.call(
             serverRel.isFollowingOrMutual
                 ? 'Following ${serverRel.displayName}'
@@ -187,6 +188,7 @@ class FollowController extends StateNotifier<Map<String, FollowRelationship>> {
         if (wasFollowing) {
           _ref?.read(profileControllerProvider.notifier).modifyFollowing(-1);
         }
+        _ref?.read(profileControllerProvider.notifier).fetchMyProfile();
         onStatusNotify?.call(
           wasRequested
               ? 'Follow request cancelled'
@@ -232,6 +234,7 @@ class FollowController extends StateNotifier<Map<String, FollowRelationship>> {
           final serverRel = FollowRelationship.fromJson(data);
           state = {...state, requesterId: serverRel};
           _ref?.read(profileControllerProvider.notifier).modifyFollowers(1);
+          _ref?.read(profileControllerProvider.notifier).fetchMyProfile();
           onStatusNotify?.call('Accepted ${serverRel.displayName}');
           return true;
         }
@@ -313,6 +316,7 @@ class FollowController extends StateNotifier<Map<String, FollowRelationship>> {
           final serverRel = FollowRelationship.fromJson(data);
           state = {...state, followerId: serverRel};
           _ref?.read(profileControllerProvider.notifier).modifyFollowers(-1);
+          _ref?.read(profileControllerProvider.notifier).fetchMyProfile();
           onStatusNotify?.call('Removed ${serverRel.displayName}');
           return true;
         }

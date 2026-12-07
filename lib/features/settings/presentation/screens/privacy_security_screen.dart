@@ -4,11 +4,72 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/custom_avatar.dart';
 import '../../../../core/widgets/glow_icon_button.dart';
 import '../../../../core/widgets/gradient_button.dart';
+import '../../../profile/presentation/controllers/profile_controller.dart';
 import '../controllers/settings_controller.dart';
 import '../widgets/settings_tile.dart';
 
-class PrivacySecurityScreen extends ConsumerWidget {
+class PrivacySecurityScreen extends ConsumerStatefulWidget {
   const PrivacySecurityScreen({super.key});
+
+  @override
+  ConsumerState<PrivacySecurityScreen> createState() =>
+      _PrivacySecurityScreenState();
+}
+
+class _PrivacySecurityScreenState extends ConsumerState<PrivacySecurityScreen> {
+  bool _isSavingPrivacy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      ref.read(profileControllerProvider.notifier).fetchMyProfile();
+    });
+  }
+
+  Future<void> _onTogglePrivateAccount(bool value) async {
+    if (_isSavingPrivacy) return;
+    setState(() => _isSavingPrivacy = true);
+    final profileNotifier = ref.read(profileControllerProvider.notifier);
+    final ok = await profileNotifier.updatePrivateAccount(value);
+    if (!mounted) return;
+    setState(() => _isSavingPrivacy = false);
+
+    if (ok) {
+      ref.read(settingsControllerProvider.notifier).togglePrivateAccount(value);
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              value
+                  ? 'Private account enabled. Only approved followers can see your posts.'
+                  : 'Account is now public.',
+            ),
+            backgroundColor: const Color(0xFF192233),
+            behavior: SnackBarBehavior.floating,
+            duration: const Duration(seconds: 2),
+          ),
+        );
+    } else {
+      final err = ref.read(profileControllerProvider).errorMessage;
+      final message = (err != null &&
+              err.trim().isNotEmpty &&
+              err.trim().toLowerCase() != 'null')
+          ? err.trim()
+          : 'Could not update privacy setting.';
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(message),
+            backgroundColor: const Color(0xFFB3261E),
+            behavior: SnackBarBehavior.floating,
+            duration: const Duration(seconds: 3),
+          ),
+        );
+    }
+  }
 
   void _show2FADialog(BuildContext context, WidgetRef ref, bool currentValue) {
     if (currentValue) {
@@ -260,10 +321,12 @@ class PrivacySecurityScreen extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final settings = ref.watch(settingsControllerProvider);
     final controller = ref.read(settingsControllerProvider.notifier);
+    final profile = ref.watch(profileControllerProvider).profile;
     final privacy = settings.privacy;
+    final isPrivateAccount = profile.isPrivate;
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -298,11 +361,12 @@ class PrivacySecurityScreen extends ConsumerWidget {
               children: [
                 SettingsSwitchTile(
                   icon: Icons.lock_outline_rounded,
-                  title: 'Private Account',
-                  subtitle:
-                      'Only approved followers can view your profile, posts, and live streams.',
-                  value: privacy.isPrivateAccount,
-                  onChanged: (val) => controller.togglePrivateAccount(val),
+                  title: 'Private account',
+                  subtitle: 'Only approved followers can see your posts',
+                  value: isPrivateAccount,
+                  onChanged: _isSavingPrivacy
+                      ? (_) {}
+                      : (val) => _onTogglePrivateAccount(val),
                 ),
                 SettingsSwitchTile(
                   icon: Icons.brightness_1_rounded,

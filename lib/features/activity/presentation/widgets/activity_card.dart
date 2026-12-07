@@ -96,6 +96,7 @@ class ActivityCard extends StatelessWidget {
       );
     }
 
+    final isUnread = !activity.isRead;
     return GestureDetector(
       onTap: onTap,
       child: Container(
@@ -103,13 +104,15 @@ class ActivityCard extends StatelessWidget {
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(22),
           color: isDark
-              ? const Color(0x9913131E)
-              : Colors.white,
+              ? (isUnread ? const Color(0xFF1A1638) : const Color(0x9913131E))
+              : (isUnread ? const Color(0xFFFFF8E1) : Colors.white),
           border: Border.all(
-            color: isDark
-                ? Colors.white.withValues(alpha: 0.08)
-                : Colors.black.withValues(alpha: 0.05),
-            width: 0.8,
+            color: isUnread
+                ? const Color(0xFFFFD600).withValues(alpha: 0.45)
+                : (isDark
+                    ? Colors.white.withValues(alpha: 0.08)
+                    : Colors.black.withValues(alpha: 0.05)),
+            width: isUnread ? 1.1 : 0.8,
           ),
           boxShadow: [
             BoxShadow(
@@ -134,7 +137,8 @@ class ActivityCard extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   _buildRichTitle(),
-                  if (activity.subtitle != null) ...[
+                  if (activity.subtitle != null &&
+                      activity.subtitle!.trim().isNotEmpty) ...[
                     const SizedBox(height: 2),
                     Text(
                       activity.subtitle!,
@@ -142,7 +146,7 @@ class ActivityCard extends StatelessWidget {
                         fontSize: 12,
                         color: isDark ? Colors.white70 : const Color(0xFF6B6B78),
                       ),
-                      maxLines: 1,
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
                   ],
@@ -177,14 +181,24 @@ class ActivityCard extends StatelessWidget {
             // 3. Right Action or Preview
             _buildRightActionOrPreview(),
 
-            const SizedBox(width: 6),
-
-            // 4. More Options Icon
-            Icon(
-              Icons.drag_indicator_rounded,
-              color: isDark ? Colors.white24 : Colors.black26,
-              size: 16,
-            ),
+            if (isUnread) ...[
+              const SizedBox(width: 8),
+              Container(
+                width: 9,
+                height: 9,
+                decoration: const BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: Color(0xFFFFD600),
+                ),
+              ),
+            ] else ...[
+              const SizedBox(width: 4),
+              Icon(
+                Icons.chevron_right_rounded,
+                color: isDark ? Colors.white24 : Colors.black26,
+                size: 18,
+              ),
+            ],
           ],
         ),
       ),
@@ -208,6 +222,18 @@ class ActivityCard extends StatelessWidget {
       case ActivityType.milestone:
         badgeIcon = Icons.favorite_rounded;
         badgeColor = AppColors.liveRed;
+        break;
+      case ActivityType.comment:
+        badgeIcon = Icons.chat_bubble_rounded;
+        badgeColor = const Color(0xFF2E9BFF);
+        break;
+      case ActivityType.followRequest:
+        badgeIcon = Icons.person_add_alt_1_rounded;
+        badgeColor = const Color(0xFFFFC928);
+        break;
+      case ActivityType.followAccepted:
+        badgeIcon = Icons.check_circle_rounded;
+        badgeColor = const Color(0xFF00E676);
         break;
       case ActivityType.follow:
         badgeIcon = Icons.add;
@@ -233,6 +259,7 @@ class ActivityCard extends StatelessWidget {
           radius: 23,
           imageUrl: activity.userAvatarUrl,
           assetPath: activity.userAvatarAsset,
+          fallbackText: activity.userName,
         ),
         Positioned(
           bottom: -2,
@@ -414,8 +441,25 @@ class ActivityCard extends StatelessWidget {
   }
 
   Widget _buildRightActionOrPreview() {
+    if (activity.type == ActivityType.followRequest) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(14),
+          color: const Color(0xFFFFD600),
+        ),
+        child: const Text(
+          'Review',
+          style: TextStyle(
+            fontSize: 11.5,
+            fontWeight: FontWeight.w800,
+            color: Colors.black,
+          ),
+        ),
+      );
+    }
 
-    if (activity.type == ActivityType.follow) {
+    if (activity.type == ActivityType.follow && onFollowBackTap != null) {
       return GestureDetector(
         onTap: onFollowBackTap,
         child: Container(
@@ -429,7 +473,7 @@ class ActivityCard extends StatelessWidget {
                 : AppColors.followButtonGradient,
           ),
           child: Text(
-            activity.isFollowing ? 'Following' : 'Follow Back',
+            activity.isFollowing ? 'Following' : 'Follow',
             style: AppTextStyles.buttonSmall.copyWith(
               fontSize: 11.5,
               fontWeight: FontWeight.w700,

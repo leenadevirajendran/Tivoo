@@ -62,6 +62,7 @@ class UserProfileModel {
   final String phoneNumber;
   final List<String> roles;
   final bool isVerified;
+  final bool isPrivate;
   final bool isOnline;
   final int postsCount;
   final int followingCount;
@@ -90,6 +91,7 @@ class UserProfileModel {
     this.phoneNumber = '',
     this.roles = const ['Creator'],
     this.isVerified = false,
+    this.isPrivate = false,
     this.isOnline = true,
     this.postsCount = 0,
     required this.followingCount,
@@ -119,6 +121,7 @@ class UserProfileModel {
     phoneNumber: '',
     roles: ['Creator'],
     isVerified: false,
+    isPrivate: false,
     isOnline: true,
     postsCount: 0,
     followingCount: 0,
@@ -158,6 +161,7 @@ class UserProfileModel {
     String? phoneNumber,
     List<String>? roles,
     bool? isVerified,
+    bool? isPrivate,
     bool? isOnline,
     int? postsCount,
     int? followingCount,
@@ -186,6 +190,7 @@ class UserProfileModel {
       phoneNumber: phoneNumber ?? this.phoneNumber,
       roles: roles ?? this.roles,
       isVerified: isVerified ?? this.isVerified,
+      isPrivate: isPrivate ?? this.isPrivate,
       isOnline: isOnline ?? this.isOnline,
       postsCount: postsCount ?? this.postsCount,
       followingCount: followingCount ?? this.followingCount,
@@ -244,6 +249,7 @@ class UserProfileModel {
               .toList() ??
           const ['Creator'],
       isVerified: json['isVerified'] == true,
+      isPrivate: json['isPrivate'] == true,
       isOnline: json['isOnline'] != false,
       postsCount: (json['postsCount'] as num?)?.toInt() ?? posts.length,
       followingCount: (json['followingCount'] as num?)?.toInt() ?? 0,
@@ -274,6 +280,7 @@ class UserProfileModel {
     'phoneNumber': phoneNumber,
     'roles': roles,
     'isVerified': isVerified,
+    'isPrivate': isPrivate,
     'isOnline': isOnline,
     'postsCount': postsCount,
     'followingCount': followingCount,

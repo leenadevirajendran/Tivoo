@@ -7,6 +7,7 @@ import '../../../../core/utils/responsive.dart';
 import '../../../../core/widgets/avatar_photo_viewer.dart';
 import '../../../../core/widgets/custom_avatar.dart';
 import '../../../../core/widgets/tivoo_share_sheet.dart';
+import '../../../explore/domain/models/video_post.dart';
 import '../../../explore/presentation/controllers/posts_controller.dart';
 import '../../../explore/presentation/screens/video_post_viewer_screen.dart';
 import '../../../family/presentation/screens/view_family_details_screen.dart';
@@ -17,6 +18,7 @@ import '../../../settings/presentation/screens/edit_profile_screen.dart';
 import '../../../settings/presentation/screens/settings_screen.dart';
 import '../../../wallet/presentation/screens/wallet_screen.dart';
 import '../../data/local_drafts_repository.dart';
+import '../../domain/models/follow_relationship.dart';
 import '../../domain/models/user_profile_model.dart';
 import '../controllers/follow_controller.dart';
 import '../controllers/follow_requests_controller.dart';
@@ -44,6 +46,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   bool _isViewingDrafts = false;
   List<LocalDraft> _drafts = const [];
   UserProfileModel? _viewedProfile;
+  List<VideoPost> _viewedVideos = const [];
 
   @override
   void initState() {
@@ -71,11 +74,38 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     final identifier = (s.userId != null && s.userId!.trim().isNotEmpty)
         ? s.userId!.trim()
         : s.id;
-    final fetched = await ref
-        .read(profileControllerProvider.notifier)
-        .fetchPublicProfile(identifier);
-    if (fetched != null && mounted) {
-      setState(() => _viewedProfile = fetched);
+    final profileCtrl = ref.read(profileControllerProvider.notifier);
+    final fetched = await profileCtrl.fetchPublicProfile(identifier);
+    if (!mounted || fetched == null) return;
+
+    final resolvedId = fetched.id.isNotEmpty ? fetched.id : identifier;
+    ref.read(followControllerProvider.notifier).seedRelationships([
+      FollowRelationship(
+        userId: resolvedId,
+        userName: fetched.username,
+        userFullName: fetched.name,
+        userAvatar: fetched.avatarUrl,
+        status: parseFollowStatus(fetched.followStatus),
+        followerCount: fetched.followersCountNum,
+      ),
+    ]);
+
+    final myId = ref.read(profileControllerProvider).profile.id;
+    final isSelf = myId.isNotEmpty && myId == resolvedId;
+    final canSeePosts = !fetched.isPrivate ||
+        isSelf ||
+        fetched.followStatus == 'following' ||
+        fetched.followStatus == 'mutual';
+
+    final videos = canSeePosts
+        ? await profileCtrl.fetchUserVideoPosts(resolvedId)
+        : const <VideoPost>[];
+
+    if (mounted) {
+      setState(() {
+        _viewedProfile = fetched;
+        _viewedVideos = videos;
+      });
     }
   }
 
@@ -548,11 +578,24 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         ? '${_viewedProfile?.postsCount ?? _viewedProfile?.posts.length ?? 0}'
         : '${ownProfile.postsCount > myPosts.length ? ownProfile.postsCount : myPosts.length}';
 
+    final hasRelUpdate = isViewingStreamer && followMap.containsKey(targetId);
     final followersCountStr = isViewingStreamer
-        ? (_viewedProfile != null
-            ? _viewedProfile!.followersCount
-            : (relationship?.formattedFollowers ?? '0'))
+        ? (hasRelUpdate
+            ? relationship!.formattedFollowers
+            : (_viewedProfile?.followersCount ??
+                relationship?.formattedFollowers ??
+                '0'))
         : ownProfile.followersCount;
+
+    final isSelfViewed =
+        isViewingStreamer && ownProfile.id.isNotEmpty && ownProfile.id == targetId;
+    final isFollowingViewed = relationship?.isFollowingOrMutual ??
+        (_viewedProfile?.followStatus == 'following' ||
+            _viewedProfile?.followStatus == 'mutual');
+    final isPrivateLocked = isViewingStreamer &&
+        !isSelfViewed &&
+        (_viewedProfile?.isPrivate == true) &&
+        !isFollowingViewed;
 
     final followingCountStr = isViewingStreamer
         ? '${_viewedProfile?.followingCount ?? 0}'
@@ -678,7 +721,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                     initialFollowers:
                                         _viewedProfile?.followersCountNum ?? 0,
                                     initialFollowing: streamer!.isFollowing,
+                                    initialFollowStatus:
+                                        _viewedProfile?.followStatus,
                                     height: 44 * s,
+                                    onStatusChanged: _loadViewedStreamerProfile,
                                   ),
                                 ),
                                 SizedBox(width: 8 * s),
@@ -765,8 +811,13 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                           SizedBox(height: 24 * s),
                           ProfileContentPanel(
                             isViewingDrafts: _isViewingDrafts,
+                            isPrivateLocked: isPrivateLocked,
                             videos: isViewingStreamer
-                                ? const []
+                                ? (isPrivateLocked
+                                    ? const []
+                                    : _viewedVideos
+                                        .map(ProfileVideo.uploaded)
+                                        .toList())
                                 : [
                                     const ProfileVideo('', isDraftFolder: true),
                                     ...myPosts.map(ProfileVideo.uploaded),

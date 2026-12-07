@@ -59,7 +59,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         ? ([...streams]..sort((a, b) => (b.heatScore ?? 0).compareTo(a.heatScore ?? 0)))
         : streams;
 
-    final notifCount = ref.watch(activityControllerProvider).allActivities.length;
+    final notifCount = ref.watch(activityControllerProvider).unreadCount;
 
     return Scaffold(
       backgroundColor: kHomeNavy,

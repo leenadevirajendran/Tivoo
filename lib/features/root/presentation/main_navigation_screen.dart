@@ -19,7 +19,7 @@ class MainNavigationScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final selectedIndex = ref.watch(bottomNavIndexProvider);
     final unreadNotifications =
-        ref.watch(activityControllerProvider).allActivities.length;
+        ref.watch(activityControllerProvider).unreadCount;
     final pendingFollowRequests = ref.watch(pendingFollowRequestsCountProvider);
     final totalBadgeCount = unreadNotifications + pendingFollowRequests;
 

@@ -1071,7 +1071,7 @@ class ProfileBadgesRow extends StatelessWidget {
                 s: s,
               ),
               title: 'Tivoo Star',
-              value: 'No.500+',
+              value: 'Verify',
             ),
             onTivooStar ?? onTikiStar,
             30,
@@ -1297,6 +1297,7 @@ class ProfileVideo {
 /// Posts grid (3 columns on phones, 4 on tablets) with in-place Drafts viewing.
 class ProfileContentPanel extends StatelessWidget {
   final bool isViewingDrafts;
+  final bool isPrivateLocked;
   final List<ProfileVideo> videos;
   final List<LocalDraft> draftVideos;
   final ValueChanged<ProfileVideo> onOpen;
@@ -1308,6 +1309,7 @@ class ProfileContentPanel extends StatelessWidget {
   const ProfileContentPanel({
     super.key,
     this.isViewingDrafts = false,
+    this.isPrivateLocked = false,
     required this.videos,
     this.draftVideos = const [],
     required this.onOpen,
@@ -1335,6 +1337,53 @@ class ProfileContentPanel extends StatelessWidget {
       ),
       itemBuilder: (_, i) => tile(i),
     );
+
+    if (!isViewingDrafts && isPrivateLocked) {
+      return Center(
+        child: Padding(
+          padding: EdgeInsets.symmetric(vertical: 36 * s, horizontal: 16 * s),
+          child: Column(
+            children: [
+              Container(
+                width: 60 * s,
+                height: 60 * s,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: Colors.white.withValues(alpha: 0.06),
+                  border: Border.all(
+                    color: LuxeColors.gold.withValues(alpha: 0.45),
+                    width: 1.2,
+                  ),
+                ),
+                child: Icon(
+                  Icons.lock_outline_rounded,
+                  color: LuxeColors.gold,
+                  size: 28 * s,
+                ),
+              ),
+              SizedBox(height: 12 * s),
+              Text(
+                'This account is private',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 16 * s,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              SizedBox(height: 6 * s),
+              Text(
+                'Follow this account to see their posts.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: Colors.white60,
+                  fontSize: 13 * s,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
 
     if (!isViewingDrafts && !videos.any((v) => v.isVideo)) {
       return Column(

@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import '../../../../core/config/api_config.dart';
 import '../../../../core/services/session_storage.dart';
 import '../../../auth/presentation/controllers/auth_controller.dart';
+import '../../../explore/domain/models/video_post.dart';
 import '../../domain/models/follow_relationship.dart';
 import '../../domain/models/user_profile_model.dart';
 
@@ -110,6 +111,84 @@ class ProfileController extends StateNotifier<ProfileState> {
     state = state.copyWith(profile: profile, clearError: true);
   }
 
+  String _absolutizeUrl(String url) {
+    final clean = url.trim();
+    if (clean.isEmpty) return '';
+    return clean.startsWith('/') ? '${ApiConfig.baseUrl}$clean' : clean;
+  }
+
+  VideoPost _parseVideoPost(Map<String, dynamic> raw) {
+    final post = VideoPost.fromJson(raw);
+    final thumb = _absolutizeUrl(post.thumbnailUrl ?? '');
+    return VideoPost(
+      id: post.id,
+      authorId: post.authorId,
+      authorName: post.authorName,
+      authorUsername: post.authorUsername,
+      authorAvatar: _absolutizeUrl(post.authorAvatar),
+      videoUrl: _absolutizeUrl(post.videoUrl),
+      thumbnailUrl: thumb.isEmpty ? null : thumb,
+      caption: post.caption,
+      createdAt: post.createdAt,
+      likes: post.likes,
+      views: post.views,
+      allowDownloads: post.allowDownloads,
+    );
+  }
+
+  Future<List<VideoPost>> fetchUserVideoPosts(String userId) async {
+    if (userId.trim().isEmpty) return const [];
+    try {
+      final token = await _resolveToken();
+      final postsUrl =
+          Uri.parse('${ApiConfig.baseUrl}/api/videos?author_id=${Uri.encodeComponent(userId)}');
+      final res = await _httpClient
+          .get(
+            postsUrl,
+            headers: {
+              'Content-Type': 'application/json',
+              if (token != null && token.isNotEmpty)
+                'Authorization': 'Bearer $token',
+            },
+          )
+          .timeout(const Duration(seconds: 10));
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        if (data is Map<String, dynamic> && data['videos'] is List) {
+          return (data['videos'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(_parseVideoPost)
+              .toList();
+        }
+      }
+    } catch (_) {}
+    return const [];
+  }
+
+  Future<VideoPost?> fetchVideoById(String videoId) async {
+    if (videoId.trim().isEmpty) return null;
+    try {
+      final token = await _resolveToken();
+      final res = await _httpClient
+          .get(
+            Uri.parse('${ApiConfig.baseUrl}/api/videos/${Uri.encodeComponent(videoId)}'),
+            headers: {
+              'Content-Type': 'application/json',
+              if (token != null && token.isNotEmpty)
+                'Authorization': 'Bearer $token',
+            },
+          )
+          .timeout(const Duration(seconds: 10));
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        if (data is Map<String, dynamic>) {
+          return _parseVideoPost(data);
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
   Future<List<ProfileMediaPost>> fetchUserPosts(String userId) async {
     if (userId.trim().isEmpty) return const [];
     try {
@@ -163,6 +242,7 @@ class ProfileController extends StateNotifier<ProfileState> {
         final data = jsonDecode(res.body);
         if (data is Map<String, dynamic>) {
           final userId = data['id']?.toString() ?? '';
+          if (userId.isEmpty) return;
           final realPosts = await fetchUserPosts(userId);
           final parsed = UserProfileModel.fromJson(data, posts: realPosts);
           state = state.copyWith(profile: parsed, clearError: true);
@@ -341,6 +421,11 @@ class ProfileController extends StateNotifier<ProfileState> {
     return null;
   }
 
+  /// Updates the authenticated user's private-account flag via PATCH /api/profiles/me.
+  Future<bool> updatePrivateAccount(bool isPrivate) {
+    return saveProfile(isPrivate: isPrivate);
+  }
+
   /// Persists profile fields to the backend via PATCH /api/profiles/me.
   Future<bool> saveProfile({
     String? name,
@@ -352,6 +437,7 @@ class ProfileController extends StateNotifier<ProfileState> {
     DateTime? dateOfBirth,
     bool clearDateOfBirth = false,
     String? category,
+    bool? isPrivate,
   }) async {
     state = state.copyWith(clearError: true);
     final token = await _resolveToken();
@@ -380,6 +466,7 @@ class ProfileController extends StateNotifier<ProfileState> {
         body['dateOfBirth'] = '$y-$m-$d';
       }
       if (category != null) body['category'] = category.trim();
+      if (isPrivate != null) body['isPrivate'] = isPrivate;
 
       final res = await _httpClient
           .patch(

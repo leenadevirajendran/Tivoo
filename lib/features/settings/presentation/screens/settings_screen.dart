@@ -15,6 +15,7 @@ import 'help_support_screen.dart';
 import 'legal_policy_screen.dart';
 import 'live_content_settings_screen.dart';
 import 'notifications_settings_screen.dart';
+import 'privacy_security_screen.dart';
 import '../../../messages/domain/models/message_privacy_settings.dart';
 import '../../../messages/presentation/controllers/messages_controller.dart';
 
@@ -447,11 +448,26 @@ class SettingsScreen extends ConsumerWidget {
                   icon: Icons.lock_outline_rounded,
                   title: 'Change Password',
                   subtitle: 'Update your security credentials',
-                  showDivider: false,
                   onTap: () {
                     Navigator.push(
                       context,
                       MaterialPageRoute(builder: (_) => const ChangePasswordScreen()),
+                    );
+                  },
+                ),
+                SettingsTile(
+                  icon: Icons.verified_user_outlined,
+                  title: 'Privacy & Security',
+                  subtitle: profile.isPrivate
+                      ? 'Private account • Approved followers only'
+                      : 'Public account • Anyone can see posts',
+                  showDivider: false,
+                  onTap: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const PrivacySecurityScreen(),
+                      ),
                     );
                   },
                 ),
