@@ -1,9 +1,9 @@
 import 'dart:convert';
 import 'dart:math';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
 import '../../../../core/config/api_config.dart';
+import '../../../../core/network/tivoo_http_client.dart';
 import '../../../../core/services/session_storage.dart';
 import '../../auth/presentation/controllers/auth_controller.dart';
 import '../../gift/gift_options.dart';
@@ -93,7 +93,7 @@ class WalletController extends StateNotifier<WalletState> {
     try {
       // 1. Fetch Summary
       final summaryUrl = Uri.parse('${ApiConfig.baseUrl}/api/wallet/me');
-      final summaryRes = await http.get(
+      final summaryRes = await TivooHttpClient.instance.get(
         summaryUrl,
         headers: {
           'Content-Type': 'application/json',
@@ -112,7 +112,7 @@ class WalletController extends StateNotifier<WalletState> {
 
       // 2. Fetch Ledger
       final ledgerUrl = Uri.parse('${ApiConfig.baseUrl}/api/wallet/ledger?page=1&page_size=50');
-      final ledgerRes = await http.get(
+      final ledgerRes = await TivooHttpClient.instance.get(
         ledgerUrl,
         headers: {
           'Content-Type': 'application/json',
@@ -202,7 +202,7 @@ class WalletController extends StateNotifier<WalletState> {
   Future<void> fetchPackages() async {
     try {
       final url = Uri.parse('${ApiConfig.baseUrl}/api/wallet/packages');
-      final res = await http.get(url).timeout(const Duration(seconds: 15));
+      final res = await TivooHttpClient.instance.get(url).timeout(const Duration(seconds: 15));
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
         if (data is Map<String, dynamic> && data['packages'] is List) {
@@ -234,7 +234,7 @@ class WalletController extends StateNotifier<WalletState> {
     state = state.copyWith(isLoadingGifts: true, clearGiftsError: true);
     try {
       final url = Uri.parse('${ApiConfig.baseUrl}/api/gifts');
-      final res = await http.get(url).timeout(const Duration(seconds: 15));
+      final res = await TivooHttpClient.instance.get(url).timeout(const Duration(seconds: 15));
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
         if (data is Map<String, dynamic> && data['gifts'] is List) {
@@ -305,7 +305,7 @@ class WalletController extends StateNotifier<WalletState> {
         if (pkBattleId != null && pkBattleId.isNotEmpty) 'pkBattleId': pkBattleId,
       };
 
-      final res = await http.post(
+      final res = await TivooHttpClient.instance.post(
         url,
         headers: {
           'Content-Type': 'application/json',
@@ -400,7 +400,7 @@ class WalletController extends StateNotifier<WalletState> {
     if (token == null || token.isEmpty) return;
     try {
       final url = Uri.parse('${ApiConfig.baseUrl}/api/wallet/convert-diamonds');
-      await http.post(
+      await TivooHttpClient.instance.post(
         url,
         headers: {
           'Content-Type': 'application/json',
@@ -463,7 +463,7 @@ class WalletController extends StateNotifier<WalletState> {
           'accountHolder': bank.accountHolder,
         },
       };
-      await http.post(
+      await TivooHttpClient.instance.post(
         url,
         headers: {
           'Content-Type': 'application/json',

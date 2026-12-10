@@ -1,8 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:http/http.dart' as http;
 import '../../../../core/config/api_config.dart';
+import '../../../../core/network/tivoo_http_client.dart';
 import '../../../../core/services/session_storage.dart';
 import '../../../../core/services/tivoo_websocket_service.dart';
 import '../../../auth/presentation/controllers/auth_controller.dart';
@@ -108,7 +108,7 @@ class MessagesController extends StateNotifier<MessagesState> {
     state = state.copyWith(isLoading: true);
     try {
       final url = Uri.parse('${ApiConfig.baseUrl}/api/dm/conversations');
-      final res = await http.get(
+      final res = await TivooHttpClient.instance.get(
         url,
         headers: {
           'Content-Type': 'application/json',
@@ -158,7 +158,7 @@ class MessagesController extends StateNotifier<MessagesState> {
 
     try {
       final url = Uri.parse('${ApiConfig.baseUrl}/api/dm/with/$peerId/messages?page=1&page_size=50');
-      final res = await http.get(
+      final res = await TivooHttpClient.instance.get(
         url,
         headers: {
           'Content-Type': 'application/json',
@@ -350,7 +350,7 @@ class MessagesController extends StateNotifier<MessagesState> {
     if (token != null && token.isNotEmpty) {
       try {
         final url = Uri.parse('${ApiConfig.baseUrl}/api/dm/with/$peerId/messages');
-        final res = await http.post(
+        final res = await TivooHttpClient.instance.post(
           url,
           headers: {
             'Content-Type': 'application/json',

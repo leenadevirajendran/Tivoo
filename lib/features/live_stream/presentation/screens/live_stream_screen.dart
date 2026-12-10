@@ -1,8 +1,8 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:http/http.dart' as http;
 import '../../../../core/config/api_config.dart';
+import '../../../../core/network/tivoo_http_client.dart';
 import '../../../../core/constants/app_assets.dart';
 import '../../../../core/services/session_storage.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -118,7 +118,7 @@ class _LiveStreamPageState extends ConsumerState<_LiveStreamPage> {
     try {
       final token = await SessionStorage.getAccessToken();
       final url = Uri.parse('${ApiConfig.baseUrl}/api/live/rooms/${widget.stream.id}/join');
-      await http.post(
+      await TivooHttpClient.instance.post(
         url,
         headers: {
           'Content-Type': 'application/json',
@@ -132,7 +132,7 @@ class _LiveStreamPageState extends ConsumerState<_LiveStreamPage> {
     try {
       final token = await SessionStorage.getAccessToken();
       final url = Uri.parse('${ApiConfig.baseUrl}/api/live/rooms/${widget.stream.id}/leave');
-      await http.post(
+      await TivooHttpClient.instance.post(
         url,
         headers: {
           'Content-Type': 'application/json',

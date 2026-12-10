@@ -65,6 +65,9 @@ class TivooWebSocketClient {
       );
     } catch (e) {
       debugPrint('[TivooWS] Connect exception for $path: $e');
+      if (!ApiConfig.isUsingFailover || ApiConfig.shouldProbePrimaryRecovery) {
+        unawaited(ApiConfig.selectHealthyBaseUrl(forceRecheck: true));
+      }
       _handleDisconnect();
     }
   }

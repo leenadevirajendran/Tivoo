@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 
 import '../../../../core/config/api_config.dart';
+import '../../../../core/network/tivoo_http_client.dart';
 import '../../../../core/services/session_storage.dart';
 import '../../../auth/presentation/controllers/auth_controller.dart';
 import '../../domain/models/activity_item_model.dart';
@@ -62,7 +63,7 @@ class ActivityController extends StateNotifier<ActivityState> {
     this._ref,
     http.Client? httpClient,
     bool autoFetch = true,
-  ])  : _httpClient = httpClient ?? http.Client(),
+  ])  : _httpClient = httpClient ?? TivooHttpClient.instance,
         super(const ActivityState()) {
     if (autoFetch) {
       final token = _ref?.read(authControllerProvider).accessToken;

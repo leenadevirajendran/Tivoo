@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:http/http.dart' as http;
 import '../../../../core/config/api_config.dart';
+import '../../../../core/network/tivoo_http_client.dart';
 import '../../../../core/services/session_storage.dart';
 import '../../../../core/services/tivoo_websocket_service.dart';
 import '../../../auth/presentation/controllers/auth_controller.dart';
@@ -130,7 +130,7 @@ class LiveStreamController extends StateNotifier<LiveStreamState> {
     // 1. Fetch room status, real viewer count, and real likes count
     try {
       final roomUrl = Uri.parse('${ApiConfig.baseUrl}/api/live/rooms/$roomId');
-      final roomRes = await http.get(roomUrl).timeout(const Duration(seconds: 10));
+      final roomRes = await TivooHttpClient.instance.get(roomUrl).timeout(const Duration(seconds: 10));
       if (roomRes.statusCode == 200) {
         final roomData = jsonDecode(roomRes.body);
         if (roomData is Map<String, dynamic> && mounted) {
@@ -146,7 +146,7 @@ class LiveStreamController extends StateNotifier<LiveStreamState> {
     // 2. Fetch real historical messages from MySQL
     try {
       final url = Uri.parse('${ApiConfig.baseUrl}/api/chat/live/$roomId/messages?limit=50');
-      final res = await http.get(url).timeout(const Duration(seconds: 10));
+      final res = await TivooHttpClient.instance.get(url).timeout(const Duration(seconds: 10));
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
         if (data is Map<String, dynamic> && data['messages'] is List) {
@@ -331,7 +331,7 @@ class LiveStreamController extends StateNotifier<LiveStreamState> {
         final token = await _getToken();
         if (token == null || token.isEmpty) return;
         final url = Uri.parse('${ApiConfig.baseUrl}/api/chat/live/$streamId/messages');
-        final res = await http.post(
+        final res = await TivooHttpClient.instance.post(
           url,
           headers: {
             'Content-Type': 'application/json',
@@ -372,7 +372,7 @@ class LiveStreamController extends StateNotifier<LiveStreamState> {
         final token = await _getToken();
         if (token == null || token.isEmpty) return;
         final url = Uri.parse('${ApiConfig.baseUrl}/api/live/rooms/$streamId/like');
-        final res = await http.post(
+        final res = await TivooHttpClient.instance.post(
           url,
           headers: {
             'Content-Type': 'application/json',

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 
 import '../../../../core/config/api_config.dart';
+import '../../../../core/network/tivoo_http_client.dart';
 import '../../../../core/services/session_storage.dart';
 import '../../../auth/presentation/controllers/auth_controller.dart';
 import '../../../explore/domain/models/video_post.dart';
@@ -90,7 +91,7 @@ class ProfileController extends StateNotifier<ProfileState> {
     this._ref, {
     http.Client? httpClient,
     bool autoFetch = true,
-  })  : _httpClient = httpClient ?? http.Client(),
+  })  : _httpClient = httpClient ?? TivooHttpClient.instance,
         super(ProfileState(profile: UserProfileModel.empty())) {
     if (autoFetch) {
       final token = _ref.read(authControllerProvider).accessToken;
@@ -512,6 +513,7 @@ class ProfileController extends StateNotifier<ProfileState> {
 
     state = state.copyWith(isUploading: true, clearError: true);
     try {
+      await ApiConfig.selectHealthyBaseUrl();
       final request = http.MultipartRequest(
         'POST',
         Uri.parse('${ApiConfig.baseUrl}/api/profiles/me/avatar'),
@@ -522,7 +524,7 @@ class ProfileController extends StateNotifier<ProfileState> {
       );
 
       final streamedRes =
-          await request.send().timeout(const Duration(seconds: 30));
+          await _httpClient.send(request).timeout(const Duration(seconds: 30));
       final res = await http.Response.fromStream(streamedRes);
 
       if (res.statusCode == 200) {

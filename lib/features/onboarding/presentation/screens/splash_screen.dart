@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../../core/config/api_config.dart';
 import '../../../../core/constants/app_assets.dart';
 import '../../../../core/constants/app_strings.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -32,6 +33,10 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
   Future<void> _checkExistingSession() async {
     // Smooth splash presentation delay
     await Future.delayed(const Duration(milliseconds: 1100));
+    if (!mounted) return;
+
+    // Probe Primary VPS (72.62.66.99) first and fail over to Render if needed.
+    await ApiConfig.selectHealthyBaseUrl();
     if (!mounted) return;
 
     // Wait for AuthController session restore & expired-token refresh to settle

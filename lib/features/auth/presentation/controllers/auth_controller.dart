@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import '../../../../core/config/api_config.dart';
+import '../../../../core/network/tivoo_http_client.dart';
 import '../../../../core/services/session_storage.dart';
 import '../../../profile/domain/models/user_profile_model.dart';
 import '../../../profile/presentation/controllers/profile_controller.dart';
@@ -60,7 +61,7 @@ class AuthController extends StateNotifier<AuthState> {
     this._ref, {
     http.Client? httpClient,
     bool autoRestore = true,
-  })  : _httpClient = httpClient ?? http.Client(),
+  })  : _httpClient = httpClient ?? TivooHttpClient.instance,
         super(const AuthState()) {
     if (autoRestore) {
       restoreSession();

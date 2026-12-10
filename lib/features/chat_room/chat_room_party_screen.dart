@@ -3,9 +3,9 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:http/http.dart' as http;
 
 import '../../core/config/api_config.dart';
+import '../../core/network/tivoo_http_client.dart';
 import '../../core/constants/app_assets.dart';
 import '../../core/theme/luxe_theme.dart';
 import '../../core/widgets/comment_action_sheet.dart';
@@ -134,7 +134,7 @@ class _ChatRoomPartyScreenState extends ConsumerState<ChatRoomPartyScreen> {
   Future<void> _fetchLivePartyRooms() async {
     try {
       final url = Uri.parse('${ApiConfig.baseUrl}/api/live/rooms');
-      final res = await http.get(url).timeout(const Duration(seconds: 10));
+      final res = await TivooHttpClient.instance.get(url).timeout(const Duration(seconds: 10));
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
         if (data is Map<String, dynamic> && data['rooms'] is List) {

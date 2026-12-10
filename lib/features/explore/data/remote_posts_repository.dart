@@ -5,6 +5,8 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
+import 'package:tivoo/core/config/api_config.dart';
+import 'package:tivoo/core/network/tivoo_http_client.dart';
 import 'package:tivoo/core/services/session_storage.dart';
 import 'package:tivoo/features/explore/domain/models/video_post.dart';
 import 'package:tivoo/features/explore/domain/models/post_comment.dart';
@@ -13,11 +15,14 @@ import 'package:tivoo/features/explore/data/posts_repository.dart';
 
 /// Talks to the Tivoo backend (see backend/README.md for the API).
 class RemotePostsRepository implements PostsRepository {
-  final String baseUrl;
-  final http.Client _client = http.Client();
+  final String _fallbackBaseUrl;
+  final http.Client _client = TivooHttpClient.instance;
 
   RemotePostsRepository(String baseUrl)
-    : baseUrl = baseUrl.endsWith('/') ? baseUrl.substring(0, baseUrl.length - 1) : baseUrl;
+    : _fallbackBaseUrl = baseUrl.endsWith('/') ? baseUrl.substring(0, baseUrl.length - 1) : baseUrl;
+
+  String get baseUrl =>
+      ApiConfig.baseUrl.isNotEmpty ? ApiConfig.baseUrl : _fallbackBaseUrl;
 
   Uri _uri(String path) => Uri.parse('$baseUrl$path');
 
@@ -135,6 +140,7 @@ class RemotePostsRepository implements PostsRepository {
       throw const HttpException('Please log in to upload videos.');
     }
 
+    await ApiConfig.selectHealthyBaseUrl();
     final multipart = http.MultipartRequest('POST', _uri('/api/videos'))
       ..fields.addAll({
         'caption': caption,

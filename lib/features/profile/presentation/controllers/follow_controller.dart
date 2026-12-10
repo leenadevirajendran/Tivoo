@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import '../../../../core/config/api_config.dart';
+import '../../../../core/network/tivoo_http_client.dart';
 import '../../../../core/services/session_storage.dart';
 import '../../../auth/presentation/controllers/auth_controller.dart';
 import '../../domain/models/follow_relationship.dart';
@@ -18,7 +19,7 @@ class FollowController extends StateNotifier<Map<String, FollowRelationship>> {
   final http.Client _httpClient;
 
   FollowController([this._ref, http.Client? httpClient])
-      : _httpClient = httpClient ?? http.Client(),
+      : _httpClient = httpClient ?? TivooHttpClient.instance,
         super({});
 
   Future<String?> _getToken() async {

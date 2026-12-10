@@ -72,5 +72,18 @@
 	<string>Tivoo needs access to your photo library to select photos and videos to upload.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Tivoo needs access to your microphone when recording video posts.</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSExceptionDomains</key>
+		<dict>
+			<key>72.62.66.99</key>
+			<dict>
+				<key>NSExceptionAllowsInsecureHTTPLoads</key>
+				<true/>
+				<key>NSIncludesSubdomains</key>
+				<false/>
+			</dict>
+		</dict>
+	</dict>
 </dict>
 </plist>

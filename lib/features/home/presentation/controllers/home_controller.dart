@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:http/http.dart' as http;
 import '../../../../core/config/api_config.dart';
+import '../../../../core/network/tivoo_http_client.dart';
 import '../../../auth/presentation/controllers/auth_controller.dart';
 import '../../../profile/presentation/controllers/profile_controller.dart';
 import '../../data/mock_live_data.dart';
@@ -57,7 +57,7 @@ class HomeController extends StateNotifier<HomeState> {
     state = state.copyWith(isLoading: true);
     try {
       final url = Uri.parse('${ApiConfig.baseUrl}/api/live/rooms?status_filter=live');
-      final res = await http.get(url).timeout(const Duration(seconds: 15));
+      final res = await TivooHttpClient.instance.get(url).timeout(const Duration(seconds: 15));
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
         if (data is Map<String, dynamic> && data['rooms'] is List) {

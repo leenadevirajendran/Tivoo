@@ -2,8 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:http/http.dart' as http;
 import '../../../../core/config/api_config.dart';
+import '../../../../core/network/tivoo_http_client.dart';
 import '../../../../core/theme/luxe_theme.dart';
 import '../../../../core/widgets/custom_avatar.dart';
 import '../controllers/messages_controller.dart';
@@ -50,7 +50,7 @@ class _NewChatSheetState extends ConsumerState<NewChatSheet> {
       final url = Uri.parse(
         '${ApiConfig.baseUrl}/api/profiles/search?q=${Uri.encodeComponent(query.trim())}&limit=20',
       );
-      final res = await http.get(url).timeout(const Duration(seconds: 12));
+      final res = await TivooHttpClient.instance.get(url).timeout(const Duration(seconds: 12));
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
         if (data is Map<String, dynamic> && data['profiles'] is List) {

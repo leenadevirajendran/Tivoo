@@ -11,6 +11,7 @@ import 'package:permission_handler/permission_handler.dart';
 
 import '../../../../core/config/api_config.dart';
 import '../../../../core/constants/app_assets.dart';
+import '../../../../core/network/tivoo_http_client.dart';
 import '../../../../core/services/session_storage.dart';
 import '../../../../core/services/tivoo_websocket_service.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -183,6 +184,7 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
       return '';
     }
     try {
+      await ApiConfig.selectHealthyBaseUrl();
       final uri = Uri.parse('${ApiConfig.baseUrl}/api/live/rooms/cover');
       final request = http.MultipartRequest('POST', uri)
         ..headers['Authorization'] = 'Bearer $token'
@@ -193,7 +195,9 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
             filename: 'live_cover.jpg',
           ),
         );
-      final streamed = await request.send().timeout(const Duration(seconds: 20));
+      final streamed = await TivooHttpClient.instance
+          .send(request)
+          .timeout(const Duration(seconds: 20));
       final body = await streamed.stream.bytesToString();
       if (streamed.statusCode == 200 || streamed.statusCode == 201) {
         final data = jsonDecode(body);
@@ -243,7 +247,7 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
       // 1. Create real room on the backend
       try {
         final url = Uri.parse('${ApiConfig.baseUrl}/api/live/rooms');
-        final res = await http.post(
+        final res = await TivooHttpClient.instance.post(
           url,
           headers: {
             'Content-Type': 'application/json',
@@ -266,7 +270,7 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
 
             // Start room in MySQL
             final startUrl = Uri.parse('${ApiConfig.baseUrl}/api/live/rooms/$streamId/start');
-            await http.post(
+            await TivooHttpClient.instance.post(
               startUrl,
               headers: {
                 'Content-Type': 'application/json',
@@ -276,7 +280,7 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
 
             // Fetch host RTC publisher token
             final hostTokenUrl = Uri.parse('${ApiConfig.baseUrl}/api/live/rooms/$streamId/host-token');
-            await http.post(
+            await TivooHttpClient.instance.post(
               hostTokenUrl,
               headers: {
                 'Content-Type': 'application/json',
@@ -644,7 +648,7 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
       final token = await _resolveAccessToken();
       if (token == null || token.isEmpty) return;
       final hbUrl = Uri.parse('${ApiConfig.baseUrl}/api/live/rooms/$roomId/heartbeat');
-      await http.post(
+      await TivooHttpClient.instance.post(
         hbUrl,
         headers: {
           'Content-Type': 'application/json',
@@ -667,7 +671,7 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
     try {
       final token = await _resolveAccessToken();
       final endUrl = Uri.parse('${ApiConfig.baseUrl}/api/live/rooms/$roomId/end');
-      await http.post(
+      await TivooHttpClient.instance.post(
         endUrl,
         headers: {
           'Content-Type': 'application/json',

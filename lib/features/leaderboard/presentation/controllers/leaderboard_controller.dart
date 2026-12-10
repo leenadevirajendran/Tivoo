@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:http/http.dart' as http;
 import '../../../../core/config/api_config.dart';
+import '../../../../core/network/tivoo_http_client.dart';
 import '../../../../core/services/session_storage.dart';
 import '../../../auth/presentation/controllers/auth_controller.dart';
 import '../../domain/models/leaderboard_models.dart';
@@ -64,7 +64,7 @@ class LeaderboardController extends StateNotifier<LeaderboardState> {
     try {
       // 1. Fetch Top Gifters
       final giftersUrl = Uri.parse('${ApiConfig.baseUrl}/api/leaderboards/gifters?period=$period&limit=50');
-      final giftersRes = await http.get(giftersUrl).timeout(const Duration(seconds: 15));
+      final giftersRes = await TivooHttpClient.instance.get(giftersUrl).timeout(const Duration(seconds: 15));
 
       List<LeaderboardItem> gifters = [];
       if (giftersRes.statusCode == 200) {
@@ -78,7 +78,7 @@ class LeaderboardController extends StateNotifier<LeaderboardState> {
 
       // 2. Fetch Top Streamers
       final streamersUrl = Uri.parse('${ApiConfig.baseUrl}/api/leaderboards/streamers?period=$period&limit=50');
-      final streamersRes = await http.get(streamersUrl).timeout(const Duration(seconds: 15));
+      final streamersRes = await TivooHttpClient.instance.get(streamersUrl).timeout(const Duration(seconds: 15));
 
       List<LeaderboardItem> streamers = [];
       if (streamersRes.statusCode == 200) {
@@ -106,7 +106,7 @@ class LeaderboardController extends StateNotifier<LeaderboardState> {
 
       // 1. Fetch VIP Tiers
       final tiersUrl = Uri.parse('${ApiConfig.baseUrl}/api/vip/tiers');
-      final tiersRes = await http.get(tiersUrl).timeout(const Duration(seconds: 10));
+      final tiersRes = await TivooHttpClient.instance.get(tiersUrl).timeout(const Duration(seconds: 10));
       List<VipTier> tiers = [];
       if (tiersRes.statusCode == 200) {
         final data = jsonDecode(tiersRes.body);
@@ -119,7 +119,7 @@ class LeaderboardController extends StateNotifier<LeaderboardState> {
       UserVipStatus? myVip;
       if (token != null && token.isNotEmpty) {
         final myVipUrl = Uri.parse('${ApiConfig.baseUrl}/api/vip/me');
-        final myVipRes = await http.get(
+        final myVipRes = await TivooHttpClient.instance.get(
           myVipUrl,
           headers: {'Authorization': 'Bearer $token'},
         ).timeout(const Duration(seconds: 10));

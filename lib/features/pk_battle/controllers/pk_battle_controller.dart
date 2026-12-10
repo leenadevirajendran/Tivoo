@@ -1,8 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:http/http.dart' as http;
 import '../../../../core/config/api_config.dart';
+import '../../../../core/network/tivoo_http_client.dart';
 import '../../../../core/services/session_storage.dart';
 import '../../../../core/services/tivoo_websocket_service.dart';
 import '../../auth/presentation/controllers/auth_controller.dart';
@@ -62,7 +62,7 @@ class PkBattleController extends StateNotifier<PkBattleState> {
     state = state.copyWith(isLoading: true);
     try {
       final url = Uri.parse('${ApiConfig.baseUrl}/api/pk/battles?status_filter=active');
-      final res = await http.get(url).timeout(const Duration(seconds: 15));
+      final res = await TivooHttpClient.instance.get(url).timeout(const Duration(seconds: 15));
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
         if (data is Map<String, dynamic> && data['battles'] is List) {
@@ -115,7 +115,7 @@ class PkBattleController extends StateNotifier<PkBattleState> {
     state = state.copyWith(isLoading: true);
     try {
       final url = Uri.parse('${ApiConfig.baseUrl}/api/pk/queue/join');
-      final res = await http.post(
+      final res = await TivooHttpClient.instance.post(
         url,
         headers: {
           'Content-Type': 'application/json',
@@ -155,7 +155,7 @@ class PkBattleController extends StateNotifier<PkBattleState> {
     if (token == null) return;
     try {
       final url = Uri.parse('${ApiConfig.baseUrl}/api/pk/queue/leave');
-      await http.delete(
+      await TivooHttpClient.instance.delete(
         url,
         headers: {
           'Content-Type': 'application/json',
@@ -171,7 +171,7 @@ class PkBattleController extends StateNotifier<PkBattleState> {
     final token = await _getToken();
     try {
       final url = Uri.parse('${ApiConfig.baseUrl}/api/pk/battles/$battleId/end');
-      await http.post(
+      await TivooHttpClient.instance.post(
         url,
         headers: {
           'Content-Type': 'application/json',
