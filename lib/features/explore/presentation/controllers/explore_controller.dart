@@ -16,6 +16,10 @@ ExploreStreamModel postToExploreStream(VideoPost post) {
   } else {
     parts.add('@${post.authorUsername}');
   }
+  final primaryUrl = post.playbackUrl;
+  final fallbackUrl = (post.videoUrl.isNotEmpty && post.videoUrl != primaryUrl)
+      ? post.videoUrl
+      : null;
   return ExploreStreamModel(
     id: post.id,
     streamerName: post.authorName,
@@ -24,7 +28,8 @@ ExploreStreamModel postToExploreStream(VideoPost post) {
     avatarAssetPath: avatarIsAsset ? post.authorAvatar : null,
     avatarUrl: avatarIsAsset || post.authorAvatar.isEmpty ? null : post.authorAvatar,
     coverImageUrl: post.thumbnailUrl,
-    videoAssetPath: post.playbackUrl,
+    videoAssetPath: primaryUrl,
+    fallbackVideoUrl: fallbackUrl,
     viewersCount: post.formattedViews,
     diamondsCount: '${post.likes}',
     isLive: false,

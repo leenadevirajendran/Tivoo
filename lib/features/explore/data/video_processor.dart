@@ -8,6 +8,47 @@ import 'package:video_compress/video_compress.dart';
 class VideoProcessor {
   VideoProcessor._();
 
+  /// Extracts a video frame at [positionMs] as JPEG bytes for the cover scrubber.
+  static Future<Uint8List?> frameBytes(
+    String path, {
+    int quality = 55,
+    int positionMs = 0,
+  }) async {
+    if (kIsWeb) return null;
+    try {
+      return await VideoCompress.getByteThumbnail(
+        path,
+        quality: quality.clamp(10, 95),
+        position: positionMs,
+      ).timeout(const Duration(seconds: 6));
+    } catch (e) {
+      debugPrint('VideoProcessor.frameBytes($positionMs): $e');
+      return null;
+    }
+  }
+
+  /// Extracts a video frame at [positionMs] as a JPEG [File].
+  static Future<File?> frameFile(
+    String path, {
+    int quality = 85,
+    int positionMs = 0,
+  }) async {
+    if (kIsWeb) return null;
+    try {
+      final file = await VideoCompress.getFileThumbnail(
+        path,
+        quality: quality.clamp(10, 95),
+        position: positionMs,
+      ).timeout(const Duration(seconds: 6));
+      if (file.existsSync() && (await file.length()) > 0) {
+        return file;
+      }
+    } catch (e) {
+      debugPrint('VideoProcessor.frameFile($positionMs): $e');
+    }
+    return null;
+  }
+
   /// Poster image for [path] (a JPEG in the cache), or null if it can't be read.
   /// Includes timeouts and multi-stage fallbacks to handle 4K and heavy HDR files without locking up.
   static Future<File?> thumbnail(String path) async {
@@ -85,12 +126,25 @@ class VideoProcessor {
     void Function(double progress)? onProgress,
   }) async {
     if (kIsWeb) return File(path);
+    final original = File(path);
+    try {
+      final lower = path.toLowerCase();
+      final bytes = await original.length();
+      // Standard MP4 files under 80 MB upload directly so device encoders cannot
+      // corrupt frames; the backend FFmpeg worker produces universal H.264 + HLS.
+      if ((lower.endsWith('.mp4') || lower.endsWith('.m4v')) &&
+          bytes > 0 &&
+          bytes <= 80 * 1024 * 1024) {
+        onProgress?.call(1.0);
+        return original;
+      }
+    } catch (_) {}
+
     final sub = VideoCompress.compressProgress$.subscribe(
       (p) => onProgress?.call((p / 100).clamp(0.0, 1.0)),
     );
 
     try {
-      // Step 1: Attempt high-clarity 1080p Full HD encoding
       final info = await VideoCompress.compressVideo(
         path,
         quality: VideoQuality.Res1920x1080Quality,
@@ -99,13 +153,18 @@ class VideoProcessor {
       ).timeout(const Duration(minutes: 5));
 
       final out = info?.path;
-      if (info != null && info.isCancel != true && out != null && File(out).existsSync()) {
-        return File(out);
+      if (info != null &&
+          info.isCancel != true &&
+          out != null &&
+          File(out).existsSync()) {
+        final outMeta = await getMediaInfo(out);
+        if ((outMeta?.width ?? 0) > 0 && (outMeta?.height ?? 0) > 0) {
+          return File(out);
+        }
       }
     } catch (e) {
       debugPrint('VideoProcessor.makePlayable 1080p failed ($e), trying standard fallback');
       try {
-        // Step 2: Fallback to DefaultQuality if device encoder rejects 1080p transcode
         final fallbackInfo = await VideoCompress.compressVideo(
           path,
           quality: VideoQuality.DefaultQuality,
@@ -114,8 +173,14 @@ class VideoProcessor {
         ).timeout(const Duration(minutes: 3));
 
         final out = fallbackInfo?.path;
-        if (fallbackInfo != null && fallbackInfo.isCancel != true && out != null && File(out).existsSync()) {
-          return File(out);
+        if (fallbackInfo != null &&
+            fallbackInfo.isCancel != true &&
+            out != null &&
+            File(out).existsSync()) {
+          final outMeta = await getMediaInfo(out);
+          if ((outMeta?.width ?? 0) > 0 && (outMeta?.height ?? 0) > 0) {
+            return File(out);
+          }
         }
       } catch (e2) {
         debugPrint('VideoProcessor.makePlayable standard fallback failed: $e2');
@@ -124,7 +189,7 @@ class VideoProcessor {
       sub.unsubscribe();
     }
 
-    // Step 3: Keep original file so video is never discarded
-    return File(path);
+    // Keep original file so video frames are never corrupted or discarded
+    return original;
   }
 }

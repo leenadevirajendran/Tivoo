@@ -457,6 +457,7 @@ class _PostVideoScreenState extends ConsumerState<PostVideoScreen> {
                         onTap: () {
                           CoverPickerDialog.show(
                             context,
+                            videoFile: _state.videoFile,
                             currentCover: _state.coverThumbnail,
                             currentCoverBytes: _state.coverBytes,
                             currentCoverPath: _state.coverPath,

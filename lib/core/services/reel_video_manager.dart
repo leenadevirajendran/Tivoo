@@ -4,43 +4,49 @@ import 'package:video_player/video_player.dart';
 
 import '../utils/video_source.dart';
 
-/// Centralized manager for Reels video controllers with 3-slot Sliding Window Pool.
-///
-/// Ultra-Fast Performance Architecture:
-/// - Maintains up to 3 hardware controllers (Previous -1, Active 0, Next +1)
-/// - Zero cold-start delay: Next and Previous reels are initialized to Frame 0
-/// - Instant playback: Scroll promotes pre-warmed controllers in < 10ms without showing image placeholders
-/// - Minimal buffering & zero frame drops with background initialization
-/// - Muted by default per Instagram Reels UX standard with global audio sync
+/// Centralized manager for Reels video controllers with a 3-slot Sliding Window Pool,
+/// concurrent init protection, runtime error detection, and automatic HLS -> MP4 fallback.
 class ReelVideoManager {
   ReelVideoManager._internal();
   static final ReelVideoManager instance = ReelVideoManager._internal();
 
   final Map<String, VideoPlayerController> _pool = {};
-  String? _activePath;
+  final Set<String> _inFlight = {};
+  final Map<String, String> _fallbackRoutes = {};
+  final Map<String, VoidCallback> _errorListeners = {};
+  String? _activePrimaryPath;
+  String? _activeFallbackPath;
 
   bool _isLoading = false;
   bool _hasError = false;
 
-  /// Global audio state: muted by default per Instagram Reels standard
+  /// Global audio state: muted by default per Reels standard.
   final ValueNotifier<bool> isMutedNotifier = ValueNotifier<bool>(true);
 
-  /// State change notifier for reactive UI updates
+  /// State change notifier for reactive UI updates.
   final ValueNotifier<int> stateUpdates = ValueNotifier<int>(0);
 
   bool get isMuted => isMutedNotifier.value;
 
-  bool isReady(String videoPath) {
-    final c = _pool[videoPath];
-    return c != null && c.value.isInitialized;
+  String resolvePath(String primaryPath) => _fallbackRoutes[primaryPath] ?? primaryPath;
+
+  bool isReady(String primaryPath) {
+    final resolved = resolvePath(primaryPath);
+    final c = _pool[resolved];
+    return c != null && c.value.isInitialized && !c.value.hasError;
   }
 
-  bool isLoading(String videoPath) => _activePath == videoPath && _isLoading;
+  bool isLoading(String primaryPath) => _activePrimaryPath == primaryPath && _isLoading;
 
-  bool hasError(String videoPath) => _activePath == videoPath && _hasError;
+  bool hasError(String primaryPath) {
+    if (_activePrimaryPath != primaryPath) return false;
+    final c = _pool[resolvePath(primaryPath)];
+    if (c != null && c.value.hasError) return true;
+    return _hasError;
+  }
 
-  VideoPlayerController? getController(String videoPath) {
-    return _pool[videoPath];
+  VideoPlayerController? getController(String primaryPath) {
+    return _pool[resolvePath(primaryPath)];
   }
 
   void _notify() {
@@ -54,7 +60,56 @@ class ReelVideoManager {
     }
   }
 
-  /// Pauses all playing controllers in the pool
+  void _removeListenerFor(String key, VideoPlayerController controller) {
+    final listener = _errorListeners.remove(key);
+    if (listener != null) {
+      controller.removeListener(listener);
+    }
+  }
+
+  void _attachErrorListener(String resolvedPath, String primaryPath, VideoPlayerController controller) {
+    _removeListenerFor(resolvedPath, controller);
+    void listener() {
+      if (!controller.value.hasError) return;
+      _removeListenerFor(resolvedPath, controller);
+      _pool.remove(resolvedPath)?.dispose();
+      if (_activePrimaryPath == primaryPath &&
+          _activeFallbackPath != null &&
+          _activeFallbackPath!.isNotEmpty &&
+          resolvedPath != _activeFallbackPath) {
+        _fallbackRoutes[primaryPath] = _activeFallbackPath!;
+        play(primaryPath, fallbackPath: _activeFallbackPath);
+        return;
+      }
+      if (_activePrimaryPath == primaryPath) {
+        _hasError = true;
+        _isLoading = false;
+      }
+      _notify();
+    }
+
+    _errorListeners[resolvedPath] = listener;
+    controller.addListener(listener);
+  }
+
+  void _evictOldestIfNeeded({String? keepKey}) {
+    if (_pool.length < 3) return;
+    final activeResolved = _activePrimaryPath != null ? resolvePath(_activePrimaryPath!) : null;
+    final candidates = _pool.keys
+        .where((k) => k != activeResolved && k != _activePrimaryPath && k != keepKey)
+        .toList();
+    if (candidates.isNotEmpty) {
+      final evictKey = candidates.first;
+      final evicted = _pool.remove(evictKey);
+      if (evicted != null) {
+        _removeListenerFor(evictKey, evicted);
+        evicted.pause();
+        evicted.dispose();
+      }
+    }
+  }
+
+  /// Pauses all playing controllers in the pool.
   void pauseAll() {
     for (final controller in _pool.values) {
       if (controller.value.isInitialized && controller.value.isPlaying) {
@@ -65,94 +120,98 @@ class ReelVideoManager {
   }
 
   /// Pre-warms target video in background to Frame 0.
-  /// When user scrolls onto it, video is already initialized and visible.
   Future<void> prewarm(String videoPath) async {
     if (videoPath.isEmpty) return;
-    if (_pool.containsKey(videoPath)) return;
+    final resolved = resolvePath(videoPath);
+    if (_pool.containsKey(resolved) || _inFlight.contains(resolved)) return;
+    if (_activePrimaryPath == videoPath) return;
 
-    // Prune pool to maximum 3 controllers (keep active + most recent)
-    if (_pool.length >= 3) {
-      final candidates = _pool.keys.where((k) => k != _activePath).toList();
-      if (candidates.isNotEmpty) {
-        final evictKey = candidates.first;
-        final evicted = _pool.remove(evictKey);
-        evicted?.pause();
-        evicted?.dispose();
-      }
-    }
+    _evictOldestIfNeeded(keepKey: resolved);
+    _inFlight.add(resolved);
 
     try {
-      final controller = videoControllerFor(videoPath);
-
+      final controller = videoControllerFor(resolved);
       await controller.initialize();
+
+      // If this reel became active while prewarming, promote & play instead of pausing over it!
+      if (_activePrimaryPath == videoPath) {
+        await controller.setLooping(true);
+        await controller.setVolume(isMuted ? 0.0 : 1.0);
+        await controller.play();
+        _pool[resolved] = controller;
+        _attachErrorListener(resolved, videoPath, controller);
+        _isLoading = false;
+        _hasError = false;
+        _notify();
+        return;
+      }
+
       await controller.setLooping(true);
       await controller.setVolume(isMuted ? 0.0 : 1.0);
       await controller.seekTo(Duration.zero);
       await controller.pause();
 
-      _pool[videoPath] = controller;
+      _pool[resolved] = controller;
       _notify();
     } catch (e) {
-      debugPrint('ReelVideoManager: Prewarm error for $videoPath: $e');
+      debugPrint('ReelVideoManager: Prewarm error for $resolved: $e');
+    } finally {
+      _inFlight.remove(resolved);
     }
   }
 
-  /// Preload method for compatibility
+  /// Preload helper.
   Future<VideoPlayerController?> preload(String videoPath) async {
     await prewarm(videoPath);
     return getController(videoPath);
   }
 
-  /// Plays the target reel with instant promotion if already pre-warmed.
-  Future<void> play(String videoPath) async {
+  /// Plays [videoPath], automatically falling back to [fallbackPath] if HLS/primary fails.
+  Future<void> play(String videoPath, {String? fallbackPath}) async {
     if (videoPath.isEmpty) return;
-    _activePath = videoPath;
+    _activePrimaryPath = videoPath;
+    _activeFallbackPath = fallbackPath;
 
-    // 1. INSTANT PROMOTION from pool (Frame 0 already loaded)
-    if (_pool.containsKey(videoPath)) {
-      final controller = _pool[videoPath]!;
-      if (controller.value.isInitialized) {
-        // Pause all other videos in the pool
-        for (final entry in _pool.entries) {
-          if (entry.key != videoPath && entry.value.value.isPlaying) {
-            entry.value.pause();
-          }
-        }
+    final resolved = resolvePath(videoPath);
 
-        try {
-          await controller.setVolume(isMuted ? 0.0 : 1.0);
-          await controller.play();
-          _isLoading = false;
-          _hasError = false;
-          _notify();
-          return;
-        } catch (e) {
-          debugPrint('ReelVideoManager: Error playing pooled controller: $e');
+    // 1. Promote from pool if initialized cleanly
+    final existing = _pool[resolved];
+    if (existing != null && existing.value.isInitialized && !existing.value.hasError) {
+      for (final entry in _pool.entries) {
+        if (entry.key != resolved && entry.value.value.isPlaying) {
+          entry.value.pause();
         }
       }
+      try {
+        await existing.setVolume(isMuted ? 0.0 : 1.0);
+        await existing.play();
+        _attachErrorListener(resolved, videoPath, existing);
+        _isLoading = false;
+        _hasError = false;
+        _notify();
+        return;
+      } catch (e) {
+        debugPrint('ReelVideoManager: Error promoting pooled controller: $e');
+        _pool.remove(resolved);
+        _removeListenerFor(resolved, existing);
+        existing.dispose();
+      }
+    } else if (existing != null && existing.value.hasError) {
+      _pool.remove(resolved);
+      _removeListenerFor(resolved, existing);
+      existing.dispose();
     }
 
-    // 2. Cold load if not yet in pool
+    // 2. Cold load
     _isLoading = true;
     _hasError = false;
     _notify();
-
-    // Prune pool to make room
-    if (_pool.length >= 3) {
-      final candidates = _pool.keys.where((k) => k != _activePath).toList();
-      if (candidates.isNotEmpty) {
-        final evictKey = candidates.first;
-        final evicted = _pool.remove(evictKey);
-        evicted?.pause();
-        evicted?.dispose();
-      }
-    }
+    _evictOldestIfNeeded(keepKey: resolved);
 
     try {
-      final controller = videoControllerFor(videoPath);
-
+      final controller = videoControllerFor(resolved);
       await controller.initialize();
-      if (_activePath != videoPath) {
+      if (_activePrimaryPath != videoPath) {
         controller.dispose();
         return;
       }
@@ -160,42 +219,52 @@ class ReelVideoManager {
       await controller.setLooping(true);
       await controller.setVolume(isMuted ? 0.0 : 1.0);
 
-      // Pause others
       for (final entry in _pool.entries) {
-        if (entry.key != videoPath && entry.value.value.isPlaying) {
+        if (entry.key != resolved && entry.value.value.isPlaying) {
           entry.value.pause();
         }
       }
 
       await controller.play();
-      _pool[videoPath] = controller;
+      _pool[resolved] = controller;
+      _attachErrorListener(resolved, videoPath, controller);
       _isLoading = false;
       _hasError = false;
       _notify();
     } catch (e) {
-      debugPrint('ReelVideoManager: Init error for $videoPath: $e');
-      // On devices with limited hardware decoders (especially when decoding 4K/UHD),
-      // background pooled decoders may cause MediaCodec exhaustion.
-      // Purge all other controllers to release decoder slots and retry once.
-      if (_pool.isNotEmpty) {
-        debugPrint('ReelVideoManager: Freeing decoders and retrying for 4K/high-res playback');
-        final keys = _pool.keys.toList();
-        for (final k in keys) {
-          final c = _pool.remove(k);
-          c?.pause();
-          c?.dispose();
+      debugPrint('ReelVideoManager: Init error for $resolved: $e');
+
+      // Automatic fallback from HLS (.m3u8) to direct MP4 if provided
+      if (fallbackPath != null && fallbackPath.isNotEmpty && resolved != fallbackPath) {
+        debugPrint('ReelVideoManager: Falling back to direct stream $fallbackPath');
+        _fallbackRoutes[videoPath] = fallbackPath;
+        if (_activePrimaryPath == videoPath) {
+          await play(videoPath, fallbackPath: fallbackPath);
+          return;
         }
+      }
+
+      // Retry after freeing hardware decoder slots if pool holds other controllers
+      if (_pool.isNotEmpty) {
+        for (final entry in _pool.entries.toList()) {
+          _removeListenerFor(entry.key, entry.value);
+          entry.value.pause();
+          entry.value.dispose();
+        }
+        _pool.clear();
         try {
-          final retryController = videoControllerFor(videoPath);
+          final target = resolvePath(videoPath);
+          final retryController = videoControllerFor(target);
           await retryController.initialize();
-          if (_activePath != videoPath) {
+          if (_activePrimaryPath != videoPath) {
             retryController.dispose();
             return;
           }
           await retryController.setLooping(true);
           await retryController.setVolume(isMuted ? 0.0 : 1.0);
           await retryController.play();
-          _pool[videoPath] = retryController;
+          _pool[target] = retryController;
+          _attachErrorListener(target, videoPath, retryController);
           _isLoading = false;
           _hasError = false;
           _notify();
@@ -205,7 +274,7 @@ class ReelVideoManager {
         }
       }
 
-      if (_activePath == videoPath) {
+      if (_activePrimaryPath == videoPath) {
         _hasError = true;
         _isLoading = false;
         _notify();
@@ -213,46 +282,49 @@ class ReelVideoManager {
     }
   }
 
-  /// Pauses a specific reel
+  /// Pauses a specific reel.
   Future<void> pause(String videoPath) async {
-    final controller = _pool[videoPath];
+    final resolved = resolvePath(videoPath);
+    final controller = _pool[resolved] ?? _pool[videoPath];
     if (controller != null && controller.value.isInitialized && controller.value.isPlaying) {
       try {
         await controller.pause();
         _notify();
       } catch (e) {
-        debugPrint('ReelVideoManager: Error pausing $videoPath: $e');
+        debugPrint('ReelVideoManager: Error pausing $resolved: $e');
       }
     }
   }
 
-  /// Pauses all controllers except [activePath]
+  /// Pauses all controllers except [activePath].
   void pauseAllExcept(String? activePath) {
+    final resolved = activePath != null ? resolvePath(activePath) : null;
     for (final entry in _pool.entries) {
-      if (entry.key != activePath && entry.value.value.isPlaying) {
+      if (entry.key != resolved && entry.key != activePath && entry.value.value.isPlaying) {
         entry.value.pause();
       }
     }
     _notify();
   }
 
-  /// Window management compatibility
   void updateActiveWindow(List<String> keepKeys) {
-    final toRemove = _pool.keys.where((k) => !keepKeys.contains(k)).toList();
+    final resolvedKeep = keepKeys.map(resolvePath).toSet()..addAll(keepKeys);
+    final toRemove = _pool.keys.where((k) => !resolvedKeep.contains(k)).toList();
     for (final k in toRemove) {
       final c = _pool.remove(k);
-      c?.pause();
-      c?.dispose();
+      if (c != null) {
+        _removeListenerFor(k, c);
+        c.pause();
+        c.dispose();
+      }
     }
   }
 
-  /// Toggles mute globally for reels
+  /// Toggles mute globally for reels.
   void toggleMute() {
     final phase = SchedulerBinding.instance.schedulerPhase;
     if (phase == SchedulerPhase.persistentCallbacks || phase == SchedulerPhase.midFrameMicrotasks) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        _applyToggleMute();
-      });
+      WidgetsBinding.instance.addPostFrameCallback((_) => _applyToggleMute());
     } else {
       _applyToggleMute();
     }
@@ -268,22 +340,33 @@ class ReelVideoManager {
     }
   }
 
-  /// Retries loading a failed video
-  Future<void> retry(String videoPath) async {
+  /// Retries loading a failed video (resets fallback route so primary + fallback both get tried cleanly).
+  Future<void> retry(String videoPath, {String? fallbackPath}) async {
     _hasError = false;
-    final old = _pool.remove(videoPath);
-    old?.dispose();
-    await play(videoPath);
+    final resolved = resolvePath(videoPath);
+    _fallbackRoutes.remove(videoPath);
+    for (final k in <String>{videoPath, resolved}) {
+      final old = _pool.remove(k);
+      if (old != null) {
+        _removeListenerFor(k, old);
+        old.dispose();
+      }
+    }
+    await play(videoPath, fallbackPath: fallbackPath ?? _activeFallbackPath);
   }
 
-  /// Dispose all controllers when exiting the feed
+  /// Dispose all controllers when exiting the feed.
   void disposeAll() {
-    _activePath = null;
-    for (final c in _pool.values) {
-      c.pause();
-      c.dispose();
+    _activePrimaryPath = null;
+    _activeFallbackPath = null;
+    for (final entry in _pool.entries) {
+      _removeListenerFor(entry.key, entry.value);
+      entry.value.pause();
+      entry.value.dispose();
     }
     _pool.clear();
+    _fallbackRoutes.clear();
+    _inFlight.clear();
     _isLoading = false;
     _hasError = false;
     _notify();

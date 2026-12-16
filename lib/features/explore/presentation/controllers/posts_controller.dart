@@ -121,13 +121,15 @@ class PostsController extends StateNotifier<PostsState> {
     await refresh(feedType: feedType, query: query);
   }
 
-  Future<void> refresh({String? feedType, String? query}) async {
+  Future<void> refresh({String? feedType, String? query, bool silent = false}) async {
     final targetFeed = feedType ?? state.activeFeedType;
-    state = state.copyWith(
-      activeFeedType: targetFeed,
-      isLoading: true,
-      clearError: true,
-    );
+    if (!silent || state.posts.isEmpty) {
+      state = state.copyWith(
+        activeFeedType: targetFeed,
+        isLoading: true,
+        clearError: true,
+      );
+    }
     try {
       final token = await _resolveToken();
       final myId = await _resolveMyId();
@@ -151,6 +153,7 @@ class PostsController extends StateNotifier<PostsState> {
       );
     } catch (e) {
       if (!mounted) return;
+      if (silent && state.posts.isNotEmpty) return;
       state = state.copyWith(
         isLoading: false,
         isLoadingMore: false,
@@ -373,5 +376,15 @@ class PostsController extends StateNotifier<PostsState> {
 final postsRepositoryProvider = Provider<PostsRepository>((ref) => PostsRepository.create());
 
 final postsControllerProvider = StateNotifierProvider<PostsController, PostsState>((ref) {
-  return PostsController(ref, ref.watch(postsRepositoryProvider));
+  final controller = PostsController(ref, ref.watch(postsRepositoryProvider));
+  ref.listen<AuthState>(authControllerProvider, (prev, next) {
+    final prevUser = prev?.currentUser?.id;
+    final nextUser = next.currentUser?.id;
+    final prevToken = prev?.accessToken;
+    final nextToken = next.accessToken;
+    if (prevUser != nextUser || prevToken != nextToken) {
+      controller.refresh();
+    }
+  });
+  return controller;
 });

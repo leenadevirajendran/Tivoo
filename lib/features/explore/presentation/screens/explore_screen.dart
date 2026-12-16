@@ -13,7 +13,7 @@ import '../widgets/explore_header.dart';
 import '../widgets/explore_reel_card.dart';
 import '../widgets/upload_video_sheet.dart';
 
-/// Vertical full-screen Reels feed backed by live backend feeds (`For You` / `Following`).
+/// Unified full-screen vertical Reels feed backed by MySQL.
 class ExploreScreen extends ConsumerStatefulWidget {
   const ExploreScreen({super.key});
 
@@ -21,7 +21,7 @@ class ExploreScreen extends ConsumerStatefulWidget {
   ConsumerState<ExploreScreen> createState() => _ExploreScreenState();
 }
 
-class _ExploreScreenState extends ConsumerState<ExploreScreen> {
+class _ExploreScreenState extends ConsumerState<ExploreScreen> with WidgetsBindingObserver {
   final PageController _pages = PageController();
   final Set<String> _recordedViewIds = <String>{};
   Timer? _searchDebounce;
@@ -30,6 +30,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final feed = ref.read(exploreStreamsProvider);
@@ -41,7 +42,25 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (!mounted) return;
+    if (state == AppLifecycleState.resumed) {
+      final isExploreVisible = Navigator.of(context).canPop() || ref.read(bottomNavIndexProvider) == 0;
+      if (isExploreVisible) {
+        final q = ref.read(exploreSearchProvider).trim();
+        ref.read(postsControllerProvider.notifier).refresh(
+              query: q.isEmpty ? null : q,
+              silent: true,
+            );
+      }
+    } else if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) {
+      ReelVideoManager.instance.pauseAll();
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _searchDebounce?.cancel();
     _pages.dispose();
     ReelVideoManager.instance.pauseAll();
@@ -95,18 +114,9 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
     });
   }
 
-  Future<void> _onFeedChanged(String feedType) async {
+  Future<void> _manualRefresh() async {
     final q = ref.read(exploreSearchProvider).trim();
-    _jumpToTop();
-    await ref
-        .read(postsControllerProvider.notifier)
-        .switchFeed(feedType, query: q.isEmpty ? null : q);
-    if (!mounted) return;
-    final feed = ref.read(exploreStreamsProvider);
-    if (feed.isNotEmpty) {
-      _prewarmWindow(0, feed);
-      _markViewIfNeeded(feed[0]);
-    }
+    await ref.read(postsControllerProvider.notifier).refresh(query: q.isEmpty ? null : q);
   }
 
   @override
@@ -119,7 +129,10 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
       if (!mounted || Navigator.of(context).canPop()) return;
       if (next == 0) {
         final q = ref.read(exploreSearchProvider).trim();
-        ref.read(postsControllerProvider.notifier).refresh(query: q.isEmpty ? null : q);
+        ref.read(postsControllerProvider.notifier).refresh(
+              query: q.isEmpty ? null : q,
+              silent: true,
+            );
         final feed = ref.read(exploreStreamsProvider);
         if (feed.isNotEmpty) {
           _prewarmWindow(_currentPage.clamp(0, feed.length - 1), feed);
@@ -162,11 +175,10 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
                 right: 0,
                 child: ExploreHeader(
                   onBack: canPop ? () => Navigator.of(context).pop() : null,
-                  activeFeedType: postsState.activeFeedType,
-                  onFeedChanged: _onFeedChanged,
                   searchQuery: searchQuery,
                   onSearchChanged: _onSearchChanged,
                   onUpload: () => UploadVideoSheet.show(context),
+                  onRefresh: _manualRefresh,
                 ),
               ),
             ],
@@ -205,10 +217,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
         title: 'Could not load reels',
         message: postsState.loadError!,
         actionLabel: 'Retry',
-        onAction: () {
-          final q = searchQuery.trim();
-          ref.read(postsControllerProvider.notifier).refresh(query: q.isEmpty ? null : q);
-        },
+        onAction: _manualRefresh,
       );
     }
 
@@ -222,15 +231,6 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
           onAction: () => _onSearchChanged(''),
         );
       }
-      if (postsState.activeFeedType == 'following') {
-        return _FeedMessageState(
-          icon: Icons.group_outlined,
-          title: 'Nothing in Following yet',
-          message: 'Follow creators to see their latest reels here.',
-          actionLabel: 'Browse For You',
-          onAction: () => _onFeedChanged('for_you'),
-        );
-      }
       return _FeedMessageState(
         icon: Icons.video_library_outlined,
         title: 'No reels yet',
@@ -238,20 +238,18 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
         actionLabel: 'Upload reel',
         onAction: () => UploadVideoSheet.show(context),
         secondaryLabel: 'Refresh',
-        onSecondary: () => ref.read(postsControllerProvider.notifier).refresh(),
+        onSecondary: _manualRefresh,
       );
     }
 
     return RefreshIndicator(
       color: AppColors.primaryYellow,
       backgroundColor: const Color(0xFF141824),
-      onRefresh: () async {
-        final q = searchQuery.trim();
-        await ref.read(postsControllerProvider.notifier).refresh(query: q.isEmpty ? null : q);
-      },
+      onRefresh: _manualRefresh,
       child: PageView.builder(
         controller: _pages,
         scrollDirection: Axis.vertical,
+        physics: const BouncingScrollPhysics(parent: PageScrollPhysics()),
         itemCount: feed.length,
         onPageChanged: (index) => _onPageSettled(index, feed),
         itemBuilder: (context, index) => ExploreReelCard(

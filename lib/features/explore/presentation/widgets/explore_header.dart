@@ -4,23 +4,21 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_colors.dart';
 
-/// Floating header on the Explore Reels screen with Following / For You tabs and search.
+/// Floating header on the Explore Reels screen with title, upload, refresh, and search.
 class ExploreHeader extends StatefulWidget {
   final VoidCallback? onBack;
-  final String activeFeedType; // 'for_you' | 'following'
-  final ValueChanged<String> onFeedChanged;
   final String searchQuery;
   final ValueChanged<String> onSearchChanged;
   final VoidCallback? onUpload;
+  final VoidCallback? onRefresh;
 
   const ExploreHeader({
     super.key,
     this.onBack,
-    required this.activeFeedType,
-    required this.onFeedChanged,
     required this.searchQuery,
     required this.onSearchChanged,
     this.onUpload,
+    this.onRefresh,
   });
 
   @override
@@ -69,11 +67,11 @@ class _ExploreHeaderState extends State<ExploreHeader> {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-      child: _searching ? _buildSearchBar() : _buildTabsRow(),
+      child: _searching ? _buildSearchBar() : _buildHeaderRow(),
     );
   }
 
-  Widget _buildTabsRow() {
+  Widget _buildHeaderRow() {
     return Row(
       children: [
         if (widget.onBack != null)
@@ -91,9 +89,29 @@ class _ExploreHeaderState extends State<ExploreHeader> {
         else
           const SizedBox(width: 38),
         const Spacer(),
-        _FeedTabs(
-          activeFeedType: widget.activeFeedType,
-          onChanged: widget.onFeedChanged,
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+          decoration: BoxDecoration(
+            color: Colors.black.withValues(alpha: 0.36),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
+          ),
+          child: const Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.explore_rounded, color: AppColors.primaryYellow, size: 15),
+              SizedBox(width: 6),
+              Text(
+                'Reels',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.2,
+                ),
+              ),
+            ],
+          ),
         ),
         const Spacer(),
         if (widget.onBack != null && widget.onUpload != null) ...[
@@ -101,6 +119,14 @@ class _ExploreHeaderState extends State<ExploreHeader> {
             icon: Icons.add_rounded,
             tooltip: 'Upload reel',
             onTap: widget.onUpload!,
+          ),
+          const SizedBox(width: 6),
+        ],
+        if (widget.onRefresh != null) ...[
+          _HeaderIconButton(
+            icon: Icons.refresh_rounded,
+            tooltip: 'Refresh reels',
+            onTap: widget.onRefresh!,
           ),
           const SizedBox(width: 6),
         ],
@@ -155,89 +181,6 @@ class _ExploreHeaderState extends State<ExploreHeader> {
               ),
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _FeedTabs extends StatelessWidget {
-  final String activeFeedType;
-  final ValueChanged<String> onChanged;
-
-  const _FeedTabs({required this.activeFeedType, required this.onChanged});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-      decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.36),
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _TabPill(
-            label: 'Following',
-            selected: activeFeedType == 'following',
-            onTap: () => onChanged('following'),
-          ),
-          const SizedBox(width: 4),
-          _TabPill(
-            label: 'For You',
-            selected: activeFeedType != 'following',
-            onTap: () => onChanged('for_you'),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _TabPill extends StatelessWidget {
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  const _TabPill({required this.label, required this.selected, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      behavior: HitTestBehavior.opaque,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-        decoration: BoxDecoration(
-          color: selected ? Colors.white.withValues(alpha: 0.16) : Colors.transparent,
-          borderRadius: BorderRadius.circular(18),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              label,
-              style: TextStyle(
-                color: selected ? Colors.white : Colors.white60,
-                fontSize: 13.5,
-                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                shadows: const [Shadow(color: Colors.black54, blurRadius: 4)],
-              ),
-            ),
-            const SizedBox(height: 2),
-            AnimatedContainer(
-              duration: const Duration(milliseconds: 180),
-              height: 2.2,
-              width: selected ? 18 : 0,
-              decoration: BoxDecoration(
-                color: AppColors.primaryYellow,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-          ],
         ),
       ),
     );

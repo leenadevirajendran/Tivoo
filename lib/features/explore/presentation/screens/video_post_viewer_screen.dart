@@ -148,6 +148,7 @@ class _PostPageState extends ConsumerState<_PostPage> {
   late VideoPlayerController _c;
   bool _ready = false;
   bool _error = false;
+  bool _triedMp4Fallback = false;
   bool _viewRecorded = false;
   late bool _liked = widget.post.isLiked;
   late int _likes = widget.post.likes;
@@ -158,8 +159,8 @@ class _PostPageState extends ConsumerState<_PostPage> {
     _initController();
   }
 
-  void _initController() {
-    final source = widget.post.playbackUrl;
+  void _initController({String? overrideSource}) {
+    final source = overrideSource ?? widget.post.playbackUrl;
     _c = videoControllerFor(source);
     _c.addListener(_onTick);
     _c
@@ -178,6 +179,15 @@ class _PostPageState extends ConsumerState<_PostPage> {
         })
         .catchError((err) {
           debugPrint('VideoPostViewer: playback init error for $source: $err');
+          if (!_triedMp4Fallback &&
+              widget.post.videoUrl.isNotEmpty &&
+              source != widget.post.videoUrl) {
+            _triedMp4Fallback = true;
+            _c.removeListener(_onTick);
+            _c.dispose();
+            _initController(overrideSource: widget.post.videoUrl);
+            return;
+          }
           if (mounted) setState(() => _error = true);
         });
   }
@@ -189,6 +199,7 @@ class _PostPageState extends ConsumerState<_PostPage> {
   }
 
   void _retry() {
+    _triedMp4Fallback = false;
     setState(() {
       _error = false;
       _ready = false;
@@ -199,7 +210,15 @@ class _PostPageState extends ConsumerState<_PostPage> {
   }
 
   void _onTick() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    if (_c.value.hasError && !_triedMp4Fallback && widget.post.videoUrl.isNotEmpty) {
+      _triedMp4Fallback = true;
+      _c.removeListener(_onTick);
+      _c.dispose();
+      _initController(overrideSource: widget.post.videoUrl);
+      return;
+    }
+    setState(() {});
   }
 
   @override

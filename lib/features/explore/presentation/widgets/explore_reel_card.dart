@@ -346,6 +346,7 @@ class _ExploreReelCardState extends ConsumerState<ExploreReelCard> with SingleTi
             onDoubleTap: () => _like(fromDoubleTap: true),
             child: ReelMediaView(
               videoAssetPath: _s.videoAssetPath,
+              fallbackVideoUrl: _s.fallbackVideoUrl,
               coverAssetPath: _s.coverAssetPath,
               coverImageUrl: _s.coverImageUrl,
               isActive: widget.isActive,
@@ -392,7 +393,12 @@ class _ExploreReelCardState extends ConsumerState<ExploreReelCard> with SingleTi
                   size: button,
                   count: comments == 0 ? null : _format(comments),
                   semantics: 'Comments',
-                  onTap: () => setState(() => _showComments = true),
+                  onTap: () => CommentsSheet.show(
+                    context,
+                    itemId: _s.id,
+                    allowComments: _s.post?.allowComments ?? true,
+                    canModerateComments: _isOwnPost,
+                  ),
                   icon: Icons.mode_comment_outlined,
                   flipIcon: true,
                 ),

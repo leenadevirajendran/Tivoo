@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -11,18 +12,16 @@ import 'package:tivoo/features/explore/domain/models/video_post.dart';
 import 'package:tivoo/features/explore/presentation/controllers/explore_controller.dart';
 import 'package:tivoo/features/explore/presentation/controllers/posts_controller.dart';
 import 'package:tivoo/features/explore/presentation/screens/explore_screen.dart';
+import 'package:tivoo/features/video_creator/presentation/widgets/cover_picker_dialog.dart';
 
 class _FeedTestRepository implements PostsRepository {
   bool shouldFail = false;
   bool shouldFailLike = false;
   List<VideoPost> forYouPosts;
-  List<VideoPost> followingPosts;
   final List<String> recordedViews = [];
 
-  _FeedTestRepository({
-    List<VideoPost>? forYouPosts,
-    List<VideoPost>? followingPosts,
-  })  : forYouPosts = forYouPosts ??
+  _FeedTestRepository({List<VideoPost>? forYouPosts})
+      : forYouPosts = forYouPosts ??
             [
               VideoPost(
                 id: 'vid_1',
@@ -30,7 +29,7 @@ class _FeedTestRepository implements PostsRepository {
                 authorName: 'Maya',
                 authorUsername: 'maya_live',
                 authorAvatar: '',
-                videoUrl: '',
+                videoUrl: 'https://cdn.tivoo.app/videos/vid_1/video.mp4',
                 hlsUrl: 'https://cdn.tivoo.app/hls/vid_1/master.m3u8',
                 caption: 'Dance night #music',
                 category: 'Dance',
@@ -43,8 +42,7 @@ class _FeedTestRepository implements PostsRepository {
                 isLiked: false,
                 isFollowingAuthor: false,
               ),
-            ],
-        followingPosts = followingPosts ?? const [];
+            ];
 
   @override
   Future<List<VideoPost>> fetchFeed({
@@ -58,11 +56,10 @@ class _FeedTestRepository implements PostsRepository {
     if (shouldFail) {
       throw const HttpException('Network unreachable');
     }
-    final source = feedType == 'following' ? followingPosts : forYouPosts;
     if (page > 1) return const [];
-    if (query == null || query.isEmpty) return List.of(source);
+    if (query == null || query.isEmpty) return List.of(forYouPosts);
     final q = query.toLowerCase();
-    return source
+    return forYouPosts
         .where((p) =>
             p.caption.toLowerCase().contains(q) ||
             p.authorName.toLowerCase().contains(q))
@@ -74,9 +71,11 @@ class _FeedTestRepository implements PostsRepository {
     if (shouldFailLike) {
       throw const HttpException('Please log in again');
     }
-    final p = forYouPosts.firstWhere((e) => e.id == videoId);
+    final idx = forYouPosts.indexWhere((e) => e.id == videoId);
+    final p = forYouPosts[idx];
     final nextLiked = !p.isLiked;
     final nextLikes = p.likes + (nextLiked ? 1 : -1);
+    forYouPosts[idx] = p.copyWith(isLiked: nextLiked, likes: nextLikes);
     return {'likesCount': nextLikes, 'isLiked': nextLiked};
   }
 
@@ -215,7 +214,7 @@ void main() {
   });
 
   group('PostsController feed & interactions', () {
-    test('switchFeed("following") returns empty list cleanly without fallback and toggleLike rolls back on failure', () async {
+    test('toggleLike syncs server count, rolls back on error, and refresh picks up cross-account updates', () async {
       final repo = _FeedTestRepository();
       final container = ProviderContainer(
         overrides: [postsRepositoryProvider.overrideWithValue(repo)],
@@ -225,26 +224,25 @@ void main() {
       await container.read(postsControllerProvider.notifier).refresh();
       expect(container.read(postsControllerProvider).posts.length, 1);
 
-      // Optimistic like + server confirm
+      // Account A likes -> count becomes 5
       final err = await container.read(postsControllerProvider.notifier).toggleLike('vid_1');
       expect(err, isNull);
       expect(container.read(postsControllerProvider).posts.first.isLiked, isTrue);
       expect(container.read(postsControllerProvider).posts.first.likes, 5);
 
+      // Account B likes on another device -> simulated on server; refresh updates local state
+      repo.forYouPosts[0] = repo.forYouPosts[0].copyWith(likes: 6, isLiked: false);
+      await container.read(postsControllerProvider.notifier).refresh(silent: true);
+      expect(container.read(postsControllerProvider).posts.first.likes, 6);
+
       // Rollback on failure
       repo.shouldFailLike = true;
       final errFail = await container.read(postsControllerProvider.notifier).toggleLike('vid_1');
       expect(errFail, 'Please log in again');
-      expect(container.read(postsControllerProvider).posts.first.isLiked, isTrue);
-      expect(container.read(postsControllerProvider).posts.first.likes, 5);
-
-      // Following feed empty stays empty (no fallback to for_you)
-      await container.read(postsControllerProvider.notifier).switchFeed('following');
-      expect(container.read(postsControllerProvider).activeFeedType, 'following');
-      expect(container.read(postsControllerProvider).posts, isEmpty);
+      expect(container.read(postsControllerProvider).posts.first.likes, 6);
     });
 
-    test('exploreStreamsProvider maps real VideoPost playbackUrl and isFollowingAuthor', () async {
+    test('exploreStreamsProvider maps playbackUrl + MP4 fallbackVideoUrl cleanly', () async {
       final repo = _FeedTestRepository();
       final container = ProviderContainer(
         overrides: [postsRepositoryProvider.overrideWithValue(repo)],
@@ -255,6 +253,7 @@ void main() {
       final streams = container.read(exploreStreamsProvider);
       expect(streams.length, 1);
       expect(streams.first.videoAssetPath, 'https://cdn.tivoo.app/hls/vid_1/master.m3u8');
+      expect(streams.first.fallbackVideoUrl, 'https://cdn.tivoo.app/videos/vid_1/video.mp4');
       expect(streams.first.commentsCount, 2);
 
       container.read(exploreSearchProvider.notifier).state = 'nonexistent';
@@ -262,8 +261,8 @@ void main() {
     });
   });
 
-  group('ExploreScreen UI states', () {
-    testWidgets('shows error state with Retry button on failure and loads reels on Retry', (tester) async {
+  group('ExploreScreen single feed UI states', () {
+    testWidgets('shows single Reels screen without Following/For You tabs and recovers from error on Retry', (tester) async {
       final repo = _FeedTestRepository()..shouldFail = true;
       await tester.pumpWidget(
         ProviderScope(
@@ -282,13 +281,14 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
 
-      expect(find.text('Following'), findsOneWidget);
-      expect(find.text('For You'), findsOneWidget);
+      expect(find.text('Following'), findsNothing);
+      expect(find.text('For You'), findsNothing);
+      expect(find.text('Reels'), findsOneWidget);
       expect(find.text('Maya'), findsOneWidget);
       expect(repo.recordedViews, contains('vid_1'));
     });
 
-    testWidgets('switching to Following empty state shows Browse For You CTA', (tester) async {
+    testWidgets('tapping refresh icon loads updated server like count immediately', (tester) async {
       final repo = _FeedTestRepository();
       await tester.pumpWidget(
         ProviderScope(
@@ -298,18 +298,64 @@ void main() {
       );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('4'), findsOneWidget);
 
-      await tester.tap(find.text('Following'));
+      repo.forYouPosts[0] = repo.forYouPosts[0].copyWith(likes: 9);
+      await tester.tap(find.byTooltip('Refresh reels'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('9'), findsOneWidget);
+    });
+  });
 
-      expect(find.text('Nothing in Following yet'), findsOneWidget);
-      expect(find.text('Browse For You'), findsOneWidget);
+  group('CoverPickerDialog Instagram-style scrubber & gallery', () {
+    testWidgets('loads video frames, scrubs timestamp, and saves selected frame as cover file', (tester) async {
+      // Valid 1x1 transparent PNG bytes so Image.memory decodes cleanly in widget tests.
+      final png1x1 = base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=',
+      );
+      File? savedFile;
+      Uint8List? savedBytes;
 
-      await tester.tap(find.text('Browse For You'));
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => CoverPickerDialog.show(
+                  context,
+                  videoPath: '/tmp/sample_reel.mp4',
+                  videoDuration: const Duration(seconds: 7),
+                  frameLoader: (_, _) async => png1x1,
+                  onCoverSelected: (file, bytes, _) {
+                    savedFile = file;
+                    savedBytes = bytes;
+                  },
+                ),
+                child: const Text('open_cover'),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('open_cover'));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 200));
-      expect(find.text('Maya'), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 350));
+
+      expect(find.text('Edit Cover'), findsOneWidget);
+      expect(find.text('Choose a frame from video'), findsOneWidget);
+      expect(find.text('Add from Gallery'), findsOneWidget);
+      expect(find.byType(Slider), findsOneWidget);
+
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
+
+      expect(savedFile, isNotNull);
+      expect(savedBytes, isNotNull);
+      if (savedFile != null && savedFile!.existsSync()) {
+        savedFile!.deleteSync();
+      }
     });
   });
 }

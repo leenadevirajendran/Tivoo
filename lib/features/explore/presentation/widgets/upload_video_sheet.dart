@@ -12,6 +12,7 @@ import 'package:tivoo/features/explore/presentation/controllers/posts_controller
 import 'package:tivoo/features/home/presentation/controllers/home_controller.dart';
 import 'package:tivoo/features/profile/data/local_drafts_repository.dart';
 import 'package:tivoo/features/video_creator/presentation/screens/video_camera_screen.dart';
+import 'package:tivoo/features/video_creator/presentation/widgets/cover_picker_dialog.dart';
 
 const _gold = Color(0xFFFFC928);
 const _goldDeep = Color(0xFFFF9500);
@@ -39,6 +40,7 @@ class _UploadVideoSheetState extends ConsumerState<UploadVideoSheet> {
   final _caption = TextEditingController();
   File? _file;
   File? _thumb;
+  Uint8List? _thumbBytes;
   Duration? _duration;
   int? _width;
   int? _height;
@@ -91,6 +93,7 @@ class _UploadVideoSheetState extends ConsumerState<UploadVideoSheet> {
       _file = file;
       _fileBytes = bytes;
       _thumb = null;
+      _thumbBytes = null;
       _thumbLoading = true;
       _duration = null;
       _width = null;
@@ -117,7 +120,9 @@ class _UploadVideoSheetState extends ConsumerState<UploadVideoSheet> {
     final thumb = await VideoProcessor.thumbnail(file.path);
     if (mounted && _file == file) {
       setState(() {
-        _thumb = thumb;
+        if (_thumb == null && _thumbBytes == null) {
+          _thumb = thumb;
+        }
         _thumbLoading = false;
       });
     }
@@ -137,6 +142,7 @@ class _UploadVideoSheetState extends ConsumerState<UploadVideoSheet> {
       await ref.read(postsControllerProvider.notifier).upload(
             file,
             thumbnail: _thumb,
+            thumbnailBytes: _thumbBytes,
             caption: _caption.text.trim(),
             onProgress: (step, p) {
               if (mounted) {
@@ -417,48 +423,87 @@ class _UploadVideoSheetState extends ConsumerState<UploadVideoSheet> {
       padding: EdgeInsets.all(isSmall ? 8 : 10),
       child: Row(
         children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(12),
-            child: Container(
-              width: thumbW,
-              height: thumbH,
-              color: const Color(0xFF1B1B26),
-              child: (_thumb != null && !kIsWeb)
-                  ? Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        Image.file(_thumb!, fit: BoxFit.cover),
-                        const Center(child: Icon(Icons.play_circle_fill_rounded, color: Colors.white70, size: 32)),
-                      ],
-                    )
-                  : (_thumbLoading
-                      ? const Center(
-                          child: SizedBox(
-                            width: 24,
-                            height: 24,
-                            child: CircularProgressIndicator(strokeWidth: 2, color: _gold),
+          GestureDetector(
+            onTap: (_uploading || _file == null)
+                ? null
+                : () => CoverPickerDialog.show(
+                      context,
+                      videoFile: _file,
+                      currentCover: _thumb,
+                      currentCoverBytes: _thumbBytes,
+                      videoDuration: _duration ?? Duration.zero,
+                      onCoverSelected: (coverFile, bytes, _) {
+                        if (!mounted) return;
+                        setState(() {
+                          _thumb = coverFile;
+                          _thumbBytes = bytes;
+                        });
+                      },
+                    ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: Container(
+                width: thumbW,
+                height: thumbH,
+                color: const Color(0xFF1B1B26),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    if (_thumbBytes != null)
+                      Image.memory(_thumbBytes!, fit: BoxFit.cover)
+                    else if (_thumb != null && !kIsWeb)
+                      Image.file(_thumb!, fit: BoxFit.cover)
+                    else if (_thumbLoading)
+                      const Center(
+                        child: SizedBox(
+                          width: 24,
+                          height: 24,
+                          child: CircularProgressIndicator(strokeWidth: 2, color: _gold),
+                        ),
+                      )
+                    else
+                      Container(
+                        decoration: const BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: [Color(0xFF2B2240), Color(0xFF151421)],
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
                           ),
-                        )
-                      : Container(
-                          decoration: const BoxDecoration(
-                            gradient: LinearGradient(
-                              colors: [Color(0xFF2B2240), Color(0xFF151421)],
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
+                        ),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(Icons.video_camera_back_rounded, color: is4K ? _gold : Colors.white70, size: 28),
+                            const SizedBox(height: 4),
+                            Text(
+                              _qualityTag,
+                              style: TextStyle(color: is4K ? _gold : Colors.white, fontSize: 10, fontWeight: FontWeight.w700),
                             ),
+                          ],
+                        ),
+                      ),
+                    if (!_uploading)
+                      Positioned(
+                        left: 6,
+                        right: 6,
+                        bottom: 6,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(vertical: 4),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.72),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: _gold.withValues(alpha: 0.6), width: 0.8),
                           ),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(Icons.video_camera_back_rounded, color: is4K ? _gold : Colors.white70, size: 28),
-                              const SizedBox(height: 4),
-                              Text(
-                                _qualityTag,
-                                style: TextStyle(color: is4K ? _gold : Colors.white, fontSize: 10, fontWeight: FontWeight.w700),
-                              ),
-                            ],
+                          alignment: Alignment.center,
+                          child: const Text(
+                            'Edit Cover',
+                            style: TextStyle(color: _gold, fontSize: 10, fontWeight: FontWeight.w700),
                           ),
-                        )),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
             ),
           ),
           SizedBox(width: isSmall ? 10 : 14),

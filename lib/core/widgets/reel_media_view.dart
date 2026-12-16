@@ -8,11 +8,11 @@ import 'package:video_player/video_player.dart';
 import '../services/reel_video_manager.dart';
 import '../theme/app_colors.dart';
 
-/// Full-screen reel media: the cover (or a dark placeholder) until the video's first
-/// frame is ready, then the video. Playback is driven by [ReelVideoManager] and
-/// follows [isActive]. Without a video it just shows the cover.
+/// Full-screen reel media: renders cover thumbnail until video playback is ready,
+/// falls back from HLS to direct MP4 cleanly, and avoids blank/black frames on errors.
 class ReelMediaView extends StatefulWidget {
   final String? videoAssetPath;
+  final String? fallbackVideoUrl;
   final String? coverAssetPath;
   final String? coverImageUrl;
   final bool isActive;
@@ -20,6 +20,7 @@ class ReelMediaView extends StatefulWidget {
   const ReelMediaView({
     super.key,
     required this.videoAssetPath,
+    this.fallbackVideoUrl,
     this.coverAssetPath,
     this.coverImageUrl,
     this.isActive = true,
@@ -45,13 +46,21 @@ class _ReelMediaViewState extends State<ReelMediaView> {
   @override
   void didUpdateWidget(covariant ReelMediaView old) {
     super.didUpdateWidget(old);
-    if (old.isActive != widget.isActive || old.videoAssetPath != widget.videoAssetPath) _sync();
+    if (old.isActive != widget.isActive ||
+        old.videoAssetPath != widget.videoAssetPath ||
+        old.fallbackVideoUrl != widget.fallbackVideoUrl) {
+      _sync();
+    }
   }
 
   void _sync() {
     final path = _path;
     if (path == null) return;
-    widget.isActive ? _manager.play(path) : _manager.pause(path);
+    if (widget.isActive) {
+      _manager.play(path, fallbackPath: widget.fallbackVideoUrl);
+    } else {
+      _manager.pause(path);
+    }
   }
 
   @override
@@ -63,12 +72,15 @@ class _ReelMediaViewState extends State<ReelMediaView> {
       valueListenable: _manager.stateUpdates,
       builder: (context, _, _) {
         final controller = _manager.getController(path);
-        final ready = controller != null && _manager.isReady(path);
+        final hasError = _manager.hasError(path) || (controller?.value.hasError ?? false);
+        final ready = controller != null && _manager.isReady(path) && !hasError;
+
         return Stack(
           fit: StackFit.expand,
           children: [
-            if (!ready) _cover(),
-            if (ready) ...[
+            // Keep cover underneath so a hardware texture frame delay or playback error never flashes pure black.
+            _cover(),
+            if (ready)
               FittedBox(
                 fit: BoxFit.cover,
                 clipBehavior: Clip.hardEdge,
@@ -78,20 +90,26 @@ class _ReelMediaViewState extends State<ReelMediaView> {
                   child: VideoPlayer(controller),
                 ),
               ),
-            ],
-            if (widget.isActive && !ready && !_manager.hasError(path))
+            if (widget.isActive && !ready && !hasError)
               Center(
                 child: SizedBox(
                   width: 34,
                   height: 34,
-                  child: CircularProgressIndicator(strokeWidth: 2.5, color: AppColors.primaryYellow.withValues(alpha: 0.8)),
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.5,
+                    color: AppColors.primaryYellow.withValues(alpha: 0.85),
+                  ),
                 ),
               ),
-            if (widget.isActive && _manager.hasError(path))
+            if (widget.isActive && hasError)
               Center(
                 child: TextButton.icon(
-                  onPressed: () => _manager.retry(path),
-                  style: TextButton.styleFrom(backgroundColor: Colors.black54, foregroundColor: Colors.white),
+                  onPressed: () => _manager.retry(path, fallbackPath: widget.fallbackVideoUrl),
+                  style: TextButton.styleFrom(
+                    backgroundColor: Colors.black.withValues(alpha: 0.65),
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                  ),
                   icon: const Icon(Icons.refresh_rounded, color: AppColors.primaryYellow),
                   label: const Text('Tap to retry'),
                 ),

@@ -14,6 +14,7 @@ class ExploreStreamModel {
   final bool isLive;
   final bool isVerified;
   final String? videoAssetPath;
+  final String? fallbackVideoUrl;
   final bool isLiked;
   final bool allowDownloads;
   final int commentsCount;
@@ -32,6 +33,7 @@ class ExploreStreamModel {
     this.coverImageUrl,
     this.coverAssetPath,
     this.videoAssetPath,
+    this.fallbackVideoUrl,
     required this.viewersCount,
     this.diamondsCount = '0',
     this.isLive = true,
@@ -53,6 +55,7 @@ class ExploreStreamModel {
     String? coverImageUrl,
     String? coverAssetPath,
     String? videoAssetPath,
+    String? fallbackVideoUrl,
     String? viewersCount,
     String? diamondsCount,
     bool? isLive,
@@ -73,6 +76,7 @@ class ExploreStreamModel {
       coverImageUrl: coverImageUrl ?? this.coverImageUrl,
       coverAssetPath: coverAssetPath ?? this.coverAssetPath,
       videoAssetPath: videoAssetPath ?? this.videoAssetPath,
+      fallbackVideoUrl: fallbackVideoUrl ?? this.fallbackVideoUrl,
       viewersCount: viewersCount ?? this.viewersCount,
       diamondsCount: diamondsCount ?? this.diamondsCount,
       isLive: isLive ?? this.isLive,
