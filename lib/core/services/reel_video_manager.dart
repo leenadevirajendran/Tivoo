@@ -10,9 +10,12 @@ class ReelVideoManager {
   ReelVideoManager._internal();
   static final ReelVideoManager instance = ReelVideoManager._internal();
 
+  static const int _maxPoolSize = 2;
+
   final Map<String, VideoPlayerController> _pool = {};
   final Set<String> _inFlight = {};
   final Map<String, String> _fallbackRoutes = {};
+  final Set<String> _exhaustedPaths = {};
   final Map<String, VoidCallback> _errorListeners = {};
   String? _activePrimaryPath;
   String? _activeFallbackPath;
@@ -76,11 +79,13 @@ class ReelVideoManager {
       if (_activePrimaryPath == primaryPath &&
           _activeFallbackPath != null &&
           _activeFallbackPath!.isNotEmpty &&
-          resolvedPath != _activeFallbackPath) {
+          resolvedPath != _activeFallbackPath &&
+          !_exhaustedPaths.contains(_activeFallbackPath)) {
         _fallbackRoutes[primaryPath] = _activeFallbackPath!;
         play(primaryPath, fallbackPath: _activeFallbackPath);
         return;
       }
+      _exhaustedPaths.add(resolvedPath);
       if (_activePrimaryPath == primaryPath) {
         _hasError = true;
         _isLoading = false;
@@ -93,7 +98,7 @@ class ReelVideoManager {
   }
 
   void _evictOldestIfNeeded({String? keepKey}) {
-    if (_pool.length < 3) return;
+    if (_pool.length < _maxPoolSize) return;
     final activeResolved = _activePrimaryPath != null ? resolvePath(_activePrimaryPath!) : null;
     final candidates = _pool.keys
         .where((k) => k != activeResolved && k != _activePrimaryPath && k != keepKey)
@@ -173,6 +178,12 @@ class ReelVideoManager {
     _activeFallbackPath = fallbackPath;
 
     final resolved = resolvePath(videoPath);
+    if (_exhaustedPaths.contains(resolved)) {
+      _hasError = true;
+      _isLoading = false;
+      _notify();
+      return;
+    }
 
     // 1. Promote from pool if initialized cleanly
     final existing = _pool[resolved];
@@ -345,6 +356,9 @@ class ReelVideoManager {
     _hasError = false;
     final resolved = resolvePath(videoPath);
     _fallbackRoutes.remove(videoPath);
+    _exhaustedPaths.remove(videoPath);
+    _exhaustedPaths.remove(resolved);
+    if (fallbackPath != null) _exhaustedPaths.remove(fallbackPath);
     for (final k in <String>{videoPath, resolved}) {
       final old = _pool.remove(k);
       if (old != null) {
@@ -366,6 +380,7 @@ class ReelVideoManager {
     }
     _pool.clear();
     _fallbackRoutes.clear();
+    _exhaustedPaths.clear();
     _inFlight.clear();
     _isLoading = false;
     _hasError = false;

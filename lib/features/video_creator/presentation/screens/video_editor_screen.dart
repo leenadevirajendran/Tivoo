@@ -145,15 +145,22 @@ class _VideoEditorScreenState extends State<VideoEditorScreen> {
     }
   }
 
+  DateTime? _lastTrimSeekAt;
+
   void _onVideoTick() {
     final c = _controller;
     if (c == null || !c.value.isInitialized) return;
 
-    // Loop within trim boundaries
-    if (c.value.position >= _state.trimEnd) {
-      c.seekTo(_state.trimStart);
-    } else if (c.value.position < _state.trimStart) {
-      c.seekTo(_state.trimStart);
+    // Loop within trim boundaries only when range is valid, throttled to prevent seek loops
+    if (_state.trimEnd > _state.trimStart && _state.trimEnd.inMilliseconds > 200) {
+      final now = DateTime.now();
+      final canSeek = _lastTrimSeekAt == null ||
+          now.difference(_lastTrimSeekAt!).inMilliseconds >= 250;
+      if (canSeek &&
+          (c.value.position >= _state.trimEnd || c.value.position < _state.trimStart)) {
+        _lastTrimSeekAt = now;
+        c.seekTo(_state.trimStart);
+      }
     }
 
     if (mounted) setState(() {});

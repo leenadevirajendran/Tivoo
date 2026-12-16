@@ -34,9 +34,9 @@ class MainNavigationScreen extends ConsumerWidget {
       backgroundColor: Colors.transparent,
       body: Stack(
         children: [
-          // Global Ultra-attractive Luxury Atmosphere Background
+          // Global Luxury Atmosphere Background (keep video off so hardware decoders stay free for Reels/Live)
           const Positioned.fill(
-            child: LuxuryAtmosphereBackground(),
+            child: LuxuryAtmosphereBackground(showBackgroundVideo: false),
           ),
 
           // Current Page

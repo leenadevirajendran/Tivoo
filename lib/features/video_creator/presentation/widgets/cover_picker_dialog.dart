@@ -68,13 +68,14 @@ class CoverPickerDialog extends StatefulWidget {
 }
 
 class _CoverPickerDialogState extends State<CoverPickerDialog> {
-  static const int _filmstripCount = 7;
+  static const int _filmstripCount = 5;
 
   File? _selectedFile;
   Uint8List? _selectedBytes;
   String? _selectedPath;
 
   bool _loadingFrames = false;
+  bool _extractingScrub = false;
   bool _saving = false;
   bool _pickedFromGallery = false;
   int _durationMs = 0;
@@ -183,16 +184,21 @@ class _CoverPickerDialogState extends State<CoverPickerDialog> {
     }
 
     _scrubDebounce?.cancel();
-    _scrubDebounce = Timer(const Duration(milliseconds: 160), () async {
+    _scrubDebounce = Timer(const Duration(milliseconds: 260), () async {
       final vPath = _resolvedVideoPath;
-      if (vPath == null || !mounted || kIsWeb) return;
-      final hiRes = await _extractFrame(vPath, ms.round(), quality: 80);
-      if (mounted && hiRes != null && hiRes.isNotEmpty && !_pickedFromGallery) {
-        setState(() {
-          _selectedBytes = hiRes;
-          _selectedFile = null;
-          _selectedPath = null;
-        });
+      if (vPath == null || !mounted || kIsWeb || _extractingScrub) return;
+      _extractingScrub = true;
+      try {
+        final hiRes = await _extractFrame(vPath, ms.round(), quality: 80);
+        if (mounted && hiRes != null && hiRes.isNotEmpty && !_pickedFromGallery) {
+          setState(() {
+            _selectedBytes = hiRes;
+            _selectedFile = null;
+            _selectedPath = null;
+          });
+        }
+      } finally {
+        _extractingScrub = false;
       }
     });
   }
