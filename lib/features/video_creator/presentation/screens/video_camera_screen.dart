@@ -1018,11 +1018,19 @@ class _VideoCameraScreenState extends State<VideoCameraScreen>
                       ),
                       child: ClipRRect(
                         borderRadius: BorderRadius.circular(12),
-                        child: Image.asset(
-                          AppAssets.status1,
-                          fit: BoxFit.cover,
-                          cacheWidth: 100,
-                          cacheHeight: 100,
+                        child: Container(
+                          decoration: const BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: [Color(0xFF42206B), Color(0xFF1A162D)],
+                            ),
+                          ),
+                          child: const Icon(
+                            Icons.photo_library_rounded,
+                            color: Colors.white,
+                            size: 22,
+                          ),
                         ),
                       ),
                     ),
@@ -1223,9 +1231,33 @@ class _VideoCameraScreenState extends State<VideoCameraScreen>
         ColorFiltered(
           colorFilter: filter ??
               const ColorFilter.mode(Colors.transparent, BlendMode.multiply),
-          child: Image.asset(
-            _cameraIndex == 0 ? AppAssets.status1 : AppAssets.status2,
-            fit: BoxFit.cover,
+          child: Container(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: _cameraIndex == 0
+                    ? const [Color(0xFF1D1135), Color(0xFF0E1426), Color(0xFF28123F)]
+                    : const [Color(0xFF261233), Color(0xFF14182B), Color(0xFF33184A)],
+              ),
+            ),
+            child: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    _cameraIndex == 0 ? Icons.videocam_rounded : Icons.face_retouching_natural_rounded,
+                    color: Colors.white.withValues(alpha: 0.25),
+                    size: 64,
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    'Camera preview unavailable on this device',
+                    style: TextStyle(color: Colors.white.withValues(alpha: 0.45), fontSize: 12),
+                  ),
+                ],
+              ),
+            ),
           ),
         ),
         Container(

@@ -1,38 +1,19 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/services/reel_video_manager.dart';
-import '../../../../core/utils/responsive.dart';
+import '../../../../core/theme/app_colors.dart';
 import '../../../home/presentation/controllers/home_controller.dart';
 import '../../domain/models/explore_stream_model.dart';
-import '../../domain/models/video_post.dart';
 import '../controllers/explore_controller.dart';
 import '../controllers/posts_controller.dart';
 import '../widgets/explore_header.dart';
-import '../widgets/upload_video_sheet.dart';
 import '../widgets/explore_reel_card.dart';
+import '../widgets/upload_video_sheet.dart';
 
-ExploreStreamModel _postToExploreModel(VideoPost post) {
-  final avatarIsAsset = post.authorAvatar.startsWith('assets/');
-  return ExploreStreamModel(
-    id: post.id,
-    streamerName: post.authorName,
-    category: 'Video',
-    subCategory: post.caption.isNotEmpty ? post.caption : '@${post.authorUsername}',
-    avatarAssetPath: avatarIsAsset ? post.authorAvatar : null,
-    avatarUrl: avatarIsAsset || post.authorAvatar.isEmpty ? null : post.authorAvatar,
-    coverImageUrl: post.thumbnailUrl,
-    videoAssetPath: post.videoUrl,
-    viewersCount: post.formattedViews,
-    diamondsCount: '${post.likes}',
-    isLive: false,
-    isVerified: false,
-    allowDownloads: post.allowDownloads,
-    post: post,
-  );
-}
-
-/// Explore tab: full-screen vertical video feed (uploaded videos first, then demo videos).
+/// Vertical full-screen Reels feed backed by live backend feeds (`For You` / `Following`).
 class ExploreScreen extends ConsumerStatefulWidget {
   const ExploreScreen({super.key});
 
@@ -41,155 +22,328 @@ class ExploreScreen extends ConsumerStatefulWidget {
 }
 
 class _ExploreScreenState extends ConsumerState<ExploreScreen> {
-  final _pageController = PageController();
-  int _currentIndex = 0;
+  final PageController _pages = PageController();
+  final Set<String> _recordedViewIds = <String>{};
+  Timer? _searchDebounce;
+  int _currentPage = 0;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _onPageSettled(0));
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final feed = ref.read(exploreStreamsProvider);
+      if (feed.isNotEmpty) {
+        _prewarmWindow(0, feed);
+        _markViewIfNeeded(feed[0]);
+      }
+    });
   }
 
   @override
   void dispose() {
-    _pageController.dispose();
+    _searchDebounce?.cancel();
+    _pages.dispose();
+    ReelVideoManager.instance.pauseAll();
     super.dispose();
   }
 
-  /// Uploaded posts first (newest first), then the demo videos; both follow the search.
-  List<ExploreStreamModel> _feed() {
-    final query = ref.read(exploreSearchProvider).trim().toLowerCase();
-    final posts = ref
-        .read(postsControllerProvider)
-        .posts
-        .where(
-          (p) =>
-              query.isEmpty ||
-              p.caption.toLowerCase().contains(query) ||
-              p.authorName.toLowerCase().contains(query) ||
-              p.authorUsername.toLowerCase().contains(query),
-        );
-    return posts.map(_postToExploreModel).toList();
+  void _prewarmWindow(int center, List<ExploreStreamModel> feed) {
+    final m = ReelVideoManager.instance;
+    if (center - 1 >= 0 && feed[center - 1].videoAssetPath != null) {
+      m.prewarm(feed[center - 1].videoAssetPath!);
+    }
+    if (center + 1 < feed.length && feed[center + 1].videoAssetPath != null) {
+      m.prewarm(feed[center + 1].videoAssetPath!);
+    }
   }
 
-  /// Plays the visible video and warms up its neighbours for instant swiping.
-  void _onPageSettled(int index) {
+  void _markViewIfNeeded(ExploreStreamModel item) {
+    if (item.post == null) return;
+    if (_recordedViewIds.add(item.id)) {
+      ref.read(postsControllerProvider.notifier).recordView(item.id);
+    }
+  }
+
+  void _onPageSettled(int index, List<ExploreStreamModel> feed) {
+    if (index < 0 || index >= feed.length) return;
+    setState(() => _currentPage = index);
+    _prewarmWindow(index, feed);
+    _markViewIfNeeded(feed[index]);
+
+    if (index >= feed.length - 3) {
+      final q = ref.read(exploreSearchProvider).trim();
+      ref.read(postsControllerProvider.notifier).loadMore(query: q.isEmpty ? null : q);
+    }
+  }
+
+  void _jumpToTop() {
+    _currentPage = 0;
+    if (_pages.hasClients) {
+      _pages.jumpToPage(0);
+    }
+  }
+
+  void _onSearchChanged(String raw) {
+    ref.read(exploreSearchProvider.notifier).state = raw;
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 350), () {
+      if (!mounted) return;
+      final q = raw.trim();
+      _jumpToTop();
+      ref.read(postsControllerProvider.notifier).refresh(query: q.isEmpty ? null : q);
+    });
+  }
+
+  Future<void> _onFeedChanged(String feedType) async {
+    final q = ref.read(exploreSearchProvider).trim();
+    _jumpToTop();
+    await ref
+        .read(postsControllerProvider.notifier)
+        .switchFeed(feedType, query: q.isEmpty ? null : q);
     if (!mounted) return;
-    final feed = _feed();
-    if (index >= feed.length) return;
-    final manager = ReelVideoManager.instance;
-    manager.play(feed[index].videoAssetPath!);
-    for (final i in [index + 1, index - 1]) {
-      if (i >= 0 && i < feed.length) manager.prewarm(feed[i].videoAssetPath!);
+    final feed = ref.read(exploreStreamsProvider);
+    if (feed.isNotEmpty) {
+      _prewarmWindow(0, feed);
+      _markViewIfNeeded(feed[0]);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    // Resume playback and fetch latest reels when coming back to the Explore tab.
+    final isVisibleTab = !Navigator.of(context).canPop()
+        ? ref.watch(bottomNavIndexProvider) == 0
+        : true;
+
     ref.listen<int>(bottomNavIndexProvider, (prev, next) {
-      if (next == 0 && prev != 0) {
-        ref.read(postsControllerProvider.notifier).refresh();
-        _onPageSettled(_currentIndex);
+      if (!mounted || Navigator.of(context).canPop()) return;
+      if (next == 0) {
+        final q = ref.read(exploreSearchProvider).trim();
+        ref.read(postsControllerProvider.notifier).refresh(query: q.isEmpty ? null : q);
+        final feed = ref.read(exploreStreamsProvider);
+        if (feed.isNotEmpty) {
+          _prewarmWindow(_currentPage.clamp(0, feed.length - 1), feed);
+        }
+      } else {
+        ReelVideoManager.instance.pauseAll();
       }
     });
-    // A new upload lands at the top of the feed: restart playback on the visible page.
-    ref.listen<PostsState>(postsControllerProvider, (prev, next) {
-      if (prev?.posts.length != next.posts.length && ref.read(bottomNavIndexProvider) == 0) {
-        WidgetsBinding.instance.addPostFrameCallback((_) => _onPageSettled(_currentIndex));
+
+    ref.listen<List<ExploreStreamModel>>(exploreStreamsProvider, (prev, next) {
+      if (!mounted) return;
+      if (next.isNotEmpty && _currentPage >= next.length) {
+        setState(() => _currentPage = next.length - 1);
+      }
+      if ((prev == null || prev.isEmpty) && next.isNotEmpty && isVisibleTab) {
+        _prewarmWindow(0, next);
+        _markViewIfNeeded(next[0]);
       }
     });
-    ref.watch(postsControllerProvider);
-    ref.watch(exploreStreamsProvider);
-    final feed = _feed();
+
+    final postsState = ref.watch(postsControllerProvider);
+    final feed = ref.watch(exploreStreamsProvider);
+    final searchQuery = ref.watch(exploreSearchProvider);
+    final safeCurrent = feed.isEmpty ? 0 : _currentPage.clamp(0, feed.length - 1);
+    final canPop = Navigator.of(context).canPop();
+    final mq = MediaQuery.of(context);
 
     return Scaffold(
       backgroundColor: Colors.black,
-      body: Stack(
-        children: [
-          Positioned.fill(
-            child: feed.isEmpty
-                ? _EmptyState(onClear: () => ref.read(exploreSearchProvider.notifier).state = '')
-                : RefreshIndicator(
-                    color: const Color(0xFFFF2A85),
-                    backgroundColor: const Color(0xFF131526),
-                    onRefresh: () async {
-                      await ref.read(postsControllerProvider.notifier).refresh();
-                    },
-                    child: PageView.builder(
-                      controller: _pageController,
-                      scrollDirection: Axis.vertical,
-                      physics: const AlwaysScrollableScrollPhysics(),
-                      itemCount: feed.length,
-                      onPageChanged: (i) {
-                        setState(() => _currentIndex = i);
-                        _onPageSettled(i);
-                      },
-                      itemBuilder: (context, i) => Center(
-                        child: ConstrainedBox(
-                          constraints: BoxConstraints(maxWidth: context.isTablet ? 480 : double.infinity),
-                          child: ExploreReelCard(key: ValueKey(feed[i].id), stream: feed[i], isActive: i == _currentIndex),
-                        ),
-                      ),
-                    ),
-                  ),
-          ),
-          if (Navigator.of(context).canPop())
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              child: SafeArea(
-                bottom: false,
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 480),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              _buildBody(postsState, feed, searchQuery, safeCurrent, isVisibleTab),
+              Positioned(
+                top: mq.padding.top + 6,
+                left: 0,
+                right: 0,
                 child: ExploreHeader(
-                  onBackTap: () => Navigator.of(context).pop(),
+                  onBack: canPop ? () => Navigator.of(context).pop() : null,
+                  activeFeedType: postsState.activeFeedType,
+                  onFeedChanged: _onFeedChanged,
+                  searchQuery: searchQuery,
+                  onSearchChanged: _onSearchChanged,
+                  onUpload: () => UploadVideoSheet.show(context),
                 ),
               ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBody(
+    PostsState postsState,
+    List<ExploreStreamModel> feed,
+    String searchQuery,
+    int safeCurrent,
+    bool isVisibleTab,
+  ) {
+    if (postsState.isLoading && feed.isEmpty) {
+      return const Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            CircularProgressIndicator(color: AppColors.primaryYellow),
+            SizedBox(height: 14),
+            Text(
+              'Loading reels...',
+              style: TextStyle(color: Colors.white70, fontSize: 13.5),
             ),
-        ],
+          ],
+        ),
+      );
+    }
+
+    if (postsState.loadError != null && feed.isEmpty) {
+      return _FeedMessageState(
+        icon: Icons.wifi_off_rounded,
+        title: 'Could not load reels',
+        message: postsState.loadError!,
+        actionLabel: 'Retry',
+        onAction: () {
+          final q = searchQuery.trim();
+          ref.read(postsControllerProvider.notifier).refresh(query: q.isEmpty ? null : q);
+        },
+      );
+    }
+
+    if (feed.isEmpty) {
+      if (searchQuery.trim().isNotEmpty) {
+        return _FeedMessageState(
+          icon: Icons.search_off_rounded,
+          title: 'No reels match "${searchQuery.trim()}"',
+          message: 'Try another keyword, creator name, or hashtag.',
+          actionLabel: 'Clear search',
+          onAction: () => _onSearchChanged(''),
+        );
+      }
+      if (postsState.activeFeedType == 'following') {
+        return _FeedMessageState(
+          icon: Icons.group_outlined,
+          title: 'Nothing in Following yet',
+          message: 'Follow creators to see their latest reels here.',
+          actionLabel: 'Browse For You',
+          onAction: () => _onFeedChanged('for_you'),
+        );
+      }
+      return _FeedMessageState(
+        icon: Icons.video_library_outlined,
+        title: 'No reels yet',
+        message: 'Be the first to share a reel with Tivoo!',
+        actionLabel: 'Upload reel',
+        onAction: () => UploadVideoSheet.show(context),
+        secondaryLabel: 'Refresh',
+        onSecondary: () => ref.read(postsControllerProvider.notifier).refresh(),
+      );
+    }
+
+    return RefreshIndicator(
+      color: AppColors.primaryYellow,
+      backgroundColor: const Color(0xFF141824),
+      onRefresh: () async {
+        final q = searchQuery.trim();
+        await ref.read(postsControllerProvider.notifier).refresh(query: q.isEmpty ? null : q);
+      },
+      child: PageView.builder(
+        controller: _pages,
+        scrollDirection: Axis.vertical,
+        itemCount: feed.length,
+        onPageChanged: (index) => _onPageSettled(index, feed),
+        itemBuilder: (context, index) => ExploreReelCard(
+          key: ValueKey(feed[index].id),
+          stream: feed[index],
+          isActive: isVisibleTab && index == safeCurrent,
+        ),
       ),
     );
   }
 }
 
-class _EmptyState extends StatelessWidget {
-  final VoidCallback onClear;
-  const _EmptyState({required this.onClear});
+class _FeedMessageState extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String message;
+  final String actionLabel;
+  final VoidCallback onAction;
+  final String? secondaryLabel;
+  final VoidCallback? onSecondary;
+
+  const _FeedMessageState({
+    required this.icon,
+    required this.title,
+    required this.message,
+    required this.actionLabel,
+    required this.onAction,
+    this.secondaryLabel,
+    this.onSecondary,
+  });
 
   @override
   Widget build(BuildContext context) {
     return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(Icons.videocam_outlined, color: Color(0xFFFFD600), size: 56),
-          const SizedBox(height: 16),
-          const Text(
-            'No Reels Yet',
-            style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(height: 8),
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 40),
-            child: Text(
-              'Be the first to share a moment! Record or upload a video directly to TiVOO.',
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 28),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 68,
+              height: 68,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: Colors.white.withValues(alpha: 0.06),
+                border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
+              ),
+              child: Icon(icon, color: AppColors.primaryYellow, size: 32),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              title,
               textAlign: TextAlign.center,
-              style: TextStyle(color: Colors.white60, fontSize: 13),
+              style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w700),
             ),
-          ),
-          const SizedBox(height: 20),
-          ElevatedButton.icon(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFFFFD600),
-              foregroundColor: Colors.black,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+            const SizedBox(height: 6),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Colors.white60, fontSize: 13.5, height: 1.4),
             ),
-            onPressed: () => UploadVideoSheet.show(context),
-            icon: const Icon(Icons.add_circle_outline, size: 20),
-            label: const Text('Create First Reel', style: TextStyle(fontWeight: FontWeight.bold)),
-          ),
-        ],
+            const SizedBox(height: 20),
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              alignment: WrapAlignment.center,
+              children: [
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primaryYellow,
+                    foregroundColor: Colors.black,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                  ),
+                  onPressed: onAction,
+                  child: Text(actionLabel, style: const TextStyle(fontWeight: FontWeight.w700)),
+                ),
+                if (secondaryLabel != null && onSecondary != null)
+                  OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.white,
+                      side: const BorderSide(color: Colors.white24),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+                      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                    ),
+                    onPressed: onSecondary,
+                    child: Text(secondaryLabel!),
+                  ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }

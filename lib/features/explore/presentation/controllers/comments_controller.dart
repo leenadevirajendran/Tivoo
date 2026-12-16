@@ -5,87 +5,237 @@ import '../../../auth/presentation/controllers/auth_controller.dart';
 import '../../../profile/presentation/controllers/profile_controller.dart';
 import '../../data/posts_repository.dart';
 import '../../domain/models/post_comment.dart';
+import 'posts_controller.dart';
 
-/// Real-time Comments controller for an Explore video post (keyed by video ID).
-/// Synchronizes directly with the MySQL database via FastAPI comments APIs.
-class CommentsController extends StateNotifier<List<PostComment>> {
+class CommentsState {
+  final List<PostComment> comments;
+  final bool isLoading;
+  final bool isSubmitting;
+  final String? errorMessage;
+
+  const CommentsState({
+    this.comments = const [],
+    this.isLoading = false,
+    this.isSubmitting = false,
+    this.errorMessage,
+  });
+
+  CommentsState copyWith({
+    List<PostComment>? comments,
+    bool? isLoading,
+    bool? isSubmitting,
+    String? errorMessage,
+    bool clearError = false,
+  }) {
+    return CommentsState(
+      comments: comments ?? this.comments,
+      isLoading: isLoading ?? this.isLoading,
+      isSubmitting: isSubmitting ?? this.isSubmitting,
+      errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
+    );
+  }
+}
+
+/// Real-time Comments controller for a VideoPost (keyed by `(videoId, allowComments)`).
+/// Synchronizes list, create, reply, like, and delete with MySQL via FastAPI.
+class CommentsController extends StateNotifier<CommentsState> {
   final Ref _ref;
   final String itemId;
-  final PostsRepository _repo = PostsRepository.create();
+  final PostsRepository _repo;
 
-  CommentsController(this._ref, this.itemId, {required bool seed}) : super(const []) {
+  CommentsController(this._ref, this.itemId, this._repo)
+      : super(const CommentsState(isLoading: true)) {
     loadRealComments();
   }
 
+  Future<String?> _resolveToken() async {
+    final token = _ref.read(authControllerProvider).accessToken;
+    if (token != null && token.isNotEmpty) return token;
+    return SessionStorage.getAccessToken();
+  }
+
+  String? _resolveCurrentUserId() {
+    final authId = _ref.read(authControllerProvider).currentUser?.id;
+    if (authId != null && authId.isNotEmpty) return authId;
+    final profileId = _ref.read(profileControllerProvider).profile.id;
+    return profileId.isNotEmpty ? profileId : null;
+  }
+
   Future<void> loadRealComments() async {
+    state = state.copyWith(isLoading: true, clearError: true);
     try {
-      String? token = _ref.read(authControllerProvider).accessToken;
-      if (token == null || token.isEmpty) {
-        token = await SessionStorage.getAccessToken();
-      }
-      final currentUserId = _ref.read(authControllerProvider).currentUser?.id;
+      final token = await _resolveToken();
+      final currentUserId = _resolveCurrentUserId();
       final serverComments = await _repo.fetchComments(
         itemId,
         token: token,
         currentUserId: currentUserId,
       );
-      state = serverComments;
-    } catch (_) {}
+      if (!mounted) return;
+      state = state.copyWith(
+        comments: serverComments,
+        isLoading: false,
+        clearError: true,
+      );
+      _ref
+          .read(postsControllerProvider.notifier)
+          .setCommentsCount(itemId, serverComments.length);
+    } catch (e) {
+      if (!mounted) return;
+      state = state.copyWith(
+        isLoading: false,
+        errorMessage: PostsController.formatError(e),
+      );
+    }
   }
 
-  Future<void> add(String text) async {
+  /// Adds a comment or reply and returns null on success or a readable error message.
+  Future<String?> add(String text, {String? parentCommentId}) async {
     final trimmed = text.trim();
-    if (trimmed.isEmpty) return;
+    if (trimmed.isEmpty) return null;
+
+    final token = await _resolveToken();
+    if (token == null || token.isEmpty) {
+      return 'Please log in to post a comment.';
+    }
 
     final profile = _ref.read(profileControllerProvider).profile;
     final tempId = 'temp_${DateTime.now().microsecondsSinceEpoch}';
 
-    // Optimistic UI insert
-    final optimisticComment = PostComment(
+    final optimistic = PostComment(
       id: tempId,
-      authorName: profile.username.isNotEmpty ? profile.username : 'You',
+      authorName: profile.username.isNotEmpty
+          ? profile.username
+          : (profile.name.isNotEmpty ? profile.name : 'You'),
       authorAvatar: profile.avatarUrl,
       text: trimmed,
       createdAt: DateTime.now(),
       isMine: true,
+      parentCommentId: parentCommentId,
     );
-    state = [optimisticComment, ...state];
+
+    state = state.copyWith(
+      comments: [optimistic, ...state.comments],
+      isSubmitting: true,
+      clearError: true,
+    );
 
     try {
-      String? token = _ref.read(authControllerProvider).accessToken;
-      if (token == null || token.isEmpty) {
-        token = await SessionStorage.getAccessToken();
-      }
-      final currentUserId = _ref.read(authControllerProvider).currentUser?.id;
+      final currentUserId = _resolveCurrentUserId();
       final realComment = await _repo.addComment(
         itemId,
         trimmed,
+        parentCommentId: parentCommentId,
         token: token,
         currentUserId: currentUserId,
       );
-
-      // Replace optimistic comment with confirmed server comment
-      state = [
-        for (final c in state)
+      if (!mounted) return null;
+      final updated = [
+        for (final c in state.comments)
           if (c.id == tempId) realComment else c,
       ];
-    } catch (_) {
-      // Keep optimistic or reload
-      loadRealComments();
+      state = state.copyWith(comments: updated, isSubmitting: false);
+      _ref
+          .read(postsControllerProvider.notifier)
+          .setCommentsCount(itemId, updated.length);
+      return null;
+    } catch (e) {
+      if (!mounted) return PostsController.formatError(e);
+      state = state.copyWith(
+        comments: state.comments.where((c) => c.id != tempId).toList(),
+        isSubmitting: false,
+      );
+      return PostsController.formatError(e);
     }
   }
 
-  void toggleLike(String id) {
-    state = [
-      for (final c in state)
-        if (c.id == id) c.copyWith(isLiked: !c.isLiked, likes: c.likes + (c.isLiked ? -1 : 1)) else c,
-    ];
+  /// Toggles comment like via POST /api/comments/{commentId}/like with optimistic UI
+  /// and server reconciliation. Returns null on success or error message on failure.
+  Future<String?> toggleLike(String id) async {
+    if (id.startsWith('temp_')) return null;
+    final token = await _resolveToken();
+    if (token == null || token.isEmpty) {
+      return 'Please log in to like comments.';
+    }
+
+    final idx = state.comments.indexWhere((c) => c.id == id);
+    if (idx < 0) return null;
+    final previous = state.comments[idx];
+    final optimisticLiked = !previous.isLiked;
+    final optimisticLikes =
+        (previous.likes + (optimisticLiked ? 1 : -1)).clamp(0, 1 << 30);
+
+    _replaceComment(
+      previous.copyWith(isLiked: optimisticLiked, likes: optimisticLikes),
+    );
+
+    try {
+      final res = await _repo.toggleCommentLike(id, token: token);
+      if (!mounted) return null;
+      final serverLiked = res['isLiked'] == true || res['liked'] == true;
+      final serverLikes = (res['likesCount'] as num?)?.toInt() ??
+          (res['likes'] as num?)?.toInt();
+      _replaceComment(
+        previous.copyWith(
+          isLiked: serverLiked,
+          likes: serverLikes ?? optimisticLikes,
+        ),
+      );
+      return null;
+    } catch (e) {
+      if (mounted) _replaceComment(previous);
+      return PostsController.formatError(e);
+    }
   }
 
-  void delete(String id) => state = state.where((c) => c.id != id).toList();
+  /// Deletes a comment via DELETE /api/comments/{commentId} with rollback on error.
+  Future<String?> delete(String id) async {
+    if (id.startsWith('temp_')) {
+      state = state.copyWith(
+        comments: state.comments.where((c) => c.id != id).toList(),
+      );
+      return null;
+    }
+    final token = await _resolveToken();
+    if (token == null || token.isEmpty) {
+      return 'Please log in to delete comments.';
+    }
+
+    final prevComments = state.comments;
+    final nextComments = prevComments.where((c) => c.id != id).toList();
+    state = state.copyWith(comments: nextComments);
+
+    try {
+      await _repo.deleteComment(id, token: token);
+      if (!mounted) return null;
+      _ref
+          .read(postsControllerProvider.notifier)
+          .setCommentsCount(itemId, nextComments.length);
+      return null;
+    } catch (e) {
+      if (mounted) {
+        state = state.copyWith(comments: prevComments);
+      }
+      return PostsController.formatError(e);
+    }
+  }
+
+  void _replaceComment(PostComment updated) {
+    state = state.copyWith(
+      comments: [
+        for (final c in state.comments)
+          if (c.id == updated.id) updated else c,
+      ],
+    );
+  }
 }
 
-/// Arguments: (item id, whether to add sample comments).
-final commentsProvider = StateNotifierProvider.family<CommentsController, List<PostComment>, (String, bool)>(
-  (ref, args) => CommentsController(ref, args.$1, seed: args.$2),
-);
+/// Arguments: `(videoId, isReelOwnerOrLegacySeedFlag)`.
+final commentsProvider =
+    StateNotifierProvider.family<CommentsController, CommentsState, (String, bool)>(
+      (ref, args) => CommentsController(
+        ref,
+        args.$1,
+        ref.watch(postsRepositoryProvider),
+      ),
+    );

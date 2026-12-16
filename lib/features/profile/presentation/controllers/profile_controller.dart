@@ -121,19 +121,12 @@ class ProfileController extends StateNotifier<ProfileState> {
   VideoPost _parseVideoPost(Map<String, dynamic> raw) {
     final post = VideoPost.fromJson(raw);
     final thumb = _absolutizeUrl(post.thumbnailUrl ?? '');
-    return VideoPost(
-      id: post.id,
-      authorId: post.authorId,
-      authorName: post.authorName,
-      authorUsername: post.authorUsername,
+    final hls = _absolutizeUrl(post.hlsUrl ?? '');
+    return post.copyWith(
       authorAvatar: _absolutizeUrl(post.authorAvatar),
       videoUrl: _absolutizeUrl(post.videoUrl),
+      hlsUrl: hls.isEmpty ? null : hls,
       thumbnailUrl: thumb.isEmpty ? null : thumb,
-      caption: post.caption,
-      createdAt: post.createdAt,
-      likes: post.likes,
-      views: post.views,
-      allowDownloads: post.allowDownloads,
     );
   }
 
@@ -193,10 +186,18 @@ class ProfileController extends StateNotifier<ProfileState> {
   Future<List<ProfileMediaPost>> fetchUserPosts(String userId) async {
     if (userId.trim().isEmpty) return const [];
     try {
+      final token = await _resolveToken();
       final postsUrl =
-          Uri.parse('${ApiConfig.baseUrl}/api/videos?author_id=$userId');
+          Uri.parse('${ApiConfig.baseUrl}/api/videos?author_id=${Uri.encodeComponent(userId)}');
       final postsRes = await _httpClient
-          .get(postsUrl)
+          .get(
+            postsUrl,
+            headers: {
+              'Content-Type': 'application/json',
+              if (token != null && token.isNotEmpty)
+                'Authorization': 'Bearer $token',
+            },
+          )
           .timeout(const Duration(seconds: 10));
       if (postsRes.statusCode == 200) {
         final postsData = jsonDecode(postsRes.body);

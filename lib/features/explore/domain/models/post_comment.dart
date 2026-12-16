@@ -3,13 +3,14 @@ class PostComment {
   final String id;
   final String authorName;
 
-  /// Asset path, file path or URL.
+  /// URL of the commenter's avatar (empty when none).
   final String authorAvatar;
   final String text;
   final DateTime createdAt;
   final int likes;
   final bool isLiked;
   final bool isMine;
+  final String? parentCommentId;
 
   const PostComment({
     required this.id,
@@ -20,39 +21,69 @@ class PostComment {
     this.likes = 0,
     this.isLiked = false,
     this.isMine = false,
+    this.parentCommentId,
   });
 
-  factory PostComment.fromJson(Map<String, dynamic> json, {String? currentUserId, String? baseUrl}) {
+  factory PostComment.fromJson(
+    Map<String, dynamic> json, {
+    String? currentUserId,
+    String? baseUrl,
+  }) {
     final uid = json['userId']?.toString() ?? '';
     var avatar = json['authorAvatar']?.toString() ?? '';
     if (baseUrl != null && avatar.startsWith('/')) {
       avatar = '$baseUrl$avatar';
     }
+    final handle = json['authorUsername']?.toString().trim() ?? '';
+    final name = json['authorName']?.toString().trim() ?? '';
+    final fullName = json['authorFullName']?.toString().trim() ?? '';
+    final resolvedAuthor = name.isNotEmpty
+        ? name
+        : (handle.isNotEmpty
+            ? handle
+            : (fullName.isNotEmpty ? fullName : 'Tivoo user'));
+
+    final serverLikes =
+        (json['likes'] as num?)?.toInt() ??
+        (json['likesCount'] as num?)?.toInt() ??
+        0;
+    final serverLiked = json['isLiked'] == true || json['liked'] == true;
+    final mine =
+        json['isMine'] == true ||
+        (currentUserId != null && currentUserId.isNotEmpty && uid == currentUserId);
+
     return PostComment(
       id: json['id']?.toString() ?? '',
-      authorName: (json['authorUsername']?.toString().isNotEmpty == true)
-          ? json['authorUsername'].toString()
-          : (json['authorName']?.toString() ?? 'User'),
+      authorName: resolvedAuthor,
       authorAvatar: avatar,
       text: json['text']?.toString() ?? '',
       createdAt: json['createdAt'] != null
-          ? (DateTime.tryParse(json['createdAt'].toString())?.toLocal() ?? DateTime.now())
+          ? (DateTime.tryParse(json['createdAt'].toString())?.toLocal() ??
+              DateTime.now())
           : DateTime.now(),
-      likes: (json['likesCount'] as num?)?.toInt() ?? 0,
-      isLiked: json['liked'] == true,
-      isMine: currentUserId != null && currentUserId.isNotEmpty && uid == currentUserId,
+      likes: serverLikes,
+      isLiked: serverLiked,
+      isMine: mine,
+      parentCommentId: json['parentCommentId']?.toString(),
     );
   }
 
-  PostComment copyWith({int? likes, bool? isLiked}) => PostComment(
-    id: id,
+  PostComment copyWith({
+    String? id,
+    int? likes,
+    bool? isLiked,
+    bool? isMine,
+    String? parentCommentId,
+  }) => PostComment(
+    id: id ?? this.id,
     authorName: authorName,
     authorAvatar: authorAvatar,
     text: text,
     createdAt: createdAt,
     likes: likes ?? this.likes,
     isLiked: isLiked ?? this.isLiked,
-    isMine: isMine,
+    isMine: isMine ?? this.isMine,
+    parentCommentId: parentCommentId ?? this.parentCommentId,
   );
 
   /// Instagram-style age: "now", "5m", "3h", "2d", "4w".

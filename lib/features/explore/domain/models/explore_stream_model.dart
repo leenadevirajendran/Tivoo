@@ -16,8 +16,10 @@ class ExploreStreamModel {
   final String? videoAssetPath;
   final bool isLiked;
   final bool allowDownloads;
+  final int commentsCount;
+  final bool isFollowingAuthor;
 
-  /// Set when this item is a user-uploaded video rather than a demo live stream.
+  /// Set when this item is a backend/uploaded video post.
   final VideoPost? post;
 
   const ExploreStreamModel({
@@ -36,6 +38,8 @@ class ExploreStreamModel {
     this.isVerified = true,
     this.isLiked = false,
     this.allowDownloads = true,
+    this.commentsCount = 0,
+    this.isFollowingAuthor = false,
     this.post,
   });
 
@@ -55,6 +59,8 @@ class ExploreStreamModel {
     bool? isVerified,
     bool? isLiked,
     bool? allowDownloads,
+    int? commentsCount,
+    bool? isFollowingAuthor,
     VideoPost? post,
   }) {
     return ExploreStreamModel(
@@ -73,6 +79,8 @@ class ExploreStreamModel {
       isVerified: isVerified ?? this.isVerified,
       isLiked: isLiked ?? this.isLiked,
       allowDownloads: allowDownloads ?? this.allowDownloads,
+      commentsCount: commentsCount ?? this.commentsCount,
+      isFollowingAuthor: isFollowingAuthor ?? this.isFollowingAuthor,
       post: post ?? this.post,
     );
   }

@@ -3,8 +3,8 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:tivoo/core/services/session_storage.dart';
 import 'package:tivoo/features/auth/presentation/controllers/auth_controller.dart';
-import 'package:tivoo/features/profile/domain/models/user_profile_model.dart';
 import 'package:tivoo/features/profile/presentation/controllers/profile_controller.dart';
 import 'package:tivoo/features/explore/data/posts_repository.dart';
 import 'package:tivoo/features/explore/data/video_processor.dart';
@@ -13,31 +13,54 @@ import 'package:tivoo/features/explore/domain/models/video_post.dart';
 enum UploadStep { converting, uploading }
 
 class PostsState {
-  /// All uploaded posts, newest first.
+  /// Currently loaded posts for [activeFeedType], newest/ranked first.
   final List<VideoPost> posts;
 
-  /// This install's author id (null until loaded).
+  /// Authenticated user ID (falls back to device ID only if unauthenticated).
   final String? myId;
+  final String activeFeedType; // 'for_you' | 'following'
+  final int page;
+  final bool hasMore;
   final bool isLoading;
+  final bool isLoadingMore;
   final String? loadError;
 
-  const PostsState({this.posts = const [], this.myId, this.isLoading = false, this.loadError});
+  const PostsState({
+    this.posts = const [],
+    this.myId,
+    this.activeFeedType = 'for_you',
+    this.page = 1,
+    this.hasMore = true,
+    this.isLoading = false,
+    this.isLoadingMore = false,
+    this.loadError,
+  });
 
-  List<VideoPost> get myPosts => myId == null ? const [] : posts.where((p) => p.authorId == myId).toList();
+  List<VideoPost> get myPosts =>
+      myId == null ? const [] : posts.where((p) => p.authorId == myId).toList();
 
-  bool isMine(VideoPost post) => post.authorId == myId;
+  bool isMine(VideoPost post) =>
+      myId != null && myId!.isNotEmpty && post.authorId == myId;
 
   PostsState copyWith({
     List<VideoPost>? posts,
     String? myId,
+    String? activeFeedType,
+    int? page,
+    bool? hasMore,
     bool? isLoading,
+    bool? isLoadingMore,
     String? loadError,
     bool clearError = false,
   }) {
     return PostsState(
       posts: posts ?? this.posts,
       myId: myId ?? this.myId,
+      activeFeedType: activeFeedType ?? this.activeFeedType,
+      page: page ?? this.page,
+      hasMore: hasMore ?? this.hasMore,
       isLoading: isLoading ?? this.isLoading,
+      isLoadingMore: isLoadingMore ?? this.isLoadingMore,
       loadError: clearError ? null : (loadError ?? this.loadError),
     );
   }
@@ -46,33 +69,229 @@ class PostsState {
 class PostsController extends StateNotifier<PostsState> {
   final Ref _ref;
   final PostsRepository _repo;
+  static const int _pageSize = 20;
 
   PostsController(this._ref, this._repo) : super(const PostsState()) {
     refresh();
   }
 
-  Future<void> refresh({String feedType = 'for_you'}) async {
-    state = state.copyWith(isLoading: true, clearError: true);
+  Future<String?> _resolveToken() async {
+    final token = _ref.read(authControllerProvider).accessToken;
+    if (token != null && token.isNotEmpty) return token;
+    return SessionStorage.getAccessToken();
+  }
+
+  Future<String?> _resolveMyId() async {
+    final authId = _ref.read(authControllerProvider).currentUser?.id;
+    if (authId != null && authId.isNotEmpty) return authId;
+    final profileId = _ref.read(profileControllerProvider).profile.id;
+    if (profileId.isNotEmpty) return profileId;
+    if (state.myId != null && state.myId!.isNotEmpty) return state.myId;
+    return _repo.deviceId();
+  }
+
+  static String formatError(Object e) {
+    var msg = e.toString().replaceFirst('HttpException: ', '').trim();
+    if (msg.isEmpty || msg.toLowerCase() == 'null') {
+      return 'Something went wrong. Please try again.';
+    }
+    if (msg.toLowerCase().contains('socketexception') ||
+        msg.toLowerCase().contains('failed host lookup') ||
+        msg.toLowerCase().contains('timed out') ||
+        msg.toLowerCase().contains('timeout')) {
+      return 'Unable to reach server. Please check your internet connection.';
+    }
+    return msg;
+  }
+
+  Future<void> switchFeed(String feedType, {String? query}) async {
+    if (state.activeFeedType == feedType &&
+        state.posts.isNotEmpty &&
+        state.loadError == null &&
+        (query == null || query.isEmpty)) {
+      return;
+    }
+    state = state.copyWith(
+      activeFeedType: feedType,
+      posts: const [],
+      page: 1,
+      hasMore: true,
+      clearError: true,
+    );
+    await refresh(feedType: feedType, query: query);
+  }
+
+  Future<void> refresh({String? feedType, String? query}) async {
+    final targetFeed = feedType ?? state.activeFeedType;
+    state = state.copyWith(
+      activeFeedType: targetFeed,
+      isLoading: true,
+      clearError: true,
+    );
     try {
-      final token = _ref.read(authControllerProvider).accessToken;
-      final id = state.myId ?? await _repo.deviceId();
-      final posts = await _repo.fetchFeed(feedType: feedType, token: token);
+      final token = await _resolveToken();
+      final myId = await _resolveMyId();
+      final posts = await _repo.fetchFeed(
+        feedType: targetFeed,
+        page: 1,
+        pageSize: _pageSize,
+        query: query,
+        token: token,
+      );
       if (!mounted) return;
-      state = state.copyWith(posts: posts, myId: id, isLoading: false);
+      state = state.copyWith(
+        posts: posts,
+        myId: myId,
+        activeFeedType: targetFeed,
+        page: 1,
+        hasMore: posts.length >= _pageSize,
+        isLoading: false,
+        isLoadingMore: false,
+        clearError: true,
+      );
     } catch (e) {
       if (!mounted) return;
-      state = state.copyWith(isLoading: false, loadError: '$e');
+      state = state.copyWith(
+        isLoading: false,
+        isLoadingMore: false,
+        loadError: formatError(e),
+      );
     }
   }
 
-  /// Converts [video] to a phone-friendly MP4, then posts it as the current profile and
-  /// puts it at the top of every feed. [onProgress] reports the step and 0 – 1 within it.
+  Future<void> loadMore({String? query}) async {
+    if (state.isLoading || state.isLoadingMore || !state.hasMore) return;
+    final nextPage = state.page + 1;
+    state = state.copyWith(isLoadingMore: true);
+    try {
+      final token = await _resolveToken();
+      final more = await _repo.fetchFeed(
+        feedType: state.activeFeedType,
+        page: nextPage,
+        pageSize: _pageSize,
+        query: query,
+        token: token,
+      );
+      if (!mounted) return;
+      final existingIds = state.posts.map((p) => p.id).toSet();
+      final appended = more.where((p) => !existingIds.contains(p.id)).toList();
+      state = state.copyWith(
+        posts: [...state.posts, ...appended],
+        page: nextPage,
+        hasMore: more.length >= _pageSize,
+        isLoadingMore: false,
+      );
+    } catch (_) {
+      if (!mounted) return;
+      state = state.copyWith(isLoadingMore: false);
+    }
+  }
+
+  /// Toggle like on [videoId] against POST /api/videos/{id}/like with optimistic update
+  /// and rollback on error. Returns null on success, or a readable error message.
+  Future<String?> toggleLike(String videoId, {bool onlyIfUnliked = false}) async {
+    final idx = state.posts.indexWhere((p) => p.id == videoId);
+    final VideoPost? previous = idx >= 0 ? state.posts[idx] : null;
+    if (previous != null) {
+      if (onlyIfUnliked && previous.isLiked) return null;
+      final nextLiked = !previous.isLiked;
+      final nextCount = (previous.likes + (nextLiked ? 1 : -1)).clamp(0, 1 << 30);
+      _replacePost(previous.copyWith(isLiked: nextLiked, likes: nextCount));
+    }
+
+    try {
+      final token = await _resolveToken();
+      final res = await _repo.toggleLike(videoId, token: token);
+      final isLiked = res['isLiked'] == true || res['liked'] == true;
+      final likesCount = (res['likesCount'] as num?)?.toInt();
+      if (mounted) {
+        final curIdx = state.posts.indexWhere((p) => p.id == videoId);
+        if (curIdx >= 0) {
+          final cur = state.posts[curIdx];
+          _replacePost(
+            cur.copyWith(
+              isLiked: isLiked,
+              likes: likesCount ?? cur.likes,
+            ),
+          );
+        }
+      }
+      return null;
+    } catch (e) {
+      if (mounted && previous != null) {
+        _replacePost(previous);
+      }
+      return formatError(e);
+    }
+  }
+
+  Future<void> recordView(String videoId) async {
+    final newViews = await _repo.recordView(videoId);
+    if (!mounted || newViews == null) return;
+    final idx = state.posts.indexWhere((p) => p.id == videoId);
+    if (idx >= 0) {
+      _replacePost(state.posts[idx].copyWith(views: newViews));
+    }
+  }
+
+  void applyLikeUpdate(String videoId, {required bool isLiked, required int likes}) {
+    final idx = state.posts.indexWhere((p) => p.id == videoId);
+    if (idx >= 0) {
+      _replacePost(state.posts[idx].copyWith(isLiked: isLiked, likes: likes));
+    }
+  }
+
+  void adjustCommentsCount(String videoId, int delta) {
+    final idx = state.posts.indexWhere((p) => p.id == videoId);
+    if (idx >= 0) {
+      final cur = state.posts[idx];
+      final nextCount = (cur.commentsCount + delta).clamp(0, 1 << 30);
+      _replacePost(cur.copyWith(commentsCount: nextCount));
+    }
+  }
+
+  void setCommentsCount(String videoId, int count) {
+    final idx = state.posts.indexWhere((p) => p.id == videoId);
+    if (idx >= 0 && state.posts[idx].commentsCount != count) {
+      _replacePost(state.posts[idx].copyWith(commentsCount: count));
+    }
+  }
+
+  void updateAuthorFollowStatus(String authorId, bool isFollowing) {
+    if (authorId.isEmpty) return;
+    state = state.copyWith(
+      posts: [
+        for (final p in state.posts)
+          if (p.authorId == authorId) p.copyWith(isFollowingAuthor: isFollowing) else p,
+      ],
+    );
+  }
+
+  void _replacePost(VideoPost updated) {
+    state = state.copyWith(
+      posts: [
+        for (final p in state.posts)
+          if (p.id == updated.id) updated else p,
+      ],
+    );
+  }
+
+  /// Converts [video] to a phone-friendly MP4, uploads it with metadata to POST /api/videos,
+  /// and inserts it at the top of the feed.
   Future<VideoPost> upload(
     File video, {
     File? thumbnail,
     Uint8List? videoBytes,
     Uint8List? thumbnailBytes,
     String caption = '',
+    String category = 'Entertainment',
+    String audience = 'Public',
+    bool allowComments = true,
+    bool allowDownloads = true,
+    bool allowShare = true,
+    String? location,
+    String? musicTitle,
+    String? snapLensName,
     void Function(UploadStep step, double progress)? onProgress,
   }) async {
     final playable = kIsWeb
@@ -87,10 +306,11 @@ class PostsController extends StateNotifier<PostsState> {
     final authState = _ref.read(authControllerProvider);
     final profile = _ref.read(profileControllerProvider).profile;
     final currentUser = authState.currentUser;
+    final token = await _resolveToken();
 
     final id = (currentUser != null && currentUser.id.isNotEmpty)
         ? currentUser.id
-        : (profile.id.isNotEmpty ? profile.id : (state.myId ?? await _repo.deviceId()));
+        : (profile.id.isNotEmpty ? profile.id : (await _resolveMyId() ?? ''));
     final name = (currentUser != null && currentUser.name.isNotEmpty)
         ? currentUser.name
         : (profile.name.isNotEmpty ? profile.name : 'Creator');
@@ -106,8 +326,16 @@ class PostsController extends StateNotifier<PostsState> {
       thumbnail: thumbnail,
       videoBytes: videoBytes,
       thumbnailBytes: thumbnailBytes,
-      token: authState.accessToken,
+      token: token,
       caption: caption,
+      category: category,
+      audience: audience,
+      allowComments: allowComments,
+      allowDownloads: allowDownloads,
+      allowShare: allowShare,
+      location: location,
+      musicTitle: musicTitle,
+      snapLensName: snapLensName,
       onProgress: (p) => onProgress?.call(UploadStep.uploading, p),
       author: PostAuthor(
         id: id,
@@ -117,26 +345,28 @@ class PostsController extends StateNotifier<PostsState> {
       ),
     );
     try {
-      final thumb = post.thumbnailUrl;
-      final effectiveMedia = post.videoUrl.isNotEmpty
-          ? post.videoUrl
-          : ((thumb != null && thumb.isNotEmpty) ? thumb : post.id);
-
-      _ref.read(profileControllerProvider.notifier).addPost(
-        type: ProfileMediaType.video,
-        title: caption.isNotEmpty ? caption : 'New Reel',
-        mediaUrl: effectiveMedia,
-        duration: '00:15',
-      );
+      await _ref.read(profileControllerProvider.notifier).fetchMyProfile(token: token);
     } catch (_) {}
-    if (mounted) state = state.copyWith(myId: id, posts: [post, ...state.posts.where((p) => p.id != post.id)]);
+    if (mounted) {
+      state = state.copyWith(
+        myId: id,
+        posts: [post, ...state.posts.where((p) => p.id != post.id)],
+      );
+    }
     return post;
   }
 
   Future<void> delete(VideoPost post) async {
-    final token = _ref.read(authControllerProvider).accessToken;
+    final token = await _resolveToken();
     await _repo.deletePost(post, token: token);
-    if (mounted) state = state.copyWith(posts: state.posts.where((p) => p.id != post.id).toList());
+    if (mounted) {
+      state = state.copyWith(
+        posts: state.posts.where((p) => p.id != post.id).toList(),
+      );
+    }
+    try {
+      await _ref.read(profileControllerProvider.notifier).fetchMyProfile(token: token);
+    } catch (_) {}
   }
 }
 

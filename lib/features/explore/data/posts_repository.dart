@@ -10,10 +10,17 @@ import 'package:tivoo/features/explore/data/remote_posts_repository.dart';
 /// Storage for uploaded video posts. [LocalPostsRepository] keeps them on this device;
 /// [RemotePostsRepository] talks to the Tivoo backend so every user sees them.
 abstract class PostsRepository {
-  /// Every post, newest first (Explore feed), with optional [feedType] ('for_you' or 'following').
-  Future<List<VideoPost>> fetchFeed({String feedType = 'for_you', String? token});
+  /// Paginated Explore feed ('for_you' or 'following'), with optional [category] and search [query].
+  Future<List<VideoPost>> fetchFeed({
+    String feedType = 'for_you',
+    int page = 1,
+    int pageSize = 20,
+    String? category,
+    String? query,
+    String? token,
+  });
 
-  /// Uploads [video] (with its [thumbnail] image) and returns the created post.
+  /// Uploads [video] (with optional [thumbnail] and metadata) and returns the created post.
   /// [onProgress] gets 0.0 – 1.0.
   Future<VideoPost> uploadVideo({
     required File video,
@@ -23,6 +30,14 @@ abstract class PostsRepository {
     String? token,
     required PostAuthor author,
     String caption = '',
+    String category = 'Entertainment',
+    String audience = 'Public',
+    bool allowComments = true,
+    bool allowDownloads = true,
+    bool allowShare = true,
+    String? location,
+    String? musicTitle,
+    String? snapLensName,
     void Function(double progress)? onProgress,
   });
 
@@ -31,16 +46,38 @@ abstract class PostsRepository {
   /// Toggle like state for a video post against the backend.
   Future<Map<String, dynamic>> toggleLike(String videoId, {String? token});
 
-  /// Increments view counter on the backend.
-  Future<void> recordView(String videoId);
+  /// Increments view counter on the backend and returns updated views count when available.
+  Future<int?> recordView(String videoId);
 
   /// Fetches real comments for [videoId] from MySQL.
-  Future<List<PostComment>> fetchComments(String videoId, {String? token, String? currentUserId});
+  Future<List<PostComment>> fetchComments(
+    String videoId, {
+    String? token,
+    String? currentUserId,
+  });
 
-  /// Adds a comment to [videoId] and persists to MySQL.
-  Future<PostComment> addComment(String videoId, String text, {String? token, String? currentUserId});
+  /// Adds a comment or reply to [videoId] and persists to MySQL.
+  Future<PostComment> addComment(
+    String videoId,
+    String text, {
+    String? parentCommentId,
+    String? token,
+    String? currentUserId,
+  });
 
-  /// Stable id for this install, used as the author id until login is ready.
+  /// Toggles like state for [commentId] against POST /api/comments/{commentId}/like.
+  Future<Map<String, dynamic>> toggleCommentLike(
+    String commentId, {
+    String? token,
+  });
+
+  /// Deletes [commentId] via DELETE /api/comments/{commentId}.
+  Future<void> deleteComment(
+    String commentId, {
+    String? token,
+  });
+
+  /// Stable id for this install, used when unauthenticated.
   Future<String> deviceId();
 
   factory PostsRepository.create() =>

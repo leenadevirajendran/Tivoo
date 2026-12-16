@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -5,8 +6,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/theme/luxe_theme.dart';
+import '../../../../core/widgets/custom_avatar.dart';
 import '../../../explore/presentation/controllers/posts_controller.dart';
 import '../../../home/presentation/controllers/home_controller.dart';
+import '../../../profile/domain/models/user_profile_model.dart';
+import '../../../profile/presentation/controllers/profile_controller.dart';
 import '../../domain/models/video_creation_state.dart';
 import '../widgets/cover_picker_dialog.dart';
 
@@ -59,16 +63,6 @@ class _PostVideoScreenState extends ConsumerState<PostVideoScreen> {
     'Paris, France',
     'Dubai, UAE',
     'Mumbai, India',
-  ];
-
-  static const List<String> _friends = [
-    'Diya Sharma (@diya_official)',
-    'Priya Singh (@priya_star)',
-    'Neha Verma (@neha_live)',
-    'Arun Kumar (@arun_k)',
-    'Vicky (@vicky_vibes)',
-    'Sneha (@sneha_dance)',
-    'Karthik (@karthik_pro)',
   ];
 
   @override
@@ -213,64 +207,18 @@ class _PostVideoScreenState extends ConsumerState<PostVideoScreen> {
   }
 
   void _showTagPeopleSheet() {
-    showModalBottomSheet(
+    showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
       backgroundColor: const Color(0xFF131526),
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (context, setSheetState) {
-            return SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(width: 36, height: 4, decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(2))),
-                    const SizedBox(height: 14),
-                    const Text('Tag Friends in Video', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800)),
-                    const SizedBox(height: 10),
-                    Flexible(
-                      child: ListView.builder(
-                        shrinkWrap: true,
-                        itemCount: _friends.length,
-                        itemBuilder: (c, i) {
-                          final friend = _friends[i];
-                          final isTagged = _state.taggedPeople.contains(friend);
-                          return CheckboxListTile(
-                            activeColor: const Color(0xFFFF2A85),
-                            checkColor: Colors.white,
-                            title: Text(friend, style: const TextStyle(color: Colors.white, fontSize: 13.5)),
-                            value: isTagged,
-                            onChanged: (val) {
-                              setSheetState(() {
-                                if (val == true) {
-                                  _state.taggedPeople.add(friend);
-                                } else {
-                                  _state.taggedPeople.remove(friend);
-                                }
-                              });
-                              setState(() {});
-                            },
-                          );
-                        },
-                      ),
-                    ),
-                    ElevatedButton(
-                      onPressed: () => Navigator.of(ctx).pop(),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF9D4EDD),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                      ),
-                      child: const Text('Done', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        );
-      },
+      builder: (ctx) => _TagFriendsSheet(
+        ref: ref,
+        taggedPeople: _state.taggedPeople,
+        onChanged: () {
+          if (mounted) setState(() {});
+        },
+      ),
     );
   }
 
@@ -285,7 +233,21 @@ class _PostVideoScreenState extends ConsumerState<PostVideoScreen> {
     });
 
     try {
-      final caption = _captionController.text.trim();
+      var caption = _captionController.text.trim();
+      for (final tag in _state.taggedPeople) {
+        final handle = tag.startsWith('@') ? tag : '@$tag';
+        if (!caption.contains(handle)) {
+          caption = caption.isEmpty ? handle : '$caption $handle';
+        }
+      }
+
+      final activeLens = _state.activeSnapLens;
+      final lensName = (activeLens != null && !activeLens.isNone && activeLens.name.trim().isNotEmpty)
+          ? activeLens.name.trim()
+          : null;
+      final musicTitle = (_state.selectedMusicTitle != null && _state.selectedMusicTitle!.trim().isNotEmpty)
+          ? _state.selectedMusicTitle!.trim()
+          : null;
 
       await ref.read(postsControllerProvider.notifier).upload(
         _state.videoFile,
@@ -293,6 +255,14 @@ class _PostVideoScreenState extends ConsumerState<PostVideoScreen> {
         videoBytes: _state.videoBytes,
         thumbnailBytes: _state.coverBytes,
         caption: caption,
+        category: _state.category,
+        audience: _state.audience,
+        allowComments: _state.allowComments,
+        allowDownloads: _state.allowDownload,
+        allowShare: _state.allowShare,
+        location: _state.location,
+        musicTitle: musicTitle,
+        snapLensName: lensName,
         onProgress: (step, p) {
           if (mounted) {
             setState(() {
@@ -342,7 +312,7 @@ class _PostVideoScreenState extends ConsumerState<PostVideoScreen> {
       setState(() => _isPosting = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Upload failed: $e'),
+          content: Text('Upload failed: ${PostsController.formatError(e)}'),
           backgroundColor: Colors.redAccent,
         ),
       );
@@ -764,6 +734,206 @@ class _PostVideoScreenState extends ConsumerState<PostVideoScreen> {
           inactiveTrackColor: Colors.white12,
         ),
       ),
+    );
+  }
+}
+
+class _TagFriendsSheet extends StatefulWidget {
+  final WidgetRef ref;
+  final List<String> taggedPeople;
+  final VoidCallback onChanged;
+
+  const _TagFriendsSheet({
+    required this.ref,
+    required this.taggedPeople,
+    required this.onChanged,
+  });
+
+  @override
+  State<_TagFriendsSheet> createState() => _TagFriendsSheetState();
+}
+
+class _TagFriendsSheetState extends State<_TagFriendsSheet> {
+  final TextEditingController _searchCtrl = TextEditingController();
+  Timer? _debounce;
+  List<UserProfileModel> _results = const [];
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load('');
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load(String query) async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    final res = await widget.ref
+        .read(profileControllerProvider.notifier)
+        .searchProfiles(query, limit: 25);
+    if (!mounted) return;
+    setState(() {
+      _results = res.profiles;
+      _error = res.errorMessage;
+      _loading = false;
+    });
+  }
+
+  void _onSearchChanged(String val) {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 300), () {
+      if (mounted) _load(val);
+    });
+  }
+
+  String _tagValue(UserProfileModel p) {
+    final u = p.username.trim().replaceAll('@', '');
+    return u.isNotEmpty ? '@$u' : p.name.trim();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(16, 14, 16, 14 + bottomInset),
+        child: SizedBox(
+          height: 420,
+          child: Column(
+            children: [
+              Container(
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Colors.white24,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              const SizedBox(height: 14),
+              const Text(
+                'Tag People in Video',
+                style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _searchCtrl,
+                onChanged: _onSearchChanged,
+                style: const TextStyle(color: Colors.white, fontSize: 13.5),
+                decoration: InputDecoration(
+                  hintText: 'Search by name or @username...',
+                  hintStyle: const TextStyle(color: Colors.white38, fontSize: 13),
+                  prefixIcon: const Icon(Icons.search_rounded, color: Colors.white54, size: 19),
+                  suffixIcon: _searchCtrl.text.isEmpty
+                      ? null
+                      : IconButton(
+                          icon: const Icon(Icons.close_rounded, color: Colors.white54, size: 18),
+                          onPressed: () {
+                            _searchCtrl.clear();
+                            _load('');
+                          },
+                        ),
+                  filled: true,
+                  fillColor: Colors.white.withValues(alpha: 0.08),
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    borderSide: BorderSide.none,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              Expanded(child: _buildList()),
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF9D4EDD),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                  ),
+                  child: const Text(
+                    'Done',
+                    style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildList() {
+    if (_loading) {
+      return const Center(
+        child: CircularProgressIndicator(color: Color(0xFF9D4EDD), strokeWidth: 2.2),
+      );
+    }
+    if (_error != null) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70, fontSize: 13)),
+            const SizedBox(height: 8),
+            TextButton(onPressed: () => _load(_searchCtrl.text), child: const Text('Retry')),
+          ],
+        ),
+      );
+    }
+    if (_results.isEmpty) {
+      return const Center(
+        child: Text('No users found', style: TextStyle(color: Colors.white54, fontSize: 13)),
+      );
+    }
+    return ListView.builder(
+      itemCount: _results.length,
+      itemBuilder: (c, i) {
+        final person = _results[i];
+        final tag = _tagValue(person);
+        final isTagged = widget.taggedPeople.contains(tag);
+        return CheckboxListTile(
+          activeColor: const Color(0xFFFF2A85),
+          checkColor: Colors.white,
+          secondary: CustomAvatar(
+            radius: 18,
+            imageUrl: person.avatarUrl,
+            fallbackText: person.name,
+          ),
+          title: Text(
+            person.name,
+            style: const TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w600),
+          ),
+          subtitle: Text(
+            '@${person.username}',
+            style: const TextStyle(color: Colors.white54, fontSize: 11.5),
+          ),
+          value: isTagged,
+          onChanged: (val) {
+            setState(() {
+              if (val == true && !widget.taggedPeople.contains(tag)) {
+                widget.taggedPeople.add(tag);
+              } else {
+                widget.taggedPeople.remove(tag);
+              }
+            });
+            widget.onChanged();
+          },
+        );
+      },
     );
   }
 }

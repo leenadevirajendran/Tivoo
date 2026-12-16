@@ -10,30 +10,40 @@ const _gold = Color(0xFFFFC928);
 const _sheetBg = Color(0xFF121218);
 const _muted = Color(0xFF9A98AE);
 
-/// Instagram-style comments sheet: drag to expand, scroll the list, type at the bottom.
+/// Instagram-style comments sheet backed by `/api/videos/{id}/comments` and `/api/comments/{id}`.
 class CommentsSheet extends ConsumerStatefulWidget {
   final String itemId;
-  final bool seed;
+  final bool allowComments;
+  final bool canModerateComments;
   final bool isInline;
   final VoidCallback? onClose;
 
   const CommentsSheet({
     super.key,
     required this.itemId,
-    this.seed = true,
+    this.allowComments = true,
+    this.canModerateComments = false,
     this.isInline = false,
     this.onClose,
   });
 
-  /// [seed] adds sample comments (for demo videos); pass false for real uploads.
-  static Future<void> show(BuildContext context, {required String itemId, bool seed = true}) {
+  static Future<void> show(
+    BuildContext context, {
+    required String itemId,
+    bool allowComments = true,
+    bool canModerateComments = false,
+  }) {
     return showModalBottomSheet(
       context: context,
       useRootNavigator: true,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       barrierColor: Colors.black54,
-      builder: (_) => CommentsSheet(itemId: itemId, seed: seed),
+      builder: (_) => CommentsSheet(
+        itemId: itemId,
+        allowComments: allowComments,
+        canModerateComments: canModerateComments,
+      ),
     );
   }
 
@@ -44,10 +54,11 @@ class CommentsSheet extends ConsumerStatefulWidget {
 class _CommentsSheetState extends ConsumerState<CommentsSheet> {
   final _input = TextEditingController();
   final _focus = FocusNode();
+  PostComment? _replyingTo;
 
   static const _quickEmojis = ['❤️', '🙌', '🔥', '👏', '😢', '😍', '😮', '😂'];
 
-  (String, bool) get _key => (widget.itemId, widget.seed);
+  (String, bool) get _key => (widget.itemId, false);
 
   @override
   void initState() {
@@ -62,22 +73,62 @@ class _CommentsSheetState extends ConsumerState<CommentsSheet> {
     super.dispose();
   }
 
-  void _send() {
-    ref.read(commentsProvider(_key).notifier).add(_input.text);
+  void _showError(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          backgroundColor: const Color(0xFFFF453A),
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 2),
+        ),
+      );
+  }
+
+  Future<void> _send() async {
+    final text = _input.text.trim();
+    if (text.isEmpty || !widget.allowComments) return;
+    final parentId = _replyingTo?.id;
     _input.clear();
+    setState(() => _replyingTo = null);
+
+    final err = await ref
+        .read(commentsProvider(_key).notifier)
+        .add(text, parentCommentId: parentId);
+    if (err != null) {
+      _showError(err);
+    }
   }
 
   void _reply(PostComment c) {
-    _input.text = '@${c.authorName} ';
-    _input.selection = TextSelection.collapsed(offset: _input.text.length);
+    if (!widget.allowComments) return;
+    setState(() => _replyingTo = c);
+    final mention = '@${c.authorName} ';
+    if (!_input.text.startsWith(mention)) {
+      _input.text = mention;
+      _input.selection = TextSelection.collapsed(offset: _input.text.length);
+    }
     _focus.requestFocus();
+  }
+
+  Future<void> _likeComment(PostComment c) async {
+    final err = await ref
+        .read(commentsProvider(_key).notifier)
+        .toggleLike(c.id);
+    if (err != null) {
+      _showError(err);
+    }
   }
 
   Future<void> _confirmDelete(PostComment c) async {
     final ok = await showModalBottomSheet<bool>(
       context: context,
       backgroundColor: const Color(0xFF1C1C24),
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
       builder: (ctx) => SafeArea(
         child: ListTile(
           leading: const Icon(Icons.delete_outline_rounded, color: Colors.redAccent),
@@ -89,7 +140,14 @@ class _CommentsSheetState extends ConsumerState<CommentsSheet> {
         ),
       ),
     );
-    if (ok == true) ref.read(commentsProvider(_key).notifier).delete(c.id);
+    if (ok == true) {
+      final err = await ref
+          .read(commentsProvider(_key).notifier)
+          .delete(c.id);
+      if (err != null) {
+        _showError(err);
+      }
+    }
   }
 
   @override
@@ -135,7 +193,8 @@ class _CommentsSheetState extends ConsumerState<CommentsSheet> {
   }
 
   Widget _buildSheetBody(BuildContext context, ScrollController? scroll) {
-    final comments = ref.watch(commentsProvider(_key));
+    final state = ref.watch(commentsProvider(_key));
+    final comments = state.comments;
     final profile = ref.watch(profileControllerProvider).profile;
 
     return Column(
@@ -145,7 +204,7 @@ class _CommentsSheetState extends ConsumerState<CommentsSheet> {
           padding: const EdgeInsets.fromLTRB(16, 8, 8, 4),
           child: Row(
             children: [
-              const SizedBox(width: 28), // balance close button
+              const SizedBox(width: 28),
               Expanded(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -153,12 +212,19 @@ class _CommentsSheetState extends ConsumerState<CommentsSheet> {
                     Container(
                       width: 36,
                       height: 4,
-                      decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(2)),
+                      decoration: BoxDecoration(
+                        color: Colors.white24,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
                     ),
                     const SizedBox(height: 8),
                     Text(
                       comments.isEmpty ? 'Comments' : 'Comments  ·  ${comments.length}',
-                      style: const TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.w700),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ],
                 ),
@@ -190,105 +256,209 @@ class _CommentsSheetState extends ConsumerState<CommentsSheet> {
 
         // Comments List
         Expanded(
-          child: comments.isEmpty
-              ? ListView(controller: scroll, children: const [SizedBox(height: 60), _EmptyState()])
-              : ListView.builder(
-                  controller: scroll,
-                  padding: const EdgeInsets.fromLTRB(16, 8, 8, 12),
-                  itemCount: comments.length,
-                  itemBuilder: (_, i) => _CommentTile(
-                    comment: comments[i],
-                    onLike: () => ref.read(commentsProvider(_key).notifier).toggleLike(comments[i].id),
-                    onReply: () => _reply(comments[i]),
-                    onLongPress: comments[i].isMine ? () => _confirmDelete(comments[i]) : null,
-                  ),
-                ),
+          child: state.isLoading && comments.isEmpty
+              ? const Center(
+                  child: CircularProgressIndicator(color: _gold, strokeWidth: 2.2),
+                )
+              : state.errorMessage != null && comments.isEmpty
+                  ? Center(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 24),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.error_outline_rounded,
+                              color: Colors.white38,
+                              size: 40,
+                            ),
+                            const SizedBox(height: 10),
+                            Text(
+                              state.errorMessage!,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(color: _muted, fontSize: 13),
+                            ),
+                            const SizedBox(height: 12),
+                            TextButton(
+                              onPressed: () => ref
+                                  .read(commentsProvider(_key).notifier)
+                                  .loadRealComments(),
+                              child: const Text(
+                                'Retry',
+                                style: TextStyle(
+                                  color: _gold,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    )
+                  : comments.isEmpty
+                      ? ListView(
+                          controller: scroll,
+                          children: const [SizedBox(height: 60), _EmptyState()],
+                        )
+                      : RefreshIndicator(
+                          color: _gold,
+                          backgroundColor: const Color(0xFF1A1A26),
+                          onRefresh: () => ref
+                              .read(commentsProvider(_key).notifier)
+                              .loadRealComments(),
+                          child: ListView.builder(
+                            controller: scroll,
+                            padding: const EdgeInsets.fromLTRB(16, 8, 8, 12),
+                            itemCount: comments.length,
+                            itemBuilder: (_, i) {
+                              final c = comments[i];
+                              final canDelete = c.isMine || widget.canModerateComments;
+                              return _CommentTile(
+                                comment: c,
+                                onLike: () => _likeComment(c),
+                                onReply: widget.allowComments ? () => _reply(c) : null,
+                                onLongPress: canDelete ? () => _confirmDelete(c) : null,
+                              );
+                            },
+                          ),
+                        ),
         ),
         Divider(height: 1, color: Colors.white.withValues(alpha: 0.08)),
 
-        // Quick emoji row
-        SizedBox(
-          height: 42,
-          child: ListView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            children: [
-              for (final e in _quickEmojis)
-                InkWell(
-                  borderRadius: BorderRadius.circular(20),
-                  onTap: () {
-                    _input.text += e;
-                    _input.selection = TextSelection.collapsed(offset: _input.text.length);
-                  },
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    child: Center(child: Text(e, style: const TextStyle(fontSize: 20))),
+        if (!widget.allowComments)
+          SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: const [
+                  Icon(Icons.comments_disabled_outlined, color: _muted, size: 16),
+                  SizedBox(width: 8),
+                  Text(
+                    'Comments are turned off for this reel.',
+                    style: TextStyle(color: _muted, fontSize: 12.5, fontWeight: FontWeight.w500),
                   ),
-                ),
-            ],
-          ),
-        ),
+                ],
+              ),
+            ),
+          )
+        else ...[
+          if (_replyingTo != null)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+              color: Colors.white.withValues(alpha: 0.04),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Replying to @${_replyingTo!.authorName}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: _gold,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  GestureDetector(
+                    onTap: () => setState(() => _replyingTo = null),
+                    child: const Icon(Icons.close_rounded, color: _muted, size: 16),
+                  ),
+                ],
+              ),
+            ),
 
-        // Input bar
-        SafeArea(
-          top: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 2, 8, 8),
-            child: Row(
+          // Quick emoji row
+          SizedBox(
+            height: 42,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
               children: [
-                CustomAvatar(
-                  radius: 16,
-                  imageUrl: profile.avatarUrl,
-                  fallbackText: profile.name.isNotEmpty ? profile.name : profile.username,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: TextField(
-                    controller: _input,
-                    focusNode: _focus,
-                    minLines: 1,
-                    maxLines: 3,
-                    maxLength: 500,
-                    textCapitalization: TextCapitalization.sentences,
-                    style: const TextStyle(color: Colors.white, fontSize: 13.5),
-                    cursorColor: _gold,
-                    onSubmitted: (_) => _send(),
-                    decoration: InputDecoration(
-                      counterText: '',
-                      isDense: true,
-                      hintText: 'Add a comment…',
-                      hintStyle: const TextStyle(color: _muted, fontSize: 13.5),
-                      filled: true,
-                      fillColor: Colors.white.withValues(alpha: 0.07),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(24),
-                        borderSide: BorderSide.none,
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(24),
-                        borderSide: BorderSide(color: _gold.withValues(alpha: 0.6)),
-                      ),
+                for (final e in _quickEmojis)
+                  InkWell(
+                    borderRadius: BorderRadius.circular(20),
+                    onTap: () {
+                      _input.text += e;
+                      _input.selection = TextSelection.collapsed(offset: _input.text.length);
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      child: Center(child: Text(e, style: const TextStyle(fontSize: 20))),
                     ),
                   ),
-                ),
-                AnimatedOpacity(
-                  duration: const Duration(milliseconds: 150),
-                  opacity: _input.text.trim().isEmpty ? 0.35 : 1,
-                  child: IconButton(
-                    tooltip: 'Post',
-                    onPressed: _input.text.trim().isEmpty ? null : _send,
-                    icon: const Icon(Icons.arrow_upward_rounded),
-                    style: IconButton.styleFrom(
-                      backgroundColor: _gold,
-                      foregroundColor: const Color(0xFF1A1300),
-                    ),
-                  ),
-                ),
               ],
             ),
           ),
-        ),
+
+          // Input bar
+          SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 2, 8, 8),
+              child: Row(
+                children: [
+                  CustomAvatar(
+                    radius: 16,
+                    imageUrl: profile.avatarUrl,
+                    fallbackText: profile.name.isNotEmpty ? profile.name : profile.username,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      controller: _input,
+                      focusNode: _focus,
+                      minLines: 1,
+                      maxLines: 3,
+                      maxLength: 500,
+                      textCapitalization: TextCapitalization.sentences,
+                      style: const TextStyle(color: Colors.white, fontSize: 13.5),
+                      cursorColor: _gold,
+                      onSubmitted: (_) => _send(),
+                      decoration: InputDecoration(
+                        counterText: '',
+                        isDense: true,
+                        hintText: _replyingTo != null
+                            ? 'Reply to @${_replyingTo!.authorName}…'
+                            : 'Add a comment…',
+                        hintStyle: const TextStyle(color: _muted, fontSize: 13.5),
+                        filled: true,
+                        fillColor: Colors.white.withValues(alpha: 0.07),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 9,
+                        ),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(24),
+                          borderSide: BorderSide.none,
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(24),
+                          borderSide: BorderSide(color: _gold.withValues(alpha: 0.6)),
+                        ),
+                      ),
+                    ),
+                  ),
+                  AnimatedOpacity(
+                    duration: const Duration(milliseconds: 150),
+                    opacity: _input.text.trim().isEmpty ? 0.35 : 1,
+                    child: IconButton(
+                      tooltip: 'Post',
+                      onPressed: _input.text.trim().isEmpty ? null : _send,
+                      icon: const Icon(Icons.arrow_upward_rounded),
+                      style: IconButton.styleFrom(
+                        backgroundColor: _gold,
+                        foregroundColor: const Color(0xFF1A1300),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
       ],
     );
   }
@@ -297,103 +467,170 @@ class _CommentsSheetState extends ConsumerState<CommentsSheet> {
 class _CommentTile extends StatelessWidget {
   final PostComment comment;
   final VoidCallback onLike;
-  final VoidCallback onReply;
+  final VoidCallback? onReply;
   final VoidCallback? onLongPress;
 
-  const _CommentTile({required this.comment, required this.onLike, required this.onReply, this.onLongPress});
+  const _CommentTile({
+    required this.comment,
+    required this.onLike,
+    this.onReply,
+    this.onLongPress,
+  });
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onLongPress: onLongPress,
-      onDoubleTap: comment.isLiked ? null : onLike,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 9),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            CustomAvatar(
-              radius: 17,
-              imageUrl: comment.authorAvatar,
-              fallbackText: comment.authorName,
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Flexible(
-                        child: Text(
-                          comment.authorName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700),
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Text(comment.age, style: const TextStyle(color: _muted, fontSize: 12)),
-                      if (comment.isMine) ...[
-                        const SizedBox(width: 6),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                          decoration: BoxDecoration(
-                            color: _gold.withValues(alpha: 0.15),
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: const Text(
-                            'You',
-                            style: TextStyle(color: _gold, fontSize: 10, fontWeight: FontWeight.w700),
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                  const SizedBox(height: 3),
-                  Text(comment.text, style: const TextStyle(color: Color(0xFFEDEDF5), fontSize: 14, height: 1.35)),
-                  const SizedBox(height: 6),
-                  GestureDetector(
-                    onTap: onReply,
-                    child: const Text(
-                      'Reply',
-                      style: TextStyle(color: _muted, fontSize: 12, fontWeight: FontWeight.w600),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            SizedBox(
-              width: 44,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: onLike,
-                child: Padding(
-                  padding: const EdgeInsets.only(top: 6),
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        comment.parentCommentId != null ? 24 : 0,
+        9,
+        0,
+        9,
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          CustomAvatar(
+            radius: comment.parentCommentId != null ? 14 : 17,
+            imageUrl: comment.authorAvatar,
+            fallbackText: comment.authorName,
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onLongPress: onLongPress,
+                  onDoubleTap: comment.isLiked ? null : onLike,
                   child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      AnimatedSwitcher(
-                        duration: const Duration(milliseconds: 220),
-                        transitionBuilder: (child, a) => ScaleTransition(scale: a, child: child),
-                        child: Icon(
-                          comment.isLiked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-                          key: ValueKey(comment.isLiked),
-                          size: 17,
-                          color: comment.isLiked ? const Color(0xFFFF3B5C) : _muted,
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              comment.authorName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Text(comment.age, style: const TextStyle(color: _muted, fontSize: 12)),
+                          if (comment.isMine) ...[
+                            const SizedBox(width: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                              decoration: BoxDecoration(
+                                color: _gold.withValues(alpha: 0.15),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: const Text(
+                                'You',
+                                style: TextStyle(
+                                  color: _gold,
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        comment.text,
+                        style: const TextStyle(
+                          color: Color(0xFFEDEDF5),
+                          fontSize: 14,
+                          height: 1.35,
                         ),
                       ),
-                      if (comment.likes > 0) ...[
-                        const SizedBox(height: 2),
-                        Text('${comment.likes}', style: const TextStyle(color: _muted, fontSize: 11)),
-                      ],
                     ],
                   ),
                 ),
+                const SizedBox(height: 4),
+                Row(
+                  children: [
+                    if (onReply != null)
+                      GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: onReply,
+                        child: const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 4),
+                          child: Text(
+                            'Reply',
+                            style: TextStyle(
+                              color: _muted,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ),
+                    if (onLongPress != null) ...[
+                      if (onReply != null) const SizedBox(width: 14),
+                      GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: onLongPress,
+                        child: const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 4),
+                          child: Text(
+                            'Delete',
+                            style: TextStyle(
+                              color: _muted,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ],
+            ),
+          ),
+          SizedBox(
+            width: 44,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onLike,
+              child: Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Column(
+                  children: [
+                    AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 220),
+                      transitionBuilder: (child, a) =>
+                          ScaleTransition(scale: a, child: child),
+                      child: Icon(
+                        comment.isLiked
+                            ? Icons.favorite_rounded
+                            : Icons.favorite_border_rounded,
+                        key: ValueKey(comment.isLiked),
+                        size: 17,
+                        color: comment.isLiked ? const Color(0xFFFF3B5C) : _muted,
+                      ),
+                    ),
+                    if (comment.likes > 0) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        '${comment.likes}',
+                        style: const TextStyle(color: _muted, fontSize: 11),
+                      ),
+                    ],
+                  ],
+                ),
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

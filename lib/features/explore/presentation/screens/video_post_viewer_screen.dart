@@ -10,6 +10,7 @@ import 'package:tivoo/core/widgets/custom_avatar.dart';
 import 'package:tivoo/core/widgets/tivoo_share_sheet.dart';
 import 'package:tivoo/features/explore/data/posts_repository.dart';
 import 'package:tivoo/features/explore/domain/models/video_post.dart';
+import 'package:tivoo/features/explore/presentation/controllers/comments_controller.dart';
 import 'package:tivoo/features/explore/presentation/controllers/posts_controller.dart';
 import 'package:tivoo/features/explore/presentation/widgets/comments_sheet.dart';
 
@@ -125,7 +126,7 @@ class _VideoPostViewerScreenState extends ConsumerState<VideoPostViewerScreen> {
   }
 }
 
-class _PostPage extends StatefulWidget {
+class _PostPage extends ConsumerStatefulWidget {
   final VideoPost post;
   final bool isActive;
   final bool isMine;
@@ -140,14 +141,15 @@ class _PostPage extends StatefulWidget {
   });
 
   @override
-  State<_PostPage> createState() => _PostPageState();
+  ConsumerState<_PostPage> createState() => _PostPageState();
 }
 
-class _PostPageState extends State<_PostPage> {
+class _PostPageState extends ConsumerState<_PostPage> {
   late VideoPlayerController _c;
   bool _ready = false;
   bool _error = false;
-  bool _liked = false;
+  bool _viewRecorded = false;
+  late bool _liked = widget.post.isLiked;
   late int _likes = widget.post.likes;
 
   @override
@@ -157,7 +159,8 @@ class _PostPageState extends State<_PostPage> {
   }
 
   void _initController() {
-    _c = videoControllerFor(widget.post.videoUrl);
+    final source = widget.post.playbackUrl;
+    _c = videoControllerFor(source);
     _c.addListener(_onTick);
     _c
         .initialize()
@@ -166,7 +169,7 @@ class _PostPageState extends State<_PostPage> {
           _c.setLooping(true);
           if (widget.isActive) {
             _c.play();
-            PostsRepository.create().recordView(widget.post.id);
+            _markView();
           }
           setState(() {
             _ready = true;
@@ -174,9 +177,15 @@ class _PostPageState extends State<_PostPage> {
           });
         })
         .catchError((err) {
-          debugPrint('VideoPostViewer: playback init error for ${widget.post.videoUrl}: $err');
+          debugPrint('VideoPostViewer: playback init error for $source: $err');
           if (mounted) setState(() => _error = true);
         });
+  }
+
+  void _markView() {
+    if (_viewRecorded) return;
+    _viewRecorded = true;
+    ref.read(postsControllerProvider.notifier).recordView(widget.post.id);
   }
 
   void _retry() {
@@ -196,8 +205,19 @@ class _PostPageState extends State<_PostPage> {
   @override
   void didUpdateWidget(covariant _PostPage old) {
     super.didUpdateWidget(old);
+    if (old.post.id != widget.post.id ||
+        old.post.isLiked != widget.post.isLiked ||
+        old.post.likes != widget.post.likes) {
+      _liked = widget.post.isLiked;
+      _likes = widget.post.likes;
+    }
     if (!_ready || old.isActive == widget.isActive) return;
-    widget.isActive ? _c.play() : _c.pause();
+    if (widget.isActive) {
+      _c.play();
+      _markView();
+    } else {
+      _c.pause();
+    }
   }
 
   @override
@@ -207,29 +227,55 @@ class _PostPageState extends State<_PostPage> {
     super.dispose();
   }
 
-  void _toggleLike() {
+  Future<void> _toggleLike() async {
+    final prevLiked = _liked;
+    final prevLikes = _likes;
+    final nextLiked = !prevLiked;
+    final nextLikes = (prevLikes + (nextLiked ? 1 : -1)).clamp(0, 1 << 30);
     setState(() {
-      _liked = !_liked;
-      _likes += _liked ? 1 : -1;
+      _liked = nextLiked;
+      _likes = nextLikes;
     });
 
-    () async {
-      try {
-        final token = await SessionStorage.getAccessToken();
-        final res = await PostsRepository.create().toggleLike(widget.post.id, token: token);
-        if (mounted && res['likesCount'] != null) {
-          setState(() {
-            _likes = (res['likesCount'] as num).toInt();
-            _liked = res['liked'] == true;
-          });
-        }
-      } catch (_) {}
-    }();
+    try {
+      final token = await SessionStorage.getAccessToken();
+      final res = await PostsRepository.create().toggleLike(widget.post.id, token: token);
+      final serverLiked = res['isLiked'] ?? res['liked'];
+      final serverLikes = res['likesCount'] ?? res['likes'];
+      final resolvedLiked = serverLiked is bool ? serverLiked : nextLiked;
+      final resolvedLikes = serverLikes is num ? serverLikes.toInt() : nextLikes;
+      if (mounted) {
+        setState(() {
+          _liked = resolvedLiked;
+          _likes = resolvedLikes;
+        });
+      }
+      ref.read(postsControllerProvider.notifier).applyLikeUpdate(
+            widget.post.id,
+            likes: resolvedLikes,
+            isLiked: resolvedLiked,
+          );
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _liked = prevLiked;
+          _likes = prevLikes;
+        });
+        final msg = e.toString().replaceFirst('HttpException: ', '');
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(msg.isEmpty ? 'Could not update like' : msg)),
+        );
+      }
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final post = widget.post;
+    final commentsState = ref.watch(commentsProvider((post.id, false)));
+    final commentsCount = commentsState.comments.isNotEmpty
+        ? commentsState.comments.length
+        : post.commentsCount;
     final value = _c.value;
     final mq = MediaQuery.of(context);
     final isSmall = mq.size.width < 360;
@@ -340,22 +386,35 @@ class _PostPageState extends State<_PostPage> {
                 ),
                 _SideButton(
                   icon: Icons.mode_comment_outlined,
-                  label: 'Comment',
-                  onTap: () => CommentsSheet.show(context, itemId: post.id, seed: false),
+                  label: commentsCount > 0 ? '$commentsCount' : 'Comment',
+                  onTap: () => CommentsSheet.show(
+                    context,
+                    itemId: post.id,
+                    allowComments: post.allowComments,
+                    canModerateComments: widget.isMine,
+                  ),
                 ),
                 _SideButton(
                   icon: Icons.share_rounded,
                   label: 'Share',
-                  onTap: () => TivooShareSheet.show(
-                    context,
-                    title: 'Share Video',
-                    subtitle: '@${post.authorUsername}',
-                    shareUrl: isNetworkVideo(post.videoUrl) ? post.videoUrl : 'https://tivoo.app/video/${post.id}',
-                    shareText: 'Watch @${post.authorUsername} on Tivoo!',
-                    canDownload: true,
-                    allowDownload: post.allowDownloads,
-                    videoAuthor: post.authorUsername,
-                  ),
+                  onTap: () {
+                    if (!post.allowShare) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Creator disabled sharing for this video')),
+                      );
+                      return;
+                    }
+                    TivooShareSheet.show(
+                      context,
+                      title: 'Share Video',
+                      subtitle: '@${post.authorUsername}',
+                      shareUrl: isNetworkVideo(post.videoUrl) ? post.videoUrl : 'https://tivoo.app/video/${post.id}',
+                      shareText: 'Watch @${post.authorUsername} on Tivoo!',
+                      canDownload: true,
+                      allowDownload: post.allowDownloads,
+                      videoAuthor: post.authorUsername,
+                    );
+                  },
                 ),
                 if (widget.isMine)
                   _SideButton(icon: Icons.delete_outline_rounded, label: 'Delete', onTap: widget.onDelete),

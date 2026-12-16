@@ -37,13 +37,14 @@ class _ExploreReelCardState extends ConsumerState<ExploreReelCard> with SingleTi
     duration: const Duration(milliseconds: 320),
   );
   late bool _isLiked = widget.stream.isLiked;
-  late int _likes = _parseCount(widget.stream.diamondsCount);
+  late int _likes = widget.stream.post?.likes ?? _parseCount(widget.stream.diamondsCount);
   bool _showComments = false;
 
   ExploreStreamModel get _s => widget.stream;
 
-  /// Comments for demo videos get sample comments; real uploads start empty.
-  (String, bool) get _commentsKey => (_s.id, _s.post == null);
+  (String, bool) get _commentsKey => (_s.id, false);
+
+  String get _authorId => _s.post?.authorId ?? '';
 
   bool get _isOwnPost => _s.post != null && ref.watch(postsControllerProvider).isMine(_s.post!);
 
@@ -52,6 +53,13 @@ class _ExploreReelCardState extends ConsumerState<ExploreReelCard> with SingleTi
     super.didUpdateWidget(oldWidget);
     if (!widget.isActive && _showComments) {
       _showComments = false;
+    }
+    if (oldWidget.stream.id != widget.stream.id ||
+        oldWidget.stream.isLiked != widget.stream.isLiked ||
+        oldWidget.stream.diamondsCount != widget.stream.diamondsCount ||
+        oldWidget.stream.post?.likes != widget.stream.post?.likes) {
+      _isLiked = widget.stream.isLiked;
+      _likes = widget.stream.post?.likes ?? _parseCount(widget.stream.diamondsCount);
     }
   }
 
@@ -73,23 +81,79 @@ class _ExploreReelCardState extends ConsumerState<ExploreReelCard> with SingleTi
     super.dispose();
   }
 
-  void _like({bool fromDoubleTap = false}) {
+  Future<void> _like({bool fromDoubleTap = false}) async {
+    if (fromDoubleTap && _isLiked) {
+      _likePop.forward(from: 0);
+      _heartsKey.currentState?.addPinkHearts(count: 3);
+      return;
+    }
+
+    final targetLiked = fromDoubleTap ? true : !_isLiked;
     setState(() {
       if (_isLiked && !fromDoubleTap) {
         _isLiked = false;
-        _likes--;
+        _likes = (_likes - 1).clamp(0, 1 << 30);
       } else if (!_isLiked) {
         _isLiked = true;
         _likes++;
       }
     });
-    if (_isLiked) {
+    if (targetLiked) {
       _likePop.forward(from: 0);
       _heartsKey.currentState?.addPinkHearts(count: fromDoubleTap ? 3 : 1);
+    }
+
+    if (_s.post == null) return;
+    final err = await ref
+        .read(postsControllerProvider.notifier)
+        .toggleLike(_s.id, onlyIfUnliked: fromDoubleTap);
+    if (err != null && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(err), duration: const Duration(seconds: 2)),
+      );
+    }
+  }
+
+  Future<void> _confirmDelete() async {
+    final post = _s.post;
+    if (post == null) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF141927),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text('Delete video?', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+        content: const Text(
+          'This video will be removed from Explore and your profile.',
+          style: TextStyle(color: Colors.white70),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel', style: TextStyle(color: Colors.white60))),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete', style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold)),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ref.read(postsControllerProvider.notifier).delete(post);
+      messenger.showSnackBar(const SnackBar(content: Text('Video deleted')));
+    } catch (e) {
+      final msg = e.toString().replaceFirst('HttpException: ', '');
+      messenger.showSnackBar(SnackBar(content: Text(msg.isEmpty ? 'Could not delete video' : msg)));
     }
   }
 
   void _share() {
+    if (_s.post != null && !_s.post!.allowShare) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Creator disabled sharing for this video')),
+      );
+      return;
+    }
     final url = 'https://tivoo.app/video/${_s.id}';
     TivooShareSheet.show(
       context,
@@ -110,7 +174,10 @@ class _ExploreReelCardState extends ConsumerState<ExploreReelCard> with SingleTi
     final button = compact ? 42.0 : 48.0;
     final gap = compact ? 12.0 : 16.0;
     final bottom = (compact ? 78.0 : 92.0) + mq.padding.bottom * 0.5;
-    final comments = ref.watch(commentsProvider(_commentsKey)).length;
+    final commentsState = ref.watch(commentsProvider(_commentsKey));
+    final comments = commentsState.comments.isNotEmpty
+        ? commentsState.comments.length
+        : _s.commentsCount;
     final keyboard = mq.viewInsets.bottom;
     final isKeyboardOpen = keyboard > 0;
     final screenH = mq.size.height;
@@ -251,7 +318,8 @@ class _ExploreReelCardState extends ConsumerState<ExploreReelCard> with SingleTi
                   padding: EdgeInsets.only(bottom: keyboard),
                   child: CommentsSheet(
                     itemId: _s.id,
-                    seed: _s.post == null,
+                    allowComments: _s.post?.allowComments ?? true,
+                    canModerateComments: _isOwnPost,
                     isInline: true,
                     onClose: () {
                       FocusScope.of(context).unfocus();
@@ -346,6 +414,15 @@ class _ExploreReelCardState extends ConsumerState<ExploreReelCard> with SingleTi
                     icon: muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
                   ),
                 ),
+                if (_isOwnPost) ...[
+                  SizedBox(height: gap),
+                  _GlassAction(
+                    size: button,
+                    semantics: 'Delete',
+                    onTap: _confirmDelete,
+                    icon: Icons.delete_outline_rounded,
+                  ),
+                ],
                 SizedBox(height: gap + 2),
                 _SpinningDisc(
                   size: button * 0.8,
@@ -385,13 +462,13 @@ class _ExploreReelCardState extends ConsumerState<ExploreReelCard> with SingleTi
                       const SizedBox(width: 5),
                       const Icon(Icons.verified, color: AppColors.primaryYellow, size: 16),
                     ],
-                    if (!_isOwnPost) ...[
+                    if (!_isOwnPost && _authorId.isNotEmpty) ...[
                       const SizedBox(width: 10),
                       InstagramFollowButton(
-                        userId: _s.id,
+                        userId: _authorId,
                         userName: _s.streamerName,
                         userAvatar: _s.avatarAssetPath ?? _s.avatarUrl ?? '',
-                        initialFollowing: false,
+                        initialFollowing: _s.isFollowingAuthor,
                         height: 30,
                         fontSize: 11.5,
                       ),
@@ -418,22 +495,25 @@ class _ExploreReelCardState extends ConsumerState<ExploreReelCard> with SingleTi
   }
 
   Widget _buildAvatar() {
-    final rel =
-        ref.watch(followControllerProvider)[_s.id] ??
-        ref
-            .read(followControllerProvider.notifier)
-            .getRelationship(
-              _s.id,
-              defaultName: _s.streamerName,
-              defaultAvatar: _s.avatarAssetPath ?? _s.avatarUrl ?? '',
-              initialFollowing: false,
-            );
+    final authorId = _authorId;
+    final rel = authorId.isEmpty
+        ? null
+        : (ref.watch(followControllerProvider)[authorId] ??
+            ref
+                .read(followControllerProvider.notifier)
+                .getRelationship(
+                  authorId,
+                  defaultName: _s.streamerName,
+                  defaultAvatar: _s.avatarAssetPath ?? _s.avatarUrl ?? '',
+                  initialFollowing: _s.isFollowingAuthor,
+                ));
 
     void onBadgeTap() {
+      if (rel == null || authorId.isEmpty) return;
       final follow = ref.read(followControllerProvider.notifier);
       if (rel.isNotFollowing) {
         follow.sendFollowRequest(
-          _s.id,
+          authorId,
           targetName: _s.streamerName,
           targetAvatar: _s.avatarAssetPath ?? _s.avatarUrl ?? '',
           onStatusNotify: (msg) => ScaffoldMessenger.of(
@@ -444,11 +524,11 @@ class _ExploreReelCardState extends ConsumerState<ExploreReelCard> with SingleTi
         InstagramFollowActionsSheet.showRequestedSheet(
           context,
           relationship: rel,
-          streamerId: _s.id,
-          onCancelRequest: () => follow.cancelFollowRequest(_s.id),
+          streamerId: authorId,
+          onCancelRequest: () => follow.cancelFollowRequest(authorId),
         );
       } else {
-        InstagramFollowActionsSheet.show(context, relationship: rel, streamerId: _s.id);
+        InstagramFollowActionsSheet.show(context, relationship: rel, streamerId: authorId);
       }
     }
 
@@ -457,21 +537,23 @@ class _ExploreReelCardState extends ConsumerState<ExploreReelCard> with SingleTi
       clipBehavior: Clip.none,
       children: [
         GestureDetector(
-          onTap: () => StreamerIdProfileSheet.show(
-            context,
-            stream: LiveStreamCardModel(
-              id: _s.id,
-              userId: '109284',
-              streamerName: _s.streamerName,
-              streamerBio: _s.subCategory,
-              streamerAssetPath: _s.avatarAssetPath,
-              streamerAvatarUrl: _s.avatarUrl,
-              viewersCount: _s.viewersCount,
-              diamondsCount: _s.diamondsCount,
-              isFollowing: rel.isFollowingOrMutual,
-              isVerified: _s.isVerified,
-            ),
-          ),
+          onTap: authorId.isEmpty
+              ? null
+              : () => StreamerIdProfileSheet.show(
+                    context,
+                    stream: LiveStreamCardModel(
+                      id: _s.id,
+                      userId: authorId,
+                      streamerName: _s.streamerName,
+                      streamerBio: _s.subCategory,
+                      streamerAssetPath: _s.avatarAssetPath,
+                      streamerAvatarUrl: _s.avatarUrl,
+                      viewersCount: _s.viewersCount,
+                      diamondsCount: _s.diamondsCount,
+                      isFollowing: rel?.isFollowingOrMutual ?? _s.isFollowingAuthor,
+                      isVerified: _s.isVerified,
+                    ),
+                  ),
           child: Container(
             padding: const EdgeInsets.all(2.2),
             decoration: const BoxDecoration(shape: BoxShape.circle, gradient: _ringGradient),
@@ -483,7 +565,7 @@ class _ExploreReelCardState extends ConsumerState<ExploreReelCard> with SingleTi
             ),
           ),
         ),
-        if (!_isOwnPost)
+        if (!_isOwnPost && rel != null)
           Positioned(
             bottom: -7,
             child: GestureDetector(
