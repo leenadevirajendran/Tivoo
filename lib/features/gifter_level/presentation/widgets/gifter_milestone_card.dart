@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../../../../core/constants/app_assets.dart';
 import '../../../../core/theme/luxe_theme.dart';
 import '../../domain/models/gifter_level_model.dart';
 import 'gifter_frame_preview.dart';
@@ -13,6 +12,8 @@ class GifterMilestoneCard extends StatelessWidget {
   final GifterMilestone milestone;
   final int userLevel;
   final bool isCurrent;
+  final String? avatarUrl;
+  final String? fallbackText;
   final VoidCallback onTap;
   final bool isHorizontal;
 
@@ -21,6 +22,8 @@ class GifterMilestoneCard extends StatelessWidget {
     required this.milestone,
     required this.userLevel,
     required this.isCurrent,
+    this.avatarUrl,
+    this.fallbackText,
     required this.onTap,
     this.isHorizontal = false,
   });
@@ -84,7 +87,8 @@ class GifterMilestoneCard extends StatelessWidget {
                 size: frameSize,
                 bracket: bracket,
                 level: milestone.level,
-                avatarAsset: AppAssets.status5,
+                avatarUrl: avatarUrl,
+                fallbackText: fallbackText,
                 showBadge: true,
                 isAnimated: isCurrent,
               ),
@@ -176,7 +180,8 @@ class GifterMilestoneCard extends StatelessWidget {
             size: 50,
             bracket: bracket,
             level: milestone.level,
-            avatarAsset: AppAssets.status5,
+            avatarUrl: avatarUrl,
+            fallbackText: fallbackText,
             showBadge: true,
             isAnimated: isCurrent,
           ),

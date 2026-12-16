@@ -113,7 +113,7 @@ void main() {
     test('keeps purchased stars and eligible spent stars conceptually separate', () {
       final status = MockGifterData.computeStatusForLevel(level: 18);
       expect(status.purchasedStarsTotal, isNot(equals(status.starsSpentOnGifts)));
-      expect(status.currentMilestone.level, equals(15));
+      expect(status.currentMilestone?.level, equals(15));
       expect(status.nextMilestone?.level, equals(20));
       expect(status.progressToNext, greaterThan(0.0));
       expect(status.progressToNext, lessThanOrEqualTo(1.0));
@@ -121,7 +121,7 @@ void main() {
 
     test('reaches max level at level 50 with null next milestone', () {
       final status = MockGifterData.computeStatusForLevel(level: 50);
-      expect(status.currentMilestone.level, equals(50));
+      expect(status.currentMilestone?.level, equals(50));
       expect(status.nextMilestone, isNull);
       expect(status.progressToNext, equals(1.0));
       expect(status.starsNeededForNext, equals(0));
@@ -129,9 +129,20 @@ void main() {
   });
 
   group('Gifter Level System - Controller & State', () {
-    test('filters milestones correctly', () {
-      final controller = GifterLevelController();
-      controller.setDemoLevel(18);
+    test('filters milestones correctly from backend status', () {
+      final controller = GifterLevelController(null, false);
+      controller.applyBackendData(
+        statusJson: {
+          'currentLevel': 18,
+          'currentTierName': 'Gold Gifter',
+          'totalCoinsSpent': 24500,
+          'nextLevel': 20,
+          'nextLevelMinCoins': 30000,
+          'coinsToNextLevel': 5500,
+          'progressPercent': 63.33,
+        },
+        walletStars: 5000,
+      );
 
       expect(controller.state.filteredMilestones.length, equals(19));
       expect(controller.state.unlockedCount, equals(4)); // Lv 1, 5, 10, 15
@@ -147,13 +158,29 @@ void main() {
       expect(controller.state.filteredMilestones.length, equals(19));
     });
 
-    test('switches demo levels and updates status', () {
-      final controller = GifterLevelController();
-      controller.setDemoLevel(30);
+    test('parses backend level 30 status and starter level 0 accurately', () {
+      final controller = GifterLevelController(null, false);
+      expect(controller.state.userStatus.currentLevel, equals(0));
+      expect(controller.state.userStatus.currentMilestone, isNull);
+      expect(controller.state.unlockedCount, equals(0));
+
+      controller.applyBackendData(
+        statusJson: {
+          'currentLevel': 30,
+          'currentTierName': 'Diamond Gifter',
+          'totalCoinsSpent': 120000,
+          'nextLevel': 35,
+          'nextLevelMinCoins': 250000,
+          'coinsToNextLevel': 130000,
+          'progressPercent': 0.0,
+        },
+        walletStars: 1200,
+      );
 
       expect(controller.state.userStatus.currentLevel, equals(30));
-      expect(controller.state.userStatus.currentMilestone.level, equals(30));
+      expect(controller.state.userStatus.currentMilestone?.level, equals(30));
       expect(controller.state.userStatus.nextMilestone?.level, equals(35));
+      expect(controller.state.userStatus.purchasedStarsTotal, equals(1200));
       expect(controller.state.unlockedCount, equals(7)); // 1, 5, 10, 15, 20, 25, 30
     });
   });

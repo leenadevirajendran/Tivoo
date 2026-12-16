@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../../../../core/constants/app_assets.dart';
 import '../../../../core/theme/luxe_theme.dart';
 import '../../domain/models/gifter_level_model.dart';
 import 'gifter_badge_widget.dart';
@@ -11,12 +10,16 @@ import 'gifter_frame_preview.dart';
 /// Responsive and overflow-proof across all mobile screen dimensions.
 class GifterHeaderCard extends StatelessWidget {
   final GifterUserStatus status;
+  final String? avatarUrl;
+  final String? fallbackText;
   final VoidCallback? onAvatarTap;
   final VoidCallback? onInfoTap;
 
   const GifterHeaderCard({
     super.key,
     required this.status,
+    this.avatarUrl,
+    this.fallbackText,
     this.onAvatarTap,
     this.onInfoTap,
   });
@@ -24,7 +27,9 @@ class GifterHeaderCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final currentMilestone = status.currentMilestone;
-    final bracket = currentMilestone.bracket;
+    final bracket = currentMilestone?.bracket ?? GifterTierBracket.basic;
+    final statusDescription = currentMilestone?.description ??
+        'Send gifts in live streams or PK battles to unlock Level 1 and earn your first Prestige Frame.';
     final screenW = MediaQuery.sizeOf(context).width;
     final isSmall = screenW < 370;
     final avatarSize = isSmall ? 74.0 : 84.0;
@@ -48,7 +53,8 @@ class GifterHeaderCard extends StatelessWidget {
                   size: avatarSize,
                   bracket: bracket,
                   level: status.currentLevel,
-                  avatarAsset: AppAssets.status5,
+                  avatarUrl: avatarUrl,
+                  fallbackText: fallbackText,
                   showBadge: true,
                 ),
               ),
@@ -103,7 +109,7 @@ class GifterHeaderCard extends StatelessWidget {
                     const SizedBox(height: 3),
 
                     Text(
-                      currentMilestone.description,
+                      statusDescription,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
@@ -142,9 +148,9 @@ class GifterHeaderCard extends StatelessWidget {
                 child: _MetricTile(
                   icon: Icons.account_balance_wallet_outlined,
                   iconColor: const Color(0xFF8C88B5),
-                  title: 'Purchased Stars',
+                  title: 'Wallet Stars',
                   value: _formatNumber(status.purchasedStarsTotal),
-                  subtitle: 'Wallet balance only',
+                  subtitle: 'Available balance',
                   isHighlighted: false,
                 ),
               ),

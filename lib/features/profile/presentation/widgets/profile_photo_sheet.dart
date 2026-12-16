@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../../../core/config/api_config.dart';
+import '../../../../core/network/tivoo_http_client.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/avatar_photo_viewer.dart';
 import '../../../../core/widgets/custom_avatar.dart';
@@ -11,6 +13,7 @@ import '../../domain/models/follow_relationship.dart';
 import '../controllers/profile_controller.dart';
 import '../screens/profile_screen.dart';
 import '../../../home/domain/models/live_stream_card_model.dart';
+import 'profile_photo_editor_screen.dart';
 
 /// Opens Instagram-style profile picture action sheet:
 /// "View photo", "Choose from gallery", "Take photo", and "Remove photo" (when a photo exists).
@@ -38,30 +41,61 @@ Future<void> showProfilePhotoOptionsSheet(
       );
   }
 
+  Future<void> editAndUploadFile(File rawFile) async {
+    if (!context.mounted) return;
+    final editedFile = await ProfilePhotoEditorScreen.open(
+      context,
+      imageFile: rawFile,
+    );
+    if (editedFile == null || !context.mounted) return;
+    showToast('Uploading profile photo...');
+    final success = await ref
+        .read(profileControllerProvider.notifier)
+        .uploadAvatar(editedFile);
+    if (success) {
+      showToast('Profile photo updated.');
+    } else {
+      final err =
+          ref.read(profileControllerProvider).errorMessage ??
+          'Could not upload photo.';
+      showToast(err, isError: true);
+    }
+  }
+
   Future<void> pickAndUpload(ImageSource source) async {
     try {
       final picker = ImagePicker();
       final picked = await picker.pickImage(
         source: source,
-        maxWidth: 1024,
-        maxHeight: 1024,
-        imageQuality: 85,
+        maxWidth: 2048,
+        maxHeight: 2048,
+        imageQuality: 95,
       );
       if (picked == null) return;
-      showToast('Uploading profile photo...');
-      final success = await ref
-          .read(profileControllerProvider.notifier)
-          .uploadAvatar(File(picked.path));
-      if (success) {
-        showToast('Profile photo updated.');
-      } else {
-        final err =
-            ref.read(profileControllerProvider).errorMessage ??
-            'Could not upload photo.';
-        showToast(err, isError: true);
-      }
+      await editAndUploadFile(File(picked.path));
     } catch (_) {
       showToast('Could not access photo picker.', isError: true);
+    }
+  }
+
+  Future<void> adjustCurrentPhoto() async {
+    try {
+      showToast('Loading current photo...');
+      final resolved = ApiConfig.resolveMediaUrl(avatarUrl);
+      final res = await TivooHttpClient.instance
+          .get(Uri.parse(resolved))
+          .timeout(const Duration(seconds: 15));
+      if (res.statusCode != 200 || res.bodyBytes.isEmpty) {
+        showToast('Could not load current photo to edit.', isError: true);
+        return;
+      }
+      final tmpFile = File(
+        '${Directory.systemTemp.path}/tivoo_current_avatar_${DateTime.now().millisecondsSinceEpoch}.jpg',
+      );
+      await tmpFile.writeAsBytes(res.bodyBytes, flush: true);
+      await editAndUploadFile(tmpFile);
+    } catch (_) {
+      showToast('Could not load current photo to edit.', isError: true);
     }
   }
 
@@ -152,6 +186,16 @@ Future<void> showProfilePhotoOptionsSheet(
                   pickAndUpload(ImageSource.camera);
                 },
               ),
+              if (hasPhoto)
+                _PhotoOptionTile(
+                  icon: Icons.crop_rotate_rounded,
+                  iconColor: AppColors.primaryYellow,
+                  title: 'Crop, rotate & resize photo',
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    adjustCurrentPhoto();
+                  },
+                ),
               if (hasPhoto)
                 _PhotoOptionTile(
                   icon: Icons.delete_outline_rounded,

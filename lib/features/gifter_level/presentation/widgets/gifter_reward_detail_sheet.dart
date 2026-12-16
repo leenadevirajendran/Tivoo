@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../../../../core/constants/app_assets.dart';
 import '../../../../core/theme/luxe_theme.dart';
 import '../../domain/models/gifter_level_model.dart';
 import 'gifter_frame_preview.dart';
@@ -12,6 +11,8 @@ class GifterRewardDetailSheet extends StatefulWidget {
   final GifterMilestone milestone;
   final List<GifterMilestone> allMilestones;
   final int userLevel;
+  final String? avatarUrl;
+  final String? fallbackText;
   final ValueChanged<GifterMilestone>? onMilestoneChanged;
 
   const GifterRewardDetailSheet({
@@ -19,6 +20,8 @@ class GifterRewardDetailSheet extends StatefulWidget {
     required this.milestone,
     required this.allMilestones,
     required this.userLevel,
+    this.avatarUrl,
+    this.fallbackText,
     this.onMilestoneChanged,
   });
 
@@ -27,6 +30,8 @@ class GifterRewardDetailSheet extends StatefulWidget {
     required GifterMilestone milestone,
     required List<GifterMilestone> allMilestones,
     required int userLevel,
+    String? avatarUrl,
+    String? fallbackText,
   }) {
     return showModalBottomSheet<void>(
       context: context,
@@ -37,6 +42,8 @@ class GifterRewardDetailSheet extends StatefulWidget {
         milestone: milestone,
         allMilestones: allMilestones,
         userLevel: userLevel,
+        avatarUrl: avatarUrl,
+        fallbackText: fallbackText,
       ),
     );
   }
@@ -152,7 +159,8 @@ class _GifterRewardDetailSheetState extends State<GifterRewardDetailSheet> {
                       size: 96,
                       bracket: bracket,
                       level: m.level,
-                      avatarAsset: AppAssets.status5,
+                      avatarUrl: widget.avatarUrl,
+                      fallbackText: widget.fallbackText,
                       showBadge: true,
                     ),
 
@@ -207,7 +215,7 @@ class _GifterRewardDetailSheetState extends State<GifterRewardDetailSheet> {
                           Icon(Icons.star_rounded, color: bracket.jewelColor, size: 15),
                           const SizedBox(width: 5),
                           Text(
-                            'Threshold: ${_formatNumber(m.starsThresholdPlaceholder)} Stars Spent (Demo)',
+                            'Threshold: ${_formatNumber(m.starsThresholdPlaceholder)} Stars Spent',
                             style: TextStyle(
                               color: bracket.jewelColor,
                               fontSize: 11,

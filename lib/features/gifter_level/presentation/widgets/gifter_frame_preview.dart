@@ -1,7 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
-import '../../../../core/constants/app_assets.dart';
 import '../../../../core/theme/luxe_theme.dart';
 import '../../../../core/widgets/custom_avatar.dart';
 import '../../domain/models/gifter_level_model.dart';
@@ -20,6 +19,7 @@ class GifterFramePreview extends StatefulWidget {
   final int level;
   final String? avatarAsset;
   final String? avatarUrl;
+  final String? fallbackText;
   final bool showBadge;
   final bool isAnimated;
 
@@ -30,6 +30,7 @@ class GifterFramePreview extends StatefulWidget {
     required this.level,
     this.avatarAsset,
     this.avatarUrl,
+    this.fallbackText,
     this.showBadge = true,
     this.isAnimated = true,
   });
@@ -105,8 +106,9 @@ class _GifterFramePreviewState extends State<GifterFramePreview>
             child: ClipOval(
               child: CustomAvatar(
                 radius: innerDiameter / 2,
-                assetPath: widget.avatarAsset ?? (widget.avatarUrl == null ? AppAssets.status5 : null),
+                assetPath: widget.avatarAsset,
                 imageUrl: widget.avatarUrl,
+                fallbackText: widget.fallbackText,
               ),
             ),
           ),

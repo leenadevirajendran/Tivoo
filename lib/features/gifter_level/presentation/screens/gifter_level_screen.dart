@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/theme/luxe_theme.dart';
 import '../../../../core/utils/responsive.dart';
+import '../../../profile/presentation/controllers/profile_controller.dart';
 import '../../domain/models/gifter_level_model.dart';
 import '../controllers/gifter_level_controller.dart';
 import '../widgets/gifter_header_card.dart';
@@ -12,8 +13,9 @@ import '../widgets/gifter_reward_detail_sheet.dart';
 
 /// The main Gifter Level screen matching Tivoo's Luxe design system.
 ///
-/// Responsive and overflow-proof across all phone and tablet dimensions.
-class GifterLevelScreen extends ConsumerWidget {
+/// Loads the authenticated user's real VIP tier status and wallet balance
+/// from the backend.
+class GifterLevelScreen extends ConsumerStatefulWidget {
   const GifterLevelScreen({super.key});
 
   static Future<void> push(BuildContext context) {
@@ -24,9 +26,26 @@ class GifterLevelScreen extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<GifterLevelScreen> createState() => _GifterLevelScreenState();
+}
+
+class _GifterLevelScreenState extends ConsumerState<GifterLevelScreen> {
+  @override
+  void initState() {
+    super.initState();
+    Future.microtask(
+      () => ref.read(gifterLevelControllerProvider.notifier).loadGifterLevel(),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final state = ref.watch(gifterLevelControllerProvider);
     final controller = ref.read(gifterLevelControllerProvider.notifier);
+    final profile = ref.watch(profileControllerProvider).profile;
+    final avatarUrl = profile.avatarUrl;
+    final fallbackText =
+        profile.name.trim().isNotEmpty ? profile.name.trim() : profile.username.trim();
     final status = state.userStatus;
     final milestones = state.filteredMilestones;
 
@@ -43,61 +62,147 @@ class GifterLevelScreen extends ConsumerWidget {
             bottom: false,
             child: Column(
               children: [
-                _buildTopBar(context, ref, status.currentLevel),
+                _buildTopBar(context, state, controller),
                 Expanded(
-                  child: SingleChildScrollView(
-                    physics: const BouncingScrollPhysics(),
-                    padding: EdgeInsets.fromLTRB(16, 6, 16, bottomInset + 20),
-                    child: Center(
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(
-                          maxWidth: isTablet ? 700 : double.infinity,
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            // 1. Hero Gifter Status Card
-                            GifterHeaderCard(
-                              status: status,
-                              onAvatarTap: () => _openMilestoneSheet(
-                                context,
-                                status.currentMilestone,
-                                state.milestones,
-                                status.currentLevel,
-                              ),
-                              onInfoTap: () => _showRulesSheet(context),
-                            ),
+                  child: RefreshIndicator(
+                    color: LuxeColors.gold,
+                    backgroundColor: const Color(0xFF151232),
+                    onRefresh: controller.loadGifterLevel,
+                    child: SingleChildScrollView(
+                      physics: const AlwaysScrollableScrollPhysics(
+                        parent: BouncingScrollPhysics(),
+                      ),
+                      padding: EdgeInsets.fromLTRB(16, 6, 16, bottomInset + 20),
+                      child: Center(
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxWidth: isTablet ? 700 : double.infinity,
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (state.isLoading)
+                                const Padding(
+                                  padding: EdgeInsets.only(bottom: 10),
+                                  child: LinearProgressIndicator(
+                                    minHeight: 2.5,
+                                    color: LuxeColors.gold,
+                                    backgroundColor: Colors.white12,
+                                  ),
+                                ),
 
-                            const SizedBox(height: 12),
-
-                            // 2. Next Milestone Progress Card
-                            GifterProgressCard(
-                              status: status,
-                              onNextMilestoneTap: status.nextMilestone == null
-                                  ? null
-                                  : () => _openMilestoneSheet(
-                                        context,
-                                        status.nextMilestone!,
-                                        state.milestones,
-                                        status.currentLevel,
+                              if (state.errorMessage != null)
+                                Container(
+                                  margin: const EdgeInsets.only(bottom: 12),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 10,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0x22FF453A),
+                                    borderRadius: BorderRadius.circular(14),
+                                    border: Border.all(
+                                      color: const Color(0x66FF453A),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      const Icon(
+                                        Icons.error_outline_rounded,
+                                        color: Color(0xFFFF6961),
+                                        size: 18,
                                       ),
-                            ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          state.errorMessage!,
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 12,
+                                          ),
+                                        ),
+                                      ),
+                                      TextButton(
+                                        onPressed: controller.loadGifterLevel,
+                                        child: const Text(
+                                          'Retry',
+                                          style: TextStyle(
+                                            color: LuxeColors.gold,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
 
-                            const SizedBox(height: 18),
+                              // 1. Hero Gifter Status Card
+                              GifterHeaderCard(
+                                status: status,
+                                avatarUrl: avatarUrl,
+                                fallbackText: fallbackText,
+                                onAvatarTap: () {
+                                  final target = status.currentMilestone ??
+                                      status.nextMilestone ??
+                                      (state.milestones.isNotEmpty
+                                          ? state.milestones.first
+                                          : null);
+                                  if (target == null) return;
+                                  _openMilestoneSheet(
+                                    context,
+                                    target,
+                                    state.milestones,
+                                    status.currentLevel,
+                                    avatarUrl: avatarUrl,
+                                    fallbackText: fallbackText,
+                                  );
+                                },
+                                onInfoTap: () => _showRulesSheet(context),
+                              ),
 
-                            // 3. Milestones Section Header & Filters
-                            _buildMilestonesHeader(context, state, controller),
+                              const SizedBox(height: 12),
 
-                            const SizedBox(height: 12),
+                              // 2. Next Milestone Progress Card
+                              GifterProgressCard(
+                                status: status,
+                                onNextMilestoneTap: status.nextMilestone == null
+                                    ? null
+                                    : () => _openMilestoneSheet(
+                                          context,
+                                          status.nextMilestone!,
+                                          state.milestones,
+                                          status.currentLevel,
+                                          avatarUrl: avatarUrl,
+                                          fallbackText: fallbackText,
+                                        ),
+                              ),
 
-                            // 4. Milestones Display (Grid or Timeline)
-                            if (milestones.isEmpty)
-                              _buildEmptyState()
-                            else if (state.isGridView)
-                              _buildMilestoneGrid(context, state)
-                            else
-                              _buildMilestoneTimeline(context, state),
-                          ],
+                              const SizedBox(height: 18),
+
+                              // 3. Milestones Section Header & Filters
+                              _buildMilestonesHeader(context, state, controller),
+
+                              const SizedBox(height: 12),
+
+                              // 4. Milestones Display (Grid or Timeline)
+                              if (milestones.isEmpty)
+                                _buildEmptyState()
+                              else if (state.isGridView)
+                                _buildMilestoneGrid(
+                                  context,
+                                  state,
+                                  avatarUrl: avatarUrl,
+                                  fallbackText: fallbackText,
+                                )
+                              else
+                                _buildMilestoneTimeline(
+                                  context,
+                                  state,
+                                  avatarUrl: avatarUrl,
+                                  fallbackText: fallbackText,
+                                ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
@@ -115,9 +220,14 @@ class GifterLevelScreen extends ConsumerWidget {
   // Top App Bar
   // ---------------------------------------------------------------------------
 
-  Widget _buildTopBar(BuildContext context, WidgetRef ref, int currentLevel) {
+  Widget _buildTopBar(
+    BuildContext context,
+    GifterLevelState state,
+    GifterLevelController controller,
+  ) {
     final screenW = MediaQuery.sizeOf(context).width;
     final isSmall = screenW < 370;
+    final tierCount = state.milestones.length;
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
@@ -145,7 +255,7 @@ class GifterLevelScreen extends ConsumerWidget {
                   ),
                 ),
                 Text(
-                  isSmall ? '19 Milestones' : '19 Milestone Prestige Tiers',
+                  isSmall ? '$tierCount Milestones' : '$tierCount Milestone Prestige Tiers',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
@@ -158,33 +268,11 @@ class GifterLevelScreen extends ConsumerWidget {
             ),
           ),
 
-          // Demo Switcher Pill
-          GestureDetector(
-            onTap: () => _showDemoLevelPicker(context, ref, currentLevel),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-              decoration: BoxDecoration(
-                color: LuxeColors.purple.withValues(alpha: 0.25),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: LuxeColors.purple, width: 1.1),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(Icons.tune_rounded, color: LuxeColors.goldLight, size: 13),
-                  const SizedBox(width: 4),
-                  Text(
-                    isSmall ? 'Lv $currentLevel' : 'Demo Lv $currentLevel',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const Icon(Icons.arrow_drop_down_rounded, color: Colors.white70, size: 16),
-                ],
-              ),
-            ),
+          LuxeCircleButton(
+            label: 'Refresh',
+            icon: Icons.refresh_rounded,
+            size: 38,
+            onTap: state.isLoading ? () {} : controller.loadGifterLevel,
           ),
 
           const SizedBox(width: 6),
@@ -288,7 +376,12 @@ class GifterLevelScreen extends ConsumerWidget {
   // Milestones Grid
   // ---------------------------------------------------------------------------
 
-  Widget _buildMilestoneGrid(BuildContext context, GifterLevelState state) {
+  Widget _buildMilestoneGrid(
+    BuildContext context,
+    GifterLevelState state, {
+    required String avatarUrl,
+    required String fallbackText,
+  }) {
     final width = MediaQuery.sizeOf(context).width;
     final crossAxisCount = width >= 600 ? 4 : 2;
     final cardHeight = width >= 600 ? 210.0 : 205.0;
@@ -312,12 +405,16 @@ class GifterLevelScreen extends ConsumerWidget {
           milestone: milestone,
           userLevel: userLevel,
           isCurrent: isCurrent,
+          avatarUrl: avatarUrl,
+          fallbackText: fallbackText,
           isHorizontal: false,
           onTap: () => _openMilestoneSheet(
             context,
             milestone,
             state.milestones,
             userLevel,
+            avatarUrl: avatarUrl,
+            fallbackText: fallbackText,
           ),
         );
       },
@@ -328,7 +425,12 @@ class GifterLevelScreen extends ConsumerWidget {
   // Milestones Timeline
   // ---------------------------------------------------------------------------
 
-  Widget _buildMilestoneTimeline(BuildContext context, GifterLevelState state) {
+  Widget _buildMilestoneTimeline(
+    BuildContext context,
+    GifterLevelState state, {
+    required String avatarUrl,
+    required String fallbackText,
+  }) {
     final userLevel = state.userStatus.currentLevel;
     final items = state.filteredMilestones;
 
@@ -403,12 +505,16 @@ class GifterLevelScreen extends ConsumerWidget {
                     milestone: milestone,
                     userLevel: userLevel,
                     isCurrent: isCurrent,
+                    avatarUrl: avatarUrl,
+                    fallbackText: fallbackText,
                     isHorizontal: true,
                     onTap: () => _openMilestoneSheet(
                       context,
                       milestone,
                       state.milestones,
                       userLevel,
+                      avatarUrl: avatarUrl,
+                      fallbackText: fallbackText,
                     ),
                   ),
                 ),
@@ -439,13 +545,17 @@ class GifterLevelScreen extends ConsumerWidget {
     BuildContext context,
     GifterMilestone milestone,
     List<GifterMilestone> allMilestones,
-    int userLevel,
-  ) {
+    int userLevel, {
+    required String avatarUrl,
+    required String fallbackText,
+  }) {
     GifterRewardDetailSheet.show(
       context,
       milestone: milestone,
       allMilestones: allMilestones,
       userLevel: userLevel,
+      avatarUrl: avatarUrl,
+      fallbackText: fallbackText,
     );
   }
 
@@ -542,82 +652,6 @@ class GifterLevelScreen extends ConsumerWidget {
                       ],
                     ),
                   ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  void _showDemoLevelPicker(BuildContext context, WidgetRef ref, int currentLevel) {
-    final demoOptions = [1, 5, 10, 15, 18, 20, 25, 30, 35, 40, 42, 45, 48, 50];
-
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: Colors.transparent,
-      isScrollControlled: true,
-      builder: (ctx) => Container(
-        decoration: const BoxDecoration(
-          color: Color(0xFF0E0B2C),
-          borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-          border: Border(top: BorderSide(color: LuxeColors.gold, width: 1.1)),
-        ),
-        padding: const EdgeInsets.fromLTRB(18, 14, 18, 20),
-        child: SafeArea(
-          child: SingleChildScrollView(
-            physics: const BouncingScrollPhysics(),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Center(
-                  child: Container(
-                    width: 36,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: Colors.white24,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                const Text(
-                  'Demo Level Switcher',
-                  style: TextStyle(
-                    color: LuxeColors.gold,
-                    fontSize: 15,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                const Text(
-                  'Select a simulated level to preview locked, unlocked, and current tier states:',
-                  style: TextStyle(color: LuxeColors.textDim, fontSize: 11.5),
-                ),
-                const SizedBox(height: 14),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: demoOptions.map((lvl) {
-                    final isSelected = lvl == currentLevel;
-                    return ChoiceChip(
-                      label: Text('Lv $lvl'),
-                      selected: isSelected,
-                      selectedColor: LuxeColors.gold,
-                      backgroundColor: Colors.white.withValues(alpha: 0.06),
-                      labelStyle: TextStyle(
-                        color: isSelected ? Colors.black : Colors.white,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 11.5,
-                      ),
-                      onSelected: (_) {
-                        ref.read(gifterLevelControllerProvider.notifier).setDemoLevel(lvl);
-                        Navigator.pop(ctx);
-                      },
-                    );
-                  }).toList(),
                 ),
               ],
             ),

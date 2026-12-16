@@ -100,6 +100,34 @@ enum GifterTierBracket {
 }
 
 extension GifterTierBracketX on GifterTierBracket {
+  static GifterTierBracket fromBackend(String? raw, {int level = 0}) {
+    final normalized = (raw ?? '').trim().toLowerCase();
+    for (final b in GifterTierBracket.values) {
+      if (b.name.toLowerCase() == normalized) {
+        return b;
+      }
+    }
+    if (level >= 50) return GifterTierBracket.ultimateLegend;
+    if (level >= 49) return GifterTierBracket.mythical;
+    if (level >= 48) return GifterTierBracket.royalSupreme;
+    if (level >= 47) return GifterTierBracket.supreme;
+    if (level >= 46) return GifterTierBracket.grandMaster;
+    if (level >= 45) return GifterTierBracket.master;
+    if (level >= 44) return GifterTierBracket.legendaryPlus;
+    if (level >= 43) return GifterTierBracket.legendary;
+    if (level >= 42) return GifterTierBracket.royalElite;
+    if (level >= 41) return GifterTierBracket.elitePlus;
+    if (level >= 40) return GifterTierBracket.elite;
+    if (level >= 35) return GifterTierBracket.royal;
+    if (level >= 30) return GifterTierBracket.diamond;
+    if (level >= 25) return GifterTierBracket.platinum;
+    if (level >= 20) return GifterTierBracket.premiumGold;
+    if (level >= 15) return GifterTierBracket.gold;
+    if (level >= 10) return GifterTierBracket.silver;
+    if (level >= 5) return GifterTierBracket.bronze;
+    return GifterTierBracket.basic;
+  }
+
   /// Primary gradient used for badges and glowing borders.
   List<Color> get gradientColors {
     switch (this) {
@@ -262,7 +290,7 @@ class GifterUserStatus {
   final String tierName;
   final int starsSpentOnGifts;
   final int purchasedStarsTotal;
-  final GifterMilestone currentMilestone;
+  final GifterMilestone? currentMilestone;
   final GifterMilestone? nextMilestone;
   final double progressToNext;
   final int starsNeededForNext;
@@ -272,7 +300,7 @@ class GifterUserStatus {
     required this.tierName,
     required this.starsSpentOnGifts,
     required this.purchasedStarsTotal,
-    required this.currentMilestone,
+    this.currentMilestone,
     this.nextMilestone,
     required this.progressToNext,
     required this.starsNeededForNext,

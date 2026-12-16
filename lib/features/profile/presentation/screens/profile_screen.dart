@@ -11,6 +11,7 @@ import '../../../explore/domain/models/video_post.dart';
 import '../../../explore/presentation/controllers/posts_controller.dart';
 import '../../../explore/presentation/screens/video_post_viewer_screen.dart';
 import '../../../family/presentation/screens/view_family_details_screen.dart';
+import '../../../gifter_level/presentation/controllers/gifter_level_controller.dart';
 import '../../../gifter_level/presentation/screens/gifter_level_screen.dart';
 import '../../../home/domain/models/live_stream_card_model.dart';
 import '../../../home/presentation/controllers/home_controller.dart';
@@ -661,6 +662,12 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                 ? displayName
                                 : displayUsername,
                             avatarAsset: displayAvatar,
+                            level: isViewingStreamer
+                                ? 0
+                                : ref
+                                      .watch(gifterLevelControllerProvider)
+                                      .userStatus
+                                      .currentLevel,
                             postsCount: postsCountStr,
                             followersCount: followersCountStr,
                             followingCount: followingCountStr,
