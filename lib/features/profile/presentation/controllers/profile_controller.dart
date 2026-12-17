@@ -514,7 +514,6 @@ class ProfileController extends StateNotifier<ProfileState> {
 
     state = state.copyWith(isUploading: true, clearError: true);
     try {
-      await ApiConfig.selectHealthyBaseUrl();
       final request = http.MultipartRequest(
         'POST',
         Uri.parse('${ApiConfig.baseUrl}/api/profiles/me/avatar'),

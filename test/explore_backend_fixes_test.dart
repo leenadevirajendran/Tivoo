@@ -82,9 +82,7 @@ class _Repo implements PostsRepository {
 void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({'tivoo_access_token': 'old'});
-    ApiConfig.resetToPrimary();
   });
-  tearDown(ApiConfig.resetToPrimary);
 
   test('zone-less server timestamps are read as UTC', () {
     final expected = DateTime.utc(2026, 12, 17, 9);
@@ -95,10 +93,10 @@ void main() {
   });
 
   group('RemotePostsRepository', () {
-    test('Explore stays on the primary server while the rest of the app fails over', () {
-      ApiConfig.failoverToSecondary();
-      final repo = PostsRepository.create() as RemotePostsRepository;
-      expect(repo.baseUrl, ApiConfig.primaryBackendUrl);
+    test('the whole app talks to the VPS only', () {
+      expect(ApiConfig.baseUrl, 'http://72.62.66.99');
+      expect(ApiConfig.wsBaseUrl, 'ws://72.62.66.99');
+      expect((PostsRepository.create() as RemotePostsRepository).baseUrl, ApiConfig.baseUrl);
     });
 
     test('an expired token is refreshed once and the comment is still posted', () async {

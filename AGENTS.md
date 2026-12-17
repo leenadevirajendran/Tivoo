@@ -4,7 +4,7 @@
 - Flutter app: the root folder (Dart code in /lib). Git repo "Tivoo".
 - Backend: FastAPI + SQLAlchemy + MySQL in /backend (Python code in /backend/app). Separate Git repo "Tivoo---backend".
 - /backend is ignored by the root repo on purpose. Commit app changes from the root and backend changes from inside /backend, as separate commits.
-- The backend is deployed on Render (auto-deploys from the backend repo). Database is MySQL on Hostinger. Email is sent through the Brevo HTTPS API.
+- The backend and its MySQL database both run on the Hostinger VPS (72.62.66.99). Deploys are manual: see /backend/docs/VPS_DEPLOY.md. There is no second server or failover. Email is sent through the Brevo HTTPS API.
 
 ## Safety
 - Before starting any task, commit the current state in both repos so it can be undone.

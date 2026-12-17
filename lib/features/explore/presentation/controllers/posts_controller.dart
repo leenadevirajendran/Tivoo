@@ -414,8 +414,6 @@ class PostsController extends StateNotifier<PostsState> {
 final postsRepositoryProvider = Provider<PostsRepository>(
   (ref) => PostsRepository.create(
     refreshToken: () async {
-      // The secondary server has separate accounts; refreshing there could sign the user out.
-      if (ApiConfig.isUsingFailover) return null;
       final refreshed = await ref.read(authControllerProvider.notifier).refreshAccessToken();
       return refreshed ? ref.read(authControllerProvider).accessToken : null;
     },

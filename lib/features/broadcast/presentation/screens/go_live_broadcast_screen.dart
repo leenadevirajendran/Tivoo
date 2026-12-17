@@ -184,7 +184,6 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
       return '';
     }
     try {
-      await ApiConfig.selectHealthyBaseUrl();
       final uri = Uri.parse('${ApiConfig.baseUrl}/api/live/rooms/cover');
       final request = http.MultipartRequest('POST', uri)
         ..headers['Authorization'] = 'Bearer $token'
