@@ -195,6 +195,9 @@ class ApiConfig {
     return 'wss://$base';
   }
 
-  /// Largest video accepted for upload (matches the server limit).
+  /// Largest original video that can be picked. Large files are compressed before upload.
   static const int maxUploadBytes = 2 * 1024 * 1024 * 1024;
+
+  /// Largest file the server accepts after compression (backend `MAX_VIDEO_UPLOAD_MB`).
+  static const int maxServerVideoBytes = 500 * 1024 * 1024;
 }

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:tivoo/core/config/api_config.dart';
 import 'package:tivoo/core/services/session_storage.dart';
 import 'package:tivoo/features/auth/presentation/controllers/auth_controller.dart';
 import 'package:tivoo/features/profile/presentation/controllers/profile_controller.dart';
@@ -71,6 +72,13 @@ class PostsController extends StateNotifier<PostsState> {
   final PostsRepository _repo;
   static const int _pageSize = 20;
 
+  /// Bumped when the feed is reloaded, so late answers for an older feed or search are ignored.
+  int _generation = 0;
+
+  /// Bumped by likes, uploads and deletes, so a background sync that started earlier
+  /// can't overwrite them with older server data.
+  int _localChanges = 0;
+
   PostsController(this._ref, this._repo) : super(const PostsState()) {
     refresh();
   }
@@ -96,6 +104,7 @@ class PostsController extends StateNotifier<PostsState> {
       return 'Something went wrong. Please try again.';
     }
     if (msg.toLowerCase().contains('socketexception') ||
+        msg.toLowerCase().contains('clientexception') ||
         msg.toLowerCase().contains('failed host lookup') ||
         msg.toLowerCase().contains('timed out') ||
         msg.toLowerCase().contains('timeout')) {
@@ -121,15 +130,21 @@ class PostsController extends StateNotifier<PostsState> {
     await refresh(feedType: feedType, query: query);
   }
 
+  /// Reloads the feed. With [silent], posts already on screen keep their position: counts are
+  /// updated in place and new reels are added at the end, so the playing reel never jumps.
   Future<void> refresh({String? feedType, String? query, bool silent = false}) async {
     final targetFeed = feedType ?? state.activeFeedType;
-    if (!silent || state.posts.isEmpty) {
+    final merge = silent && state.posts.isNotEmpty && targetFeed == state.activeFeedType;
+    if (!merge) {
+      _generation++;
       state = state.copyWith(
         activeFeedType: targetFeed,
         isLoading: true,
         clearError: true,
       );
     }
+    final generation = _generation;
+    final localChanges = _localChanges;
     try {
       final token = await _resolveToken();
       final myId = await _resolveMyId();
@@ -140,7 +155,17 @@ class PostsController extends StateNotifier<PostsState> {
         query: query,
         token: token,
       );
-      if (!mounted) return;
+      if (!mounted || generation != _generation) return;
+      if (merge) {
+        if (localChanges != _localChanges) return;
+        final fresh = {for (final p in posts) p.id: p};
+        state = state.copyWith(
+          posts: [for (final p in state.posts) fresh.remove(p.id) ?? p, ...fresh.values],
+          myId: myId,
+          clearError: true,
+        );
+        return;
+      }
       state = state.copyWith(
         posts: posts,
         myId: myId,
@@ -152,8 +177,7 @@ class PostsController extends StateNotifier<PostsState> {
         clearError: true,
       );
     } catch (e) {
-      if (!mounted) return;
-      if (silent && state.posts.isNotEmpty) return;
+      if (!mounted || generation != _generation || merge) return;
       state = state.copyWith(
         isLoading: false,
         isLoadingMore: false,
@@ -165,6 +189,7 @@ class PostsController extends StateNotifier<PostsState> {
   Future<void> loadMore({String? query}) async {
     if (state.isLoading || state.isLoadingMore || !state.hasMore) return;
     final nextPage = state.page + 1;
+    final generation = _generation;
     state = state.copyWith(isLoadingMore: true);
     try {
       final token = await _resolveToken();
@@ -175,7 +200,7 @@ class PostsController extends StateNotifier<PostsState> {
         query: query,
         token: token,
       );
-      if (!mounted) return;
+      if (!mounted || generation != _generation) return;
       final existingIds = state.posts.map((p) => p.id).toSet();
       final appended = more.where((p) => !existingIds.contains(p.id)).toList();
       state = state.copyWith(
@@ -185,7 +210,7 @@ class PostsController extends StateNotifier<PostsState> {
         isLoadingMore: false,
       );
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || generation != _generation) return;
       state = state.copyWith(isLoadingMore: false);
     }
   }
@@ -201,6 +226,7 @@ class PostsController extends StateNotifier<PostsState> {
       final nextCount = (previous.likes + (nextLiked ? 1 : -1)).clamp(0, 1 << 30);
       _replacePost(previous.copyWith(isLiked: nextLiked, likes: nextCount));
     }
+    _localChanges++;
 
     try {
       final token = await _resolveToken();
@@ -225,6 +251,8 @@ class PostsController extends StateNotifier<PostsState> {
         _replacePost(previous);
       }
       return formatError(e);
+    } finally {
+      _localChanges++;
     }
   }
 
@@ -238,6 +266,7 @@ class PostsController extends StateNotifier<PostsState> {
   }
 
   void applyLikeUpdate(String videoId, {required bool isLiked, required int likes}) {
+    _localChanges++;
     final idx = state.posts.indexWhere((p) => p.id == videoId);
     if (idx >= 0) {
       _replacePost(state.posts[idx].copyWith(isLiked: isLiked, likes: likes));
@@ -305,6 +334,11 @@ class PostsController extends StateNotifier<PostsState> {
             onProgress: (p) => onProgress?.call(UploadStep.converting, p),
           );
     if (!kIsWeb) {
+      if (await playable.length() > ApiConfig.maxServerVideoBytes) {
+        throw const HttpException(
+          'This video is still over 500 MB after compression. Please choose a shorter one.',
+        );
+      }
       thumbnail ??= await VideoProcessor.thumbnail(playable.path);
     }
     final authState = _ref.read(authControllerProvider);
@@ -353,6 +387,7 @@ class PostsController extends StateNotifier<PostsState> {
       await _ref.read(profileControllerProvider.notifier).fetchMyProfile(token: token);
     } catch (_) {}
     if (mounted) {
+      _localChanges++;
       state = state.copyWith(
         myId: id,
         posts: [post, ...state.posts.where((p) => p.id != post.id)],
@@ -365,6 +400,7 @@ class PostsController extends StateNotifier<PostsState> {
     final token = await _resolveToken();
     await _repo.deletePost(post, token: token);
     if (mounted) {
+      _localChanges++;
       state = state.copyWith(
         posts: state.posts.where((p) => p.id != post.id).toList(),
       );
@@ -375,7 +411,16 @@ class PostsController extends StateNotifier<PostsState> {
   }
 }
 
-final postsRepositoryProvider = Provider<PostsRepository>((ref) => PostsRepository.create());
+final postsRepositoryProvider = Provider<PostsRepository>(
+  (ref) => PostsRepository.create(
+    refreshToken: () async {
+      // The secondary server has separate accounts; refreshing there could sign the user out.
+      if (ApiConfig.isUsingFailover) return null;
+      final refreshed = await ref.read(authControllerProvider.notifier).refreshAccessToken();
+      return refreshed ? ref.read(authControllerProvider).accessToken : null;
+    },
+  ),
+);
 
 final postsControllerProvider = StateNotifierProvider<PostsController, PostsState>((ref) {
   final controller = PostsController(ref, ref.watch(postsRepositoryProvider));

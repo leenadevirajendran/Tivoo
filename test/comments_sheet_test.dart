@@ -115,7 +115,8 @@ class _FakePostsRepository implements PostsRepository {
   Future<void> deleteComment(String commentId, {String? token}) async {
     deleteCalled = true;
     for (final list in _commentsByVideo.values) {
-      list.removeWhere((c) => c.id == commentId);
+      // Like the backend, deleting a comment also deletes its replies.
+      list.removeWhere((c) => c.id == commentId || c.parentCommentId == commentId);
     }
   }
 

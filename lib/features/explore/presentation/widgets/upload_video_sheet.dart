@@ -171,7 +171,7 @@ class _UploadVideoSheetState extends ConsumerState<UploadVideoSheet> {
       if (!mounted) return;
       setState(() {
         _uploading = false;
-        _error = 'Upload failed: ${e.toString().replaceFirst('HttpException: ', '')}';
+        _error = 'Upload failed: ${PostsController.formatError(e)}';
       });
     }
   }

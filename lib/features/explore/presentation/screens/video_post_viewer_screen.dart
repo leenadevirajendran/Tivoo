@@ -8,7 +8,7 @@ import 'package:tivoo/core/theme/luxe_theme.dart';
 import 'package:tivoo/core/utils/video_source.dart';
 import 'package:tivoo/core/widgets/custom_avatar.dart';
 import 'package:tivoo/core/widgets/tivoo_share_sheet.dart';
-import 'package:tivoo/features/explore/data/posts_repository.dart';
+import 'package:tivoo/features/auth/presentation/controllers/auth_controller.dart';
 import 'package:tivoo/features/explore/domain/models/video_post.dart';
 import 'package:tivoo/features/explore/presentation/controllers/comments_controller.dart';
 import 'package:tivoo/features/explore/presentation/controllers/posts_controller.dart';
@@ -263,8 +263,9 @@ class _PostPageState extends ConsumerState<_PostPage> {
     });
 
     try {
-      final token = await SessionStorage.getAccessToken();
-      final res = await PostsRepository.create().toggleLike(widget.post.id, token: token);
+      final token =
+          ref.read(authControllerProvider).accessToken ?? await SessionStorage.getAccessToken();
+      final res = await ref.read(postsRepositoryProvider).toggleLike(widget.post.id, token: token);
       final serverLiked = res['isLiked'] ?? res['liked'];
       final serverLikes = res['likesCount'] ?? res['likes'];
       final resolvedLiked = serverLiked is bool ? serverLiked : nextLiked;

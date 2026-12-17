@@ -5,8 +5,6 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
-import 'package:tivoo/core/config/api_config.dart';
-import 'package:tivoo/core/network/tivoo_http_client.dart';
 import 'package:tivoo/core/services/session_storage.dart';
 import 'package:tivoo/features/explore/domain/models/video_post.dart';
 import 'package:tivoo/features/explore/domain/models/post_comment.dart';
@@ -15,15 +13,16 @@ import 'package:tivoo/features/explore/data/posts_repository.dart';
 
 /// Talks to the Tivoo FastAPI backend (`backend/app/routers/videos.py`).
 class RemotePostsRepository implements PostsRepository {
-  final String _fallbackBaseUrl;
-  final http.Client _client = TivooHttpClient.instance;
+  final String baseUrl;
+  final http.Client _client;
+  final Future<String?> Function()? _refreshToken;
 
-  RemotePostsRepository(String baseUrl)
-    : _fallbackBaseUrl =
-          baseUrl.endsWith('/') ? baseUrl.substring(0, baseUrl.length - 1) : baseUrl;
-
-  String get baseUrl =>
-      ApiConfig.baseUrl.isNotEmpty ? ApiConfig.baseUrl : _fallbackBaseUrl;
+  RemotePostsRepository(
+    String baseUrl, {
+    http.Client? client,
+    this._refreshToken,
+  }) : baseUrl = baseUrl.endsWith('/') ? baseUrl.substring(0, baseUrl.length - 1) : baseUrl,
+       _client = client ?? http.Client();
 
   Uri _uri(String path, [Map<String, String>? queryParameters]) {
     final parsed = Uri.parse('$baseUrl$path');
@@ -62,7 +61,29 @@ class RemotePostsRepository implements PostsRepository {
     return SessionStorage.getAccessToken();
   }
 
+  Map<String, String> _headers(String? token) => {
+    'Content-Type': 'application/json',
+    if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+  };
+
+  /// Runs [call] and retries it once with a refreshed token when the server answers 401.
+  /// Public reads ([allowAnonymous]) still load when the session can't be refreshed.
+  Future<http.Response> _authorized(
+    String? token,
+    Future<http.Response> Function(String? token) call, {
+    bool allowAnonymous = false,
+  }) async {
+    final res = await call(token);
+    if (res.statusCode != 401 || token == null || token.isEmpty) return res;
+    final fresh = await _refreshToken?.call();
+    if (fresh != null && fresh.isNotEmpty) return call(fresh);
+    return allowAnonymous ? call(null) : res;
+  }
+
   Never _fail(http.Response res) {
+    if (res.statusCode == 413) {
+      throw const HttpException('This video is too large. Please choose a shorter one.');
+    }
     String message = 'Server error (${res.statusCode}). Please try again.';
     try {
       final body = jsonDecode(res.body);
@@ -114,35 +135,16 @@ class RemotePostsRepository implements PostsRepository {
         'category': category.trim(),
       if (query != null && query.trim().isNotEmpty) 'q': query.trim(),
     };
-    final headers = <String, String>{
-      'Content-Type': 'application/json',
-      if (effectiveToken != null && effectiveToken.isNotEmpty)
-        'Authorization': 'Bearer $effectiveToken',
-    };
-
-    try {
-      final res = await _client
-          .get(_uri(path, params), headers: headers)
-          .timeout(const Duration(seconds: 15));
-      if (res.statusCode == 200) {
-        final body = jsonDecode(res.body) as Map<String, dynamic>;
-        final list = (body['videos'] as List<dynamic>?) ?? const [];
-        return list.whereType<Map<String, dynamic>>().map(_parse).toList();
-      }
-      if (feedType == 'following') {
-        if (res.statusCode == 401) return const [];
-        _fail(res);
-      }
-    } catch (e) {
-      if (feedType == 'following') rethrow;
-    }
-
-    // Fallback to general /api/videos endpoint only if /api/feed/for-you failed
-    final fallback = await _client
-        .get(_uri('/api/videos', {'feed_type': 'for_you', ...params}), headers: headers)
-        .timeout(const Duration(seconds: 20));
-    if (fallback.statusCode != 200) _fail(fallback);
-    final body = jsonDecode(fallback.body) as Map<String, dynamic>;
+    final res = await _authorized(
+      effectiveToken,
+      (t) => _client
+          .get(_uri(path, params), headers: _headers(t))
+          .timeout(const Duration(seconds: 20)),
+      allowAnonymous: feedType != 'following',
+    );
+    if (feedType == 'following' && res.statusCode == 401) return const [];
+    if (res.statusCode != 200) _fail(res);
+    final body = jsonDecode(res.body) as Map<String, dynamic>;
     final list = (body['videos'] as List<dynamic>?) ?? const [];
     return list.whereType<Map<String, dynamic>>().map(_parse).toList();
   }
@@ -153,15 +155,12 @@ class RemotePostsRepository implements PostsRepository {
     if (effectiveToken == null || effectiveToken.isEmpty) {
       throw const HttpException('Please log in to like reels.');
     }
-    final res = await _client
-        .post(
-          _uri('/api/videos/${Uri.encodeComponent(videoId)}/like'),
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': 'Bearer $effectiveToken',
-          },
-        )
-        .timeout(const Duration(seconds: 15));
+    final res = await _authorized(
+      effectiveToken,
+      (t) => _client
+          .post(_uri('/api/videos/${Uri.encodeComponent(videoId)}/like'), headers: _headers(t))
+          .timeout(const Duration(seconds: 15)),
+    );
     if (res.statusCode != 200) _fail(res);
     return jsonDecode(res.body) as Map<String, dynamic>;
   }
@@ -189,17 +188,16 @@ class RemotePostsRepository implements PostsRepository {
     String? currentUserId,
   }) async {
     final effectiveToken = await _resolveToken(token);
-    final headers = <String, String>{
-      'Content-Type': 'application/json',
-      if (effectiveToken != null && effectiveToken.isNotEmpty)
-        'Authorization': 'Bearer $effectiveToken',
-    };
-    final res = await _client
-        .get(
-          _uri('/api/videos/${Uri.encodeComponent(videoId)}/comments'),
-          headers: headers,
-        )
-        .timeout(const Duration(seconds: 15));
+    final res = await _authorized(
+      effectiveToken,
+      (t) => _client
+          .get(
+            _uri('/api/videos/${Uri.encodeComponent(videoId)}/comments'),
+            headers: _headers(t),
+          )
+          .timeout(const Duration(seconds: 15)),
+      allowAnonymous: true,
+    );
     if (res.statusCode != 200) _fail(res);
     final body = jsonDecode(res.body) as Map<String, dynamic>;
     final items = body['comments'] as List<dynamic>? ?? const [];
@@ -227,20 +225,20 @@ class RemotePostsRepository implements PostsRepository {
     if (effectiveToken == null || effectiveToken.isEmpty) {
       throw const HttpException('Please log in to post a comment.');
     }
-    final res = await _client
-        .post(
-          _uri('/api/videos/${Uri.encodeComponent(videoId)}/comments'),
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': 'Bearer $effectiveToken',
-          },
-          body: jsonEncode({
-            'text': text,
-            if (parentCommentId != null && parentCommentId.isNotEmpty)
-              'parentCommentId': parentCommentId,
-          }),
-        )
-        .timeout(const Duration(seconds: 15));
+    final res = await _authorized(
+      effectiveToken,
+      (t) => _client
+          .post(
+            _uri('/api/videos/${Uri.encodeComponent(videoId)}/comments'),
+            headers: _headers(t),
+            body: jsonEncode({
+              'text': text,
+              if (parentCommentId != null && parentCommentId.isNotEmpty)
+                'parentCommentId': parentCommentId,
+            }),
+          )
+          .timeout(const Duration(seconds: 15)),
+    );
     if (res.statusCode != 200 && res.statusCode != 201) _fail(res);
     return PostComment.fromJson(
       jsonDecode(res.body) as Map<String, dynamic>,
@@ -258,15 +256,12 @@ class RemotePostsRepository implements PostsRepository {
     if (effectiveToken == null || effectiveToken.isEmpty) {
       throw const HttpException('Please log in to like comments.');
     }
-    final res = await _client
-        .post(
-          _uri('/api/comments/${Uri.encodeComponent(commentId)}/like'),
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': 'Bearer $effectiveToken',
-          },
-        )
-        .timeout(const Duration(seconds: 15));
+    final res = await _authorized(
+      effectiveToken,
+      (t) => _client
+          .post(_uri('/api/comments/${Uri.encodeComponent(commentId)}/like'), headers: _headers(t))
+          .timeout(const Duration(seconds: 15)),
+    );
     if (res.statusCode != 200) _fail(res);
     return jsonDecode(res.body) as Map<String, dynamic>;
   }
@@ -277,12 +272,12 @@ class RemotePostsRepository implements PostsRepository {
     if (effectiveToken == null || effectiveToken.isEmpty) {
       throw const HttpException('Please log in to delete comments.');
     }
-    final res = await _client
-        .delete(
-          _uri('/api/comments/${Uri.encodeComponent(commentId)}'),
-          headers: {'Authorization': 'Bearer $effectiveToken'},
-        )
-        .timeout(const Duration(seconds: 15));
+    final res = await _authorized(
+      effectiveToken,
+      (t) => _client
+          .delete(_uri('/api/comments/${Uri.encodeComponent(commentId)}'), headers: _headers(t))
+          .timeout(const Duration(seconds: 15)),
+    );
     if (res.statusCode != 200 && res.statusCode != 204) _fail(res);
   }
 
@@ -311,13 +306,11 @@ class RemotePostsRepository implements PostsRepository {
       throw const HttpException('Please log in to upload videos.');
     }
 
-    await ApiConfig.selectHealthyBaseUrl();
     final cleanedTags = taggedUsernames
         .map((t) => t.trim().replaceFirst(RegExp(r'^@+'), ''))
         .where((t) => t.isNotEmpty)
         .toList();
-    final multipart = http.MultipartRequest('POST', _uri('/api/videos'))
-      ..fields.addAll({
+    final fields = <String, String>{
         'caption': caption,
         'category': category,
         'audience': audience,
@@ -332,9 +325,27 @@ class RemotePostsRepository implements PostsRepository {
           'snap_lens_name': snapLensName.trim(),
         if (cleanedTags.isNotEmpty)
           'tagged_usernames': cleanedTags.join(','),
-      })
-      ..headers['Authorization'] = 'Bearer $effectiveToken';
+    };
 
+    final res = await _authorized(effectiveToken, (t) async {
+      final multipart = _UploadRequest(_uri('/api/videos'), onProgress)
+        ..fields.addAll(fields)
+        ..headers['Authorization'] = 'Bearer $t';
+      await _attachFiles(multipart, video, thumbnail, videoBytes, thumbnailBytes);
+      return multipart.sendWith(_client);
+    });
+    if (res.statusCode != 200 && res.statusCode != 201) _fail(res);
+    onProgress?.call(1);
+    return _parse(jsonDecode(res.body) as Map<String, dynamic>);
+  }
+
+  Future<void> _attachFiles(
+    http.MultipartRequest multipart,
+    File video,
+    File? thumbnail,
+    Uint8List? videoBytes,
+    Uint8List? thumbnailBytes,
+  ) async {
     if (kIsWeb) {
       Uint8List vBytes;
       if (videoBytes != null && videoBytes.isNotEmpty) {
@@ -381,29 +392,6 @@ class RemotePostsRepository implements PostsRepository {
         );
       }
     }
-
-    // Re-stream the multipart body so we can report upload progress.
-    final total = multipart.contentLength;
-    final body = multipart.finalize();
-    final request = http.StreamedRequest('POST', multipart.url)
-      ..headers.addAll(multipart.headers)
-      ..contentLength = total;
-    var sent = 0;
-    body.listen(
-      (chunk) {
-        sent += chunk.length;
-        if (total > 0) onProgress?.call((sent / total).clamp(0.0, 0.99));
-        request.sink.add(chunk);
-      },
-      onError: request.sink.addError,
-      onDone: request.sink.close,
-      cancelOnError: true,
-    );
-
-    final res = await http.Response.fromStream(await _client.send(request));
-    if (res.statusCode != 200 && res.statusCode != 201) _fail(res);
-    onProgress?.call(1);
-    return _parse(jsonDecode(res.body) as Map<String, dynamic>);
   }
 
   @override
@@ -412,15 +400,65 @@ class RemotePostsRepository implements PostsRepository {
     if (effectiveToken == null || effectiveToken.isEmpty) {
       throw const HttpException('Please log in to delete videos.');
     }
-    final res = await _client
-        .delete(
-          _uri('/api/videos/${Uri.encodeComponent(post.id)}'),
-          headers: {'Authorization': 'Bearer $effectiveToken'},
-        )
-        .timeout(const Duration(seconds: 15));
+    final res = await _authorized(
+      effectiveToken,
+      (t) => _client
+          .delete(_uri('/api/videos/${Uri.encodeComponent(post.id)}'), headers: _headers(t))
+          .timeout(const Duration(seconds: 15)),
+    );
     if (res.statusCode != 200 && res.statusCode != 204) _fail(res);
   }
 
   @override
   Future<String> deviceId() => readOrCreateDeviceId();
+}
+
+/// Multipart upload that streams from disk at network speed and reports real progress.
+///
+/// Aborts when the connection stops moving, so a dropped network shows an error
+/// instead of leaving the upload screen stuck forever.
+class _UploadRequest extends http.MultipartRequest with http.Abortable {
+  static const Duration _sendStallLimit = Duration(minutes: 2);
+  static const Duration _serverWaitLimit = Duration(minutes: 5);
+
+  final void Function(double progress)? _onProgress;
+  final Completer<void> _abort = Completer<void>();
+  Timer? _watchdog;
+
+  _UploadRequest(Uri url, this._onProgress) : super('POST', url);
+
+  @override
+  Future<void>? get abortTrigger => _abort.future;
+
+  void _arm(Duration limit) {
+    _watchdog?.cancel();
+    _watchdog = Timer(limit, () {
+      if (!_abort.isCompleted) _abort.complete();
+    });
+  }
+
+  @override
+  http.ByteStream finalize() {
+    final total = contentLength;
+    var sent = 0;
+    return http.ByteStream(
+      super.finalize().map((chunk) {
+        sent += chunk.length;
+        _arm(sent >= total ? _serverWaitLimit : _sendStallLimit);
+        if (total > 0) _onProgress?.call((sent / total).clamp(0.0, 0.99));
+        return chunk;
+      }),
+    );
+  }
+
+  Future<http.Response> sendWith(http.Client client) async {
+    _arm(_sendStallLimit);
+    try {
+      return await http.Response.fromStream(await client.send(this));
+    } on http.RequestAbortedException {
+      throw const HttpException('The upload stopped responding. Please try again.');
+    } finally {
+      _watchdog?.cancel();
+    }
+  }
 }

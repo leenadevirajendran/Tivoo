@@ -131,6 +131,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> with WidgetsBindi
   Future<void> _manualRefresh() async {
     final q = ref.read(exploreSearchProvider).trim();
     await ref.read(postsControllerProvider.notifier).refresh(query: q.isEmpty ? null : q);
+    if (mounted) _jumpToTop();
   }
 
   @override

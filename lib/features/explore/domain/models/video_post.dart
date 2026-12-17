@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:tivoo/core/utils/server_time.dart';
 
 /// A video a user uploaded. Shown on the author's profile and in the Explore feed.
 class VideoPost {
@@ -171,8 +172,7 @@ class VideoPost {
     musicTitle: json['musicTitle']?.toString(),
     snapLensName: json['snapLensName']?.toString(),
     transcodingStatus: json['transcodingStatus']?.toString() ?? 'ready',
-    createdAt:
-        DateTime.tryParse(json['createdAt']?.toString() ?? '') ?? DateTime.now(),
+    createdAt: parseServerTime(json['createdAt']) ?? DateTime.now(),
     likes: (json['likes'] as num?)?.toInt() ?? 0,
     views: (json['views'] as num?)?.toInt() ?? 0,
     commentsCount: (json['commentsCount'] as num?)?.toInt() ?? 0,
@@ -202,7 +202,7 @@ class VideoPost {
     'musicTitle': musicTitle,
     'snapLensName': snapLensName,
     'transcodingStatus': transcodingStatus,
-    'createdAt': createdAt.toIso8601String(),
+    'createdAt': createdAt.toUtc().toIso8601String(),
     'likes': likes,
     'views': views,
     'commentsCount': commentsCount,

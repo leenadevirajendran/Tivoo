@@ -58,6 +58,7 @@ class _CommentsSheetState extends ConsumerState<CommentsSheet> {
   final _focus = FocusNode();
   PostComment? _replyingTo;
   Timer? _livePollTimer;
+  String? _error;
 
   static const _quickEmojis = ['❤️', '🙌', '🔥', '👏', '😢', '😍', '😮', '😂'];
 
@@ -88,31 +89,31 @@ class _CommentsSheetState extends ConsumerState<CommentsSheet> {
     super.dispose();
   }
 
+  /// Shown inside the sheet: a SnackBar would be hidden behind it.
   void _showError(String message) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context)
-      ..clearSnackBars()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(message),
-          backgroundColor: const Color(0xFFFF453A),
-          behavior: SnackBarBehavior.floating,
-          duration: const Duration(seconds: 2),
-        ),
-      );
+    if (mounted) setState(() => _error = message);
   }
 
   Future<void> _send() async {
     final text = _input.text.trim();
     if (text.isEmpty || !widget.allowComments) return;
-    final parentId = _replyingTo?.id;
+    final replyingTo = _replyingTo;
     _input.clear();
-    setState(() => _replyingTo = null);
+    setState(() {
+      _replyingTo = null;
+      _error = null;
+    });
 
     final err = await ref
         .read(commentsProvider(_key).notifier)
-        .add(text, parentCommentId: parentId);
-    if (err != null) {
+        .add(text, parentCommentId: replyingTo?.id);
+    if (err != null && mounted) {
+      // Give the text back so a failed comment isn't lost.
+      if (_input.text.isEmpty) {
+        _input.text = text;
+        _input.selection = TextSelection.collapsed(offset: text.length);
+        _replyingTo = replyingTo;
+      }
       _showError(err);
     }
   }
@@ -209,7 +210,7 @@ class _CommentsSheetState extends ConsumerState<CommentsSheet> {
 
   Widget _buildSheetBody(BuildContext context, ScrollController? scroll) {
     final state = ref.watch(commentsProvider(_key));
-    final comments = state.comments;
+    final comments = threadComments(state.comments);
     final profile = ref.watch(profileControllerProvider).profile;
 
     return Column(
@@ -339,6 +340,27 @@ class _CommentsSheetState extends ConsumerState<CommentsSheet> {
                         ),
         ),
         Divider(height: 1, color: Colors.white.withValues(alpha: 0.08)),
+
+        if (_error != null)
+          Container(
+            width: double.infinity,
+            color: const Color(0x33FF453A),
+            padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    _error!,
+                    style: const TextStyle(color: Color(0xFFFF8A80), fontSize: 12.5),
+                  ),
+                ),
+                GestureDetector(
+                  onTap: () => setState(() => _error = null),
+                  child: const Icon(Icons.close_rounded, color: _muted, size: 16),
+                ),
+              ],
+            ),
+          ),
 
         if (!widget.allowComments)
           SafeArea(

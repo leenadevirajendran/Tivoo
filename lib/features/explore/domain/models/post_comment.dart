@@ -1,3 +1,5 @@
+import 'package:tivoo/core/utils/server_time.dart';
+
 /// A comment on an Explore video.
 class PostComment {
   final String id;
@@ -57,10 +59,7 @@ class PostComment {
       authorName: resolvedAuthor,
       authorAvatar: avatar,
       text: json['text']?.toString() ?? '',
-      createdAt: json['createdAt'] != null
-          ? (DateTime.tryParse(json['createdAt'].toString())?.toLocal() ??
-              DateTime.now())
-          : DateTime.now(),
+      createdAt: parseServerTime(json['createdAt']) ?? DateTime.now(),
       likes: serverLikes,
       isLiked: serverLiked,
       isMine: mine,
@@ -95,4 +94,46 @@ class PostComment {
     if (d.inDays < 7) return '${d.inDays}d';
     return '${d.inDays ~/ 7}w';
   }
+}
+
+/// [rootId] plus every reply below it, at any depth.
+Set<String> commentWithReplies(List<PostComment> comments, String rootId) {
+  final ids = <String>{rootId};
+  var grew = true;
+  while (grew) {
+    grew = false;
+    for (final c in comments) {
+      if (ids.contains(c.parentCommentId) && ids.add(c.id)) grew = true;
+    }
+  }
+  return ids;
+}
+
+/// Orders a flat, newest-first list for display: each top-level comment is followed by its
+/// replies, oldest first. Replies whose parent is missing are shown as top-level comments.
+List<PostComment> threadComments(List<PostComment> comments) {
+  final byId = {for (final c in comments) c.id: c};
+  final roots = <PostComment>[];
+  final replies = <String, List<PostComment>>{};
+  for (final c in comments) {
+    var root = c;
+    final seen = <String>{c.id};
+    while (true) {
+      final parent = byId[root.parentCommentId];
+      if (parent == null || !seen.add(parent.id)) break;
+      root = parent;
+    }
+    if (identical(root, c)) {
+      roots.add(c);
+    } else {
+      replies.putIfAbsent(root.id, () => []).add(c);
+    }
+  }
+  return [
+    for (final root in roots) ...[
+      root,
+      ...(replies[root.id] ?? <PostComment>[])
+        ..sort((a, b) => a.createdAt.compareTo(b.createdAt)),
+    ],
+  ];
 }

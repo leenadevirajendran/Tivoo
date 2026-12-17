@@ -81,6 +81,12 @@ abstract class PostsRepository {
   /// Stable id for this install, used when unauthenticated.
   Future<String> deviceId();
 
-  factory PostsRepository.create() =>
-      ApiConfig.hasBackend ? RemotePostsRepository(ApiConfig.baseUrl) : LocalPostsRepository();
+  /// [refreshToken] returns a new access token after the server rejects the current one.
+  ///
+  /// Explore always uses the primary backend and never fails over: the secondary server has
+  /// its own database and disk, so a reel or comment saved there is invisible to everyone else.
+  factory PostsRepository.create({Future<String?> Function()? refreshToken}) =>
+      ApiConfig.hasBackend
+          ? RemotePostsRepository(ApiConfig.primaryBackendUrl, refreshToken: refreshToken)
+          : LocalPostsRepository();
 }
