@@ -263,6 +263,7 @@ class _PostVideoScreenState extends ConsumerState<PostVideoScreen> {
         location: _state.location,
         musicTitle: musicTitle,
         snapLensName: lensName,
+        taggedUsernames: _state.taggedPeople,
         onProgress: (step, p) {
           if (mounted) {
             setState(() {

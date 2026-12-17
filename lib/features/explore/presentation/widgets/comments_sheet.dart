@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -55,6 +57,7 @@ class _CommentsSheetState extends ConsumerState<CommentsSheet> {
   final _input = TextEditingController();
   final _focus = FocusNode();
   PostComment? _replyingTo;
+  Timer? _livePollTimer;
 
   static const _quickEmojis = ['❤️', '🙌', '🔥', '👏', '😢', '😍', '😮', '😂'];
 
@@ -64,10 +67,22 @@ class _CommentsSheetState extends ConsumerState<CommentsSheet> {
   void initState() {
     super.initState();
     _input.addListener(() => setState(() {}));
+    Future.microtask(() {
+      if (!mounted) return;
+      final existing = ref.read(commentsProvider(_key));
+      ref.read(commentsProvider(_key).notifier).loadRealComments(
+            silent: existing.comments.isNotEmpty,
+          );
+    });
+    _livePollTimer = Timer.periodic(const Duration(seconds: 4), (_) {
+      if (!mounted) return;
+      ref.read(commentsProvider(_key).notifier).loadRealComments(silent: true);
+    });
   }
 
   @override
   void dispose() {
+    _livePollTimer?.cancel();
     _input.dispose();
     _focus.dispose();
     super.dispose();

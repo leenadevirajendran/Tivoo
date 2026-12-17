@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 /// A video a user uploaded. Shown on the author's profile and in the Explore feed.
 class VideoPost {
   final String id;
@@ -66,11 +68,20 @@ class VideoPost {
     this.isFollowingAuthor = false,
   });
 
-  /// Prefers adaptive HLS stream once FFmpeg transcoding is ready, falling back to direct video URL.
-  String get playbackUrl =>
-      (transcodingStatus == 'ready' && hlsUrl != null && hlsUrl!.isNotEmpty)
-          ? hlsUrl!
-          : videoUrl;
+  /// Prefers progressive H.264 MP4 on Android (avoids MediaCodec surface drops on ABR HLS switches),
+  /// and prefers ready adaptive HLS on Web/iOS with clean fallback either way.
+  String get playbackUrl {
+    final isAndroid = !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+    if (isAndroid) {
+      if (videoUrl.isNotEmpty) return videoUrl;
+      if (hlsUrl != null && hlsUrl!.isNotEmpty) return hlsUrl!;
+      return '';
+    }
+    if (transcodingStatus == 'ready' && hlsUrl != null && hlsUrl!.isNotEmpty) {
+      return hlsUrl!;
+    }
+    return videoUrl;
+  }
 
   VideoPost copyWith({
     String? id,

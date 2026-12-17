@@ -298,6 +298,12 @@ class ActivityController extends StateNotifier<ActivityState> {
     if (type == 'new_follower' || type.contains('follow')) {
       return ActivityType.follow;
     }
+    if (type == 'video_tag' ||
+        type == 'mention' ||
+        type.contains('tag') ||
+        type.contains('mention')) {
+      return ActivityType.mention;
+    }
     if (type == 'video_comment' || type.contains('comment')) {
       return ActivityType.comment;
     }
@@ -324,6 +330,7 @@ class ActivityController extends StateNotifier<ActivityState> {
       case ActivityType.like:
         return 'Likes';
       case ActivityType.comment:
+      case ActivityType.mention:
         return 'Mentions';
       default:
         return 'All';

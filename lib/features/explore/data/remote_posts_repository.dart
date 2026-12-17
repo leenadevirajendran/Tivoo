@@ -303,6 +303,7 @@ class RemotePostsRepository implements PostsRepository {
     String? location,
     String? musicTitle,
     String? snapLensName,
+    List<String> taggedUsernames = const [],
     void Function(double progress)? onProgress,
   }) async {
     final effectiveToken = await _resolveToken(token);
@@ -311,6 +312,10 @@ class RemotePostsRepository implements PostsRepository {
     }
 
     await ApiConfig.selectHealthyBaseUrl();
+    final cleanedTags = taggedUsernames
+        .map((t) => t.trim().replaceFirst(RegExp(r'^@+'), ''))
+        .where((t) => t.isNotEmpty)
+        .toList();
     final multipart = http.MultipartRequest('POST', _uri('/api/videos'))
       ..fields.addAll({
         'caption': caption,
@@ -325,6 +330,8 @@ class RemotePostsRepository implements PostsRepository {
           'music_title': musicTitle.trim(),
         if (snapLensName != null && snapLensName.trim().isNotEmpty)
           'snap_lens_name': snapLensName.trim(),
+        if (cleanedTags.isNotEmpty)
+          'tagged_usernames': cleanedTags.join(','),
       })
       ..headers['Authorization'] = 'Bearer $effectiveToken';
 

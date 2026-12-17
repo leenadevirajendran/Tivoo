@@ -25,6 +25,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> with WidgetsBindi
   final PageController _pages = PageController();
   final Set<String> _recordedViewIds = <String>{};
   Timer? _searchDebounce;
+  Timer? _liveSyncTimer;
   int _currentPage = 0;
 
   @override
@@ -38,6 +39,18 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> with WidgetsBindi
         _prewarmWindow(0, feed);
         _markViewIfNeeded(feed[0]);
       }
+    });
+    _liveSyncTimer = Timer.periodic(const Duration(seconds: 10), (_) {
+      if (!mounted) return;
+      final isVisible = Navigator.of(context).canPop()
+          ? (ModalRoute.of(context)?.isCurrent ?? false)
+          : ref.read(bottomNavIndexProvider) == 0;
+      if (!isVisible) return;
+      final q = ref.read(exploreSearchProvider).trim();
+      ref.read(postsControllerProvider.notifier).refresh(
+            query: q.isEmpty ? null : q,
+            silent: true,
+          );
     });
   }
 
@@ -61,6 +74,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> with WidgetsBindi
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _liveSyncTimer?.cancel();
     _searchDebounce?.cancel();
     _pages.dispose();
     ReelVideoManager.instance.pauseAll();

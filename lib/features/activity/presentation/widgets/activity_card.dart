@@ -227,6 +227,10 @@ class ActivityCard extends StatelessWidget {
         badgeIcon = Icons.chat_bubble_rounded;
         badgeColor = const Color(0xFF2E9BFF);
         break;
+      case ActivityType.mention:
+        badgeIcon = Icons.alternate_email_rounded;
+        badgeColor = const Color(0xFFFFC928);
+        break;
       case ActivityType.followRequest:
         badgeIcon = Icons.person_add_alt_1_rounded;
         badgeColor = const Color(0xFFFFC928);

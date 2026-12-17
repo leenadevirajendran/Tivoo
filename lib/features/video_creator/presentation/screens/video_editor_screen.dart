@@ -5,6 +5,7 @@ import 'package:video_player/video_player.dart';
 
 import '../../../../core/constants/app_assets.dart';
 import '../../../../core/theme/luxe_theme.dart';
+import '../../../../core/utils/video_source.dart';
 import '../../../broadcast/domain/models/camera_filter_model.dart';
 import '../../../broadcast/presentation/widgets/filter_overlay_widget.dart';
 import '../../domain/models/video_creation_state.dart';
@@ -80,13 +81,13 @@ class _VideoEditorScreenState extends State<VideoEditorScreen> {
     try {
       final path = _state.effectivePath;
       if (kIsWeb || path.startsWith('blob:') || path.startsWith('http')) {
-        _controller = VideoPlayerController.networkUrl(Uri.parse(path));
+        _controller = videoControllerFor(path, preferPlatformView: true);
       } else if (await _state.videoFile.exists() && (await _state.videoFile.length()) > 0) {
-        _controller = VideoPlayerController.file(_state.videoFile);
+        _controller = videoControllerFor(_state.videoFile.path, preferPlatformView: true);
       } else if (path.isNotEmpty) {
-        _controller = VideoPlayerController.networkUrl(Uri.parse(path));
+        _controller = videoControllerFor(path, preferPlatformView: true);
       } else {
-        _controller = VideoPlayerController.asset(AppAssets.video1);
+        _controller = videoControllerFor(AppAssets.video1, preferPlatformView: true);
       }
 
       await _controller!.initialize();

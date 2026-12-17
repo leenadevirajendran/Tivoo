@@ -2,6 +2,7 @@ enum ActivityType {
   liveNow,
   like,
   comment,
+  mention,
   follow,
   followRequest,
   followAccepted,

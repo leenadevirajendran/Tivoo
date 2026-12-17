@@ -61,8 +61,10 @@ class CommentsController extends StateNotifier<CommentsState> {
     return profileId.isNotEmpty ? profileId : null;
   }
 
-  Future<void> loadRealComments() async {
-    state = state.copyWith(isLoading: true, clearError: true);
+  Future<void> loadRealComments({bool silent = false}) async {
+    if (!silent || state.comments.isEmpty) {
+      state = state.copyWith(isLoading: true, clearError: true);
+    }
     try {
       final token = await _resolveToken();
       final currentUserId = _resolveCurrentUserId();
@@ -82,6 +84,7 @@ class CommentsController extends StateNotifier<CommentsState> {
           .setCommentsCount(itemId, serverComments.length);
     } catch (e) {
       if (!mounted) return;
+      if (silent && state.comments.isNotEmpty) return;
       state = state.copyWith(
         isLoading: false,
         errorMessage: PostsController.formatError(e),

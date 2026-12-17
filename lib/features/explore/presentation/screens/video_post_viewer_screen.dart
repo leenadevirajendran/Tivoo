@@ -161,7 +161,7 @@ class _PostPageState extends ConsumerState<_PostPage> {
 
   void _initController({String? overrideSource}) {
     final source = overrideSource ?? widget.post.playbackUrl;
-    _c = videoControllerFor(source);
+    _c = videoControllerFor(source, preferPlatformView: true);
     _c.addListener(_onTick);
     _c
         .initialize()
@@ -179,13 +179,14 @@ class _PostPageState extends ConsumerState<_PostPage> {
         })
         .catchError((err) {
           debugPrint('VideoPostViewer: playback init error for $source: $err');
-          if (!_triedMp4Fallback &&
-              widget.post.videoUrl.isNotEmpty &&
-              source != widget.post.videoUrl) {
+          final alt = (source == widget.post.videoUrl)
+              ? widget.post.hlsUrl
+              : widget.post.videoUrl;
+          if (!_triedMp4Fallback && alt != null && alt.isNotEmpty && source != alt) {
             _triedMp4Fallback = true;
             _c.removeListener(_onTick);
             _c.dispose();
-            _initController(overrideSource: widget.post.videoUrl);
+            _initController(overrideSource: alt);
             return;
           }
           if (mounted) setState(() => _error = true);
@@ -211,12 +212,17 @@ class _PostPageState extends ConsumerState<_PostPage> {
 
   void _onTick() {
     if (!mounted) return;
-    if (_c.value.hasError && !_triedMp4Fallback && widget.post.videoUrl.isNotEmpty) {
-      _triedMp4Fallback = true;
-      _c.removeListener(_onTick);
-      _c.dispose();
-      _initController(overrideSource: widget.post.videoUrl);
-      return;
+    if (_c.value.hasError && !_triedMp4Fallback) {
+      final alt = (_c.dataSource == widget.post.videoUrl)
+          ? widget.post.hlsUrl
+          : widget.post.videoUrl;
+      if (alt != null && alt.isNotEmpty && alt != _c.dataSource) {
+        _triedMp4Fallback = true;
+        _c.removeListener(_onTick);
+        _c.dispose();
+        _initController(overrideSource: alt);
+        return;
+      }
     }
     setState(() {});
   }
@@ -312,7 +318,7 @@ class _PostPageState extends ConsumerState<_PostPage> {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          if (_ready) ...[
+          if (_ready && widget.isActive) ...[
             FittedBox(
               fit: value.aspectRatio < 0.75 ? BoxFit.cover : BoxFit.contain,
               child: SizedBox(

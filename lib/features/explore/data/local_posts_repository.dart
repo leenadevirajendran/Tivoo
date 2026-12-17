@@ -110,6 +110,7 @@ class LocalPostsRepository implements PostsRepository {
     String? location,
     String? musicTitle,
     String? snapLensName,
+    List<String> taggedUsernames = const [],
     void Function(double progress)? onProgress,
   }) async {
     final id = 'post_${DateTime.now().millisecondsSinceEpoch}';

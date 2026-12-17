@@ -57,6 +57,9 @@ class MainNavigationScreen extends ConsumerWidget {
                 if (index != 0) {
                   ReelVideoManager.instance.pauseAll();
                 }
+                if (index == 2) {
+                  ref.read(activityControllerProvider.notifier).fetchNotifications();
+                }
                 ref.read(bottomNavIndexProvider.notifier).state = index;
               },
               onGoLiveTap: () => _showCreationChoiceSheet(context),

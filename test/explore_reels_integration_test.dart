@@ -1,11 +1,15 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:tivoo/features/activity/domain/models/activity_item_model.dart';
+import 'package:tivoo/features/activity/presentation/controllers/activity_controller.dart';
 import 'package:tivoo/features/explore/data/posts_repository.dart';
 import 'package:tivoo/features/explore/domain/models/post_comment.dart';
 import 'package:tivoo/features/explore/domain/models/video_post.dart';
@@ -132,6 +136,7 @@ class _FeedTestRepository implements PostsRepository {
     String? location,
     String? musicTitle,
     String? snapLensName,
+    List<String> taggedUsernames = const [],
     void Function(double progress)? onProgress,
   }) => throw UnimplementedError();
 }
@@ -142,7 +147,7 @@ void main() {
   });
 
   group('Model JSON contracts', () {
-    test('VideoPost.fromJson parses metadata and prefers ready HLS playbackUrl', () {
+    test('VideoPost.fromJson prefers progressive MP4 on Android and ready HLS on iOS', () {
       final post = VideoPost.fromJson({
         'id': 'v100',
         'authorId': 'u42',
@@ -172,7 +177,6 @@ void main() {
         'createdAt': '2026-12-16T08:00:00Z',
       });
 
-      expect(post.playbackUrl, 'https://api.tivoo.app/storage/videos/hls/v100/master.m3u8');
       expect(post.isLiked, isTrue);
       expect(post.isFollowingAuthor, isTrue);
       expect(post.allowComments, isFalse);
@@ -183,8 +187,18 @@ void main() {
       expect(post.commentsCount, 7);
       expect(post.formattedViews, '1.5K');
 
-      final pending = post.copyWith(transcodingStatus: 'processing');
-      expect(pending.playbackUrl, 'https://api.tivoo.app/storage/videos/raw.mp4');
+      // On Android (default test target platform), progressive MP4 is primary for stability.
+      expect(post.playbackUrl, 'https://api.tivoo.app/storage/videos/raw.mp4');
+
+      // On iOS, ready HLS is primary and falls back to MP4 while processing.
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      try {
+        expect(post.playbackUrl, 'https://api.tivoo.app/storage/videos/hls/v100/master.m3u8');
+        final pending = post.copyWith(transcodingStatus: 'processing');
+        expect(pending.playbackUrl, 'https://api.tivoo.app/storage/videos/raw.mp4');
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
     });
 
     test('PostComment.fromJson parses likes, isLiked, isMine, parentCommentId and resolves relative avatar', () {
@@ -242,7 +256,7 @@ void main() {
       expect(container.read(postsControllerProvider).posts.first.likes, 6);
     });
 
-    test('exploreStreamsProvider maps playbackUrl + MP4 fallbackVideoUrl cleanly', () async {
+    test('exploreStreamsProvider maps platform playbackUrl + bidirectional fallback cleanly', () async {
       final repo = _FeedTestRepository();
       final container = ProviderContainer(
         overrides: [postsRepositoryProvider.overrideWithValue(repo)],
@@ -250,14 +264,61 @@ void main() {
       addTearDown(container.dispose);
 
       await container.read(postsControllerProvider.notifier).refresh();
-      final streams = container.read(exploreStreamsProvider);
-      expect(streams.length, 1);
-      expect(streams.first.videoAssetPath, 'https://cdn.tivoo.app/hls/vid_1/master.m3u8');
-      expect(streams.first.fallbackVideoUrl, 'https://cdn.tivoo.app/videos/vid_1/video.mp4');
-      expect(streams.first.commentsCount, 2);
+      final streamsAndroid = container.read(exploreStreamsProvider);
+      expect(streamsAndroid.length, 1);
+      expect(streamsAndroid.first.videoAssetPath, 'https://cdn.tivoo.app/videos/vid_1/video.mp4');
+      expect(streamsAndroid.first.fallbackVideoUrl, 'https://cdn.tivoo.app/hls/vid_1/master.m3u8');
+      expect(streamsAndroid.first.commentsCount, 2);
+
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      try {
+        container.invalidate(exploreStreamsProvider);
+        final streamsIos = container.read(exploreStreamsProvider);
+        expect(streamsIos.first.videoAssetPath, 'https://cdn.tivoo.app/hls/vid_1/master.m3u8');
+        expect(streamsIos.first.fallbackVideoUrl, 'https://cdn.tivoo.app/videos/vid_1/video.mp4');
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
 
       container.read(exploreSearchProvider.notifier).state = 'nonexistent';
       expect(container.read(exploreStreamsProvider), isEmpty);
+    });
+
+    test('ActivityController maps video_tag notifications into Mentions with videoId', () async {
+      final client = MockClient((request) async {
+        expect(request.url.path, '/api/notifications');
+        return http.Response(
+          jsonEncode({
+            'notifications': [
+              {
+                'id': 'n_tag_1',
+                'notificationType': 'video_tag',
+                'actorId': 'u_creator',
+                'actorName': 'Leena Raj',
+                'actorUsername': 'leenaraj',
+                'actorAvatar': '',
+                'title': 'tagged you in a reel',
+                'body': '#Dance @krish_sakthi',
+                'isRead': false,
+                'createdAt': DateTime.now().toIso8601String(),
+                'data': {'videoId': 'vid_tagged_99', 'userId': 'u_creator'},
+              },
+            ],
+            'unreadCount': 1,
+          }),
+          200,
+        );
+      });
+
+      final controller = ActivityController(null, client, false);
+      await controller.fetchNotifications(token: 'jwt_test');
+
+      expect(controller.state.unreadCount, 1);
+      expect(controller.state.allActivities.length, 1);
+      final item = controller.state.allActivities.first;
+      expect(item.type, ActivityType.mention);
+      expect(item.category, 'Mentions');
+      expect(item.videoId, 'vid_tagged_99');
     });
   });
 

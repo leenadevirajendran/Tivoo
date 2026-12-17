@@ -9,6 +9,7 @@ import 'package:tivoo/features/explore/data/posts_repository.dart';
 import 'package:tivoo/features/explore/domain/models/explore_stream_model.dart';
 import 'package:tivoo/features/explore/domain/models/post_comment.dart';
 import 'package:tivoo/features/explore/domain/models/video_post.dart';
+import 'package:tivoo/features/explore/presentation/controllers/comments_controller.dart';
 import 'package:tivoo/features/explore/presentation/controllers/explore_controller.dart';
 import 'package:tivoo/features/explore/presentation/controllers/posts_controller.dart';
 import 'package:tivoo/features/explore/presentation/widgets/comments_sheet.dart';
@@ -148,6 +149,7 @@ class _FakePostsRepository implements PostsRepository {
     String? location,
     String? musicTitle,
     String? snapLensName,
+    List<String> taggedUsernames = const [],
     void Function(double progress)? onProgress,
   }) {
     throw UnimplementedError();
@@ -276,5 +278,62 @@ void main() {
 
     expect(find.text('Comments are turned off for this reel.'), findsOneWidget);
     expect(find.byType(TextField), findsNothing);
+  });
+
+  testWidgets('refreshes stale cached empty comments when CommentsSheet opens', (tester) async {
+    final repo = _FakePostsRepository();
+    final container = ProviderContainer(
+      overrides: [postsRepositoryProvider.overrideWithValue(repo)],
+    );
+    addTearDown(container.dispose);
+
+    // Pre-cache empty comments list (simulating another account commenting later).
+    await container
+        .read(commentsProvider(('video_empty', true)).notifier)
+        .loadRealComments();
+    expect(
+      container.read(commentsProvider(('video_empty', true))).comments,
+      isEmpty,
+    );
+
+    // Simulate second phone adding a comment on the server.
+    repo._commentsByVideo['video_empty'] = [
+      PostComment(
+        id: 'c_remote_1',
+        authorName: 'Parveen',
+        authorAvatar: '',
+        text: 'Fresh comment from other phone!',
+        createdAt: DateTime(2026, 12, 17, 11, 0),
+        likes: 0,
+        isLiked: false,
+        isMine: false,
+      ),
+    ];
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => CommentsSheet.show(
+                  context,
+                  itemId: 'video_empty',
+                  allowComments: true,
+                ),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+
+    expect(find.text('Fresh comment from other phone!'), findsOneWidget);
+    expect(find.text('No comments yet'), findsNothing);
   });
 }

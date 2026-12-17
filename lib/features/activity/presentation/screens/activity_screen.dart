@@ -124,6 +124,7 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
 
       case ActivityType.like:
       case ActivityType.comment:
+      case ActivityType.mention:
         final videoId = item.videoId?.trim() ?? '';
         if (videoId.isNotEmpty) {
           final video = await ref

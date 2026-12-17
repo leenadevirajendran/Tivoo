@@ -38,6 +38,7 @@ abstract class PostsRepository {
     String? location,
     String? musicTitle,
     String? snapLensName,
+    List<String> taggedUsernames = const [],
     void Function(double progress)? onProgress,
   });
 

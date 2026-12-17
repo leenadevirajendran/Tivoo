@@ -17,9 +17,14 @@ ExploreStreamModel postToExploreStream(VideoPost post) {
     parts.add('@${post.authorUsername}');
   }
   final primaryUrl = post.playbackUrl;
-  final fallbackUrl = (post.videoUrl.isNotEmpty && post.videoUrl != primaryUrl)
-      ? post.videoUrl
-      : null;
+  String? fallbackUrl;
+  if (primaryUrl == post.videoUrl) {
+    if (post.hlsUrl != null && post.hlsUrl!.isNotEmpty && post.hlsUrl != primaryUrl) {
+      fallbackUrl = post.hlsUrl;
+    }
+  } else if (post.videoUrl.isNotEmpty && post.videoUrl != primaryUrl) {
+    fallbackUrl = post.videoUrl;
+  }
   return ExploreStreamModel(
     id: post.id,
     streamerName: post.authorName,

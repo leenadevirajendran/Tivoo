@@ -174,10 +174,9 @@ class _ExploreReelCardState extends ConsumerState<ExploreReelCard> with SingleTi
     final button = compact ? 42.0 : 48.0;
     final gap = compact ? 12.0 : 16.0;
     final bottom = (compact ? 78.0 : 92.0) + mq.padding.bottom * 0.5;
-    final commentsState = ref.watch(commentsProvider(_commentsKey));
-    final comments = commentsState.comments.isNotEmpty
-        ? commentsState.comments.length
-        : _s.commentsCount;
+    final comments = _s.post != null
+        ? _s.commentsCount
+        : ref.watch(commentsProvider(_commentsKey)).comments.length;
     final keyboard = mq.viewInsets.bottom;
     final isKeyboardOpen = keyboard > 0;
     final screenH = mq.size.height;

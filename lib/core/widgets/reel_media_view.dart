@@ -73,7 +73,7 @@ class _ReelMediaViewState extends State<ReelMediaView> {
       builder: (context, _, _) {
         final controller = _manager.getController(path);
         final hasError = _manager.hasError(path) || (controller?.value.hasError ?? false);
-        final ready = controller != null && _manager.isReady(path) && !hasError;
+        final ready = widget.isActive && controller != null && _manager.isReady(path) && !hasError;
 
         return Stack(
           fit: StackFit.expand,

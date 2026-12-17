@@ -295,6 +295,7 @@ class PostsController extends StateNotifier<PostsState> {
     String? location,
     String? musicTitle,
     String? snapLensName,
+    List<String> taggedUsernames = const [],
     void Function(UploadStep step, double progress)? onProgress,
   }) async {
     final playable = kIsWeb
@@ -339,6 +340,7 @@ class PostsController extends StateNotifier<PostsState> {
       location: location,
       musicTitle: musicTitle,
       snapLensName: snapLensName,
+      taggedUsernames: taggedUsernames,
       onProgress: (p) => onProgress?.call(UploadStep.uploading, p),
       author: PostAuthor(
         id: id,

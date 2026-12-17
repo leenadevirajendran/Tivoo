@@ -1,16 +1,19 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:video_player/video_player.dart';
 
 import '../utils/video_source.dart';
 
-/// Centralized manager for Reels video controllers with a 3-slot Sliding Window Pool,
-/// concurrent init protection, runtime error detection, and automatic HLS -> MP4 fallback.
+/// Centralized manager for Reels video controllers with Android single-decoder
+/// hardware safety, concurrent init protection, and automatic MP4 <-> HLS fallback.
 class ReelVideoManager {
   ReelVideoManager._internal();
   static final ReelVideoManager instance = ReelVideoManager._internal();
 
-  static const int _maxPoolSize = 2;
+  static int get _maxPoolSize => (!kIsWeb && Platform.isAndroid) ? 1 : 2;
 
   final Map<String, VideoPlayerController> _pool = {};
   final Set<String> _inFlight = {};
@@ -124,18 +127,23 @@ class ReelVideoManager {
     _notify();
   }
 
-  /// Pre-warms target video in background to Frame 0.
+  /// Pre-warms target video in background to Frame 0 (skipped on Android to keep single MediaCodec slot free).
   Future<void> prewarm(String videoPath) async {
     if (videoPath.isEmpty) return;
+    if (!kIsWeb && Platform.isAndroid) return;
     final resolved = resolvePath(videoPath);
-    if (_pool.containsKey(resolved) || _inFlight.contains(resolved)) return;
+    if (_pool.containsKey(resolved) ||
+        _inFlight.contains(resolved) ||
+        _exhaustedPaths.contains(resolved)) {
+      return;
+    }
     if (_activePrimaryPath == videoPath) return;
 
     _evictOldestIfNeeded(keepKey: resolved);
     _inFlight.add(resolved);
 
     try {
-      final controller = videoControllerFor(resolved);
+      final controller = videoControllerFor(resolved, preferPlatformView: true);
       await controller.initialize();
 
       // If this reel became active while prewarming, promote & play instead of pausing over it!
@@ -213,14 +221,25 @@ class ReelVideoManager {
       existing.dispose();
     }
 
-    // 2. Cold load
+    // 2. Cold load (on Android, release any previous decoder BEFORE creating the new one)
     _isLoading = true;
     _hasError = false;
     _notify();
-    _evictOldestIfNeeded(keepKey: resolved);
+    if (!kIsWeb && Platform.isAndroid) {
+      for (final entry in _pool.entries.toList()) {
+        if (entry.key != resolved) {
+          _removeListenerFor(entry.key, entry.value);
+          entry.value.pause();
+          entry.value.dispose();
+          _pool.remove(entry.key);
+        }
+      }
+    } else {
+      _evictOldestIfNeeded(keepKey: resolved);
+    }
 
     try {
-      final controller = videoControllerFor(resolved);
+      final controller = videoControllerFor(resolved, preferPlatformView: true);
       await controller.initialize();
       if (_activePrimaryPath != videoPath) {
         controller.dispose();
@@ -265,7 +284,7 @@ class ReelVideoManager {
         _pool.clear();
         try {
           final target = resolvePath(videoPath);
-          final retryController = videoControllerFor(target);
+          final retryController = videoControllerFor(target, preferPlatformView: true);
           await retryController.initialize();
           if (_activePrimaryPath != videoPath) {
             retryController.dispose();
