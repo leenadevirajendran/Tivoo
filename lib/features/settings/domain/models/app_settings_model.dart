@@ -1,3 +1,5 @@
+import '../../../../core/config/api_config.dart';
+
 class BlockedUserModel {
   final String id;
   final String name;
@@ -10,50 +12,35 @@ class BlockedUserModel {
     required this.username,
     required this.avatarUrl,
   });
+
+  /// Reads one item of GET /api/follows/blocked.
+  factory BlockedUserModel.fromJson(Map<String, dynamic> json) {
+    final username = json['userName']?.toString() ?? '';
+    final name = json['userFullName']?.toString() ?? '';
+    return BlockedUserModel(
+      id: json['userId']?.toString() ?? '',
+      name: name.isEmpty ? username : name,
+      username: '@$username',
+      avatarUrl: ApiConfig.resolveMediaUrl(json['userAvatar']?.toString() ?? ''),
+    );
+  }
 }
 
 class PrivacySettings {
-  final bool isPrivateAccount;
   final bool showActivityStatus;
-  final bool is2FAEnabled;
   final List<BlockedUserModel> blockedUsers;
 
   const PrivacySettings({
-    this.isPrivateAccount = false,
     this.showActivityStatus = true,
-    this.is2FAEnabled = false,
-    this.blockedUsers = const [
-      BlockedUserModel(
-        id: 'blocked_1',
-        name: 'Alex Spammer',
-        username: '@spammer_alex',
-        avatarUrl: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=200',
-      ),
-      BlockedUserModel(
-        id: 'blocked_2',
-        name: 'Crypto Bot 99',
-        username: '@cryptobot_free',
-        avatarUrl: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=200',
-      ),
-      BlockedUserModel(
-        id: 'blocked_3',
-        name: 'Troll Master',
-        username: '@troll_anonymous',
-        avatarUrl: 'https://images.unsplash.com/photo-1492562080023-ab3db95bfbce?w=200',
-      ),
-    ],
+    this.blockedUsers = const [],
   });
 
   PrivacySettings copyWith({
-    bool? isPrivateAccount,
     bool? showActivityStatus,
-    bool? is2FAEnabled,
     List<BlockedUserModel>? blockedUsers,
   }) {
     return PrivacySettings(
-      isPrivateAccount: isPrivateAccount ?? this.isPrivateAccount,
       showActivityStatus: showActivityStatus ?? this.showActivityStatus,
-      is2FAEnabled: is2FAEnabled ?? this.is2FAEnabled,
       blockedUsers: blockedUsers ?? this.blockedUsers,
     );
   }
@@ -168,14 +155,16 @@ class AppSettingsState {
   final NotificationSettings notifications;
   final LiveContentSettings liveContent;
   final StorageLanguageSettings storageLanguage;
-  final bool isAccountDeactivated;
+
+  /// Why the last save failed. The switches are already back to the saved values.
+  final String? saveError;
 
   const AppSettingsState({
     this.privacy = const PrivacySettings(),
     this.notifications = const NotificationSettings(),
     this.liveContent = const LiveContentSettings(),
     this.storageLanguage = const StorageLanguageSettings(),
-    this.isAccountDeactivated = false,
+    this.saveError,
   });
 
   AppSettingsState copyWith({
@@ -183,14 +172,38 @@ class AppSettingsState {
     NotificationSettings? notifications,
     LiveContentSettings? liveContent,
     StorageLanguageSettings? storageLanguage,
-    bool? isAccountDeactivated,
+    String? saveError,
   }) {
     return AppSettingsState(
       privacy: privacy ?? this.privacy,
       notifications: notifications ?? this.notifications,
       liveContent: liveContent ?? this.liveContent,
       storageLanguage: storageLanguage ?? this.storageLanguage,
-      isAccountDeactivated: isAccountDeactivated ?? this.isAccountDeactivated,
+      saveError: saveError,
+    );
+  }
+
+  /// Applies the fields of GET/PATCH /api/settings/me that are present in [json].
+  AppSettingsState withPreferences(Map<String, dynamic> json) {
+    bool? flag(String key) => json[key] as bool?;
+    return copyWith(
+      privacy: privacy.copyWith(showActivityStatus: flag('showActivityStatus')),
+      notifications: notifications.copyWith(
+        muteAll: flag('notifyMuteAll'),
+        likes: flag('notifyLikes'),
+        comments: flag('notifyComments'),
+        followers: flag('notifyFollowers'),
+        directMessages: flag('notifyMessages'),
+        liveAlerts: flag('notifyLive'),
+        giftsReceived: flag('notifyGifts'),
+      ),
+      liveContent: liveContent.copyWith(
+        allowComments: flag('liveAllowComments'),
+        allowLiveInvitations: flag('liveAllowInvitations'),
+        acceptVirtualGifts: flag('acceptGifts'),
+        filterMatureContent: flag('filterMatureContent'),
+        contentLanguage: json['contentLanguage'] as String?,
+      ),
     );
   }
 }

@@ -84,6 +84,7 @@ class _StreamerIdProfileSheetState extends ConsumerState<StreamerIdProfileSheet>
       ref.read(followControllerProvider.notifier).unblockUser(
         userId,
         onStatusNotify: (msg) {
+          if (!context.mounted) return;
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text(msg),
@@ -127,6 +128,7 @@ class _StreamerIdProfileSheetState extends ConsumerState<StreamerIdProfileSheet>
                 ref.read(followControllerProvider.notifier).blockUser(
                   userId,
                   onStatusNotify: (msg) {
+                    if (!context.mounted) return;
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
                         content: Text(msg),

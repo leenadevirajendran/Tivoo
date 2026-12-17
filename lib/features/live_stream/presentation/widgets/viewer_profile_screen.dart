@@ -495,6 +495,7 @@ class _ViewerProfileScreenState extends ConsumerState<ViewerProfileScreen> {
                 ref.read(followControllerProvider.notifier).unblockUser(
                       streamerId,
                       onStatusNotify: (msg) {
+                        if (!context.mounted) return;
                         ScaffoldMessenger.of(context).showSnackBar(
                           SnackBar(
                             content: Text(msg),

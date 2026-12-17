@@ -1,3 +1,4 @@
+import '../../../../core/utils/server_time.dart';
 import '../../../../core/config/api_config.dart';
 
 enum ProfileMediaType { video, image }
@@ -73,6 +74,7 @@ class UserProfileModel {
   final int liveStreamsCount;
   final String totalViews;
   final String followStatus;
+  final DateTime? createdAt;
   final List<ProfileMediaPost> posts;
 
   const UserProfileModel({
@@ -102,6 +104,7 @@ class UserProfileModel {
     required this.liveStreamsCount,
     required this.totalViews,
     this.followStatus = 'notFollowing',
+    this.createdAt,
     required this.posts,
   });
 
@@ -201,6 +204,7 @@ class UserProfileModel {
       liveStreamsCount: liveStreamsCount ?? this.liveStreamsCount,
       totalViews: totalViews ?? this.totalViews,
       followStatus: followStatus ?? this.followStatus,
+      createdAt: createdAt,
       posts: posts ?? this.posts,
     );
   }
@@ -260,6 +264,7 @@ class UserProfileModel {
       liveStreamsCount: (json['liveStreamsCount'] as num?)?.toInt() ?? 0,
       totalViews: json['totalViews']?.toString() ?? '0',
       followStatus: json['followStatus']?.toString() ?? 'notFollowing',
+      createdAt: parseServerTime(json['createdAt']),
       posts: posts,
     );
   }
@@ -291,5 +296,6 @@ class UserProfileModel {
     'liveStreamsCount': liveStreamsCount,
     'totalViews': totalViews,
     'followStatus': followStatus,
+    'createdAt': createdAt?.toUtc().toIso8601String(),
   };
 }

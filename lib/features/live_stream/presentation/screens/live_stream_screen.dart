@@ -1009,6 +1009,7 @@ class _LiveStreamPageState extends ConsumerState<_LiveStreamPage> {
       ref.read(followControllerProvider.notifier).unblockUser(
             stream.id,
             onStatusNotify: (msg) {
+              if (!context.mounted) return;
               ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(
                   content: Text(msg),

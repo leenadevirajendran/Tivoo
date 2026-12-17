@@ -7,6 +7,7 @@ import '../../../auth/presentation/controllers/auth_controller.dart';
 import '../../../auth/presentation/screens/login_screen.dart';
 import '../../../profile/presentation/controllers/profile_controller.dart';
 import '../../../profile/presentation/widgets/profile_photo_sheet.dart';
+import '../controllers/settings_controller.dart';
 import '../widgets/settings_tile.dart';
 
 import 'change_password_screen.dart';
@@ -284,6 +285,14 @@ class SettingsScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // This screen stays open under every settings page, so it reports failed saves for all of them.
+    ref.listen(settingsControllerProvider.select((s) => s.saveError), (_, error) {
+      if (error != null) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(content: Text(error), behavior: SnackBarBehavior.floating));
+      }
+    });
     final profile = ref.watch(profileControllerProvider).profile;
     final messagePrivacy = ref.watch(messagesControllerProvider).privacySettings;
 

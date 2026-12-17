@@ -5,6 +5,7 @@ import '../../../../core/config/api_config.dart';
 import '../../../../core/network/tivoo_http_client.dart';
 import '../../../../core/services/session_storage.dart';
 import '../../../auth/presentation/controllers/auth_controller.dart';
+import '../../../explore/presentation/controllers/posts_controller.dart';
 import '../../domain/models/follow_relationship.dart';
 import 'profile_controller.dart';
 
@@ -371,41 +372,62 @@ class FollowController extends StateNotifier<Map<String, FollowRelationship>> {
     return 'Unable to connect to the server. Please try again.';
   }
 
-  /// Blocks a user.
-  void blockUser(
+  /// Blocks a user via POST /api/follows/{user_id}/block. Follows end in both directions.
+  Future<bool> blockUser(
     String userId, {
     void Function(String message)? onStatusNotify,
-  }) {
-    final current = state[userId] ?? getRelationship(userId);
-    final wasFollowing = current.isFollowingOrMutual;
+  }) =>
+      _setBlocked(userId, true, onStatusNotify);
 
-    final updated = current.copyWith(
-      status: FollowStatus.blocked,
-      followerCount: wasFollowing ? (current.followerCount - 1).clamp(0, 9999999) : current.followerCount,
-    );
+  /// Removes a block via DELETE /api/follows/{user_id}/block.
+  Future<bool> unblockUser(
+    String userId, {
+    void Function(String message)? onStatusNotify,
+  }) =>
+      _setBlocked(userId, false, onStatusNotify);
 
-    state = {...state, userId: updated};
-
-    if (wasFollowing && _ref != null) {
-      _ref.read(profileControllerProvider.notifier).modifyFollowing(-1);
+  Future<bool> _setBlocked(
+    String userId,
+    bool block,
+    void Function(String message)? onStatusNotify,
+  ) async {
+    try {
+      final token = await _getToken();
+      if (token == null || token.isEmpty) {
+        onStatusNotify?.call('Please log in first.');
+        return false;
+      }
+      final url = Uri.parse('${ApiConfig.baseUrl}/api/follows/${Uri.encodeComponent(userId)}/block');
+      final headers = {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $token',
+      };
+      final res = await (block
+              ? _httpClient.post(url, headers: headers)
+              : _httpClient.delete(url, headers: headers))
+          .timeout(const Duration(seconds: 15));
+      if (res.statusCode != 200) {
+        onStatusNotify?.call(
+          _extractError(res, block ? 'Could not block user.' : 'Could not unblock user.'),
+        );
+        return false;
+      }
+      final rel = FollowRelationship.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+      if (!mounted) return true;
+      state = {...state, userId: rel};
+      final ref = _ref;
+      if (ref != null) {
+        ref.read(profileControllerProvider.notifier).fetchMyProfile();
+        if (block && ref.exists(postsControllerProvider)) {
+          ref.read(postsControllerProvider.notifier).hideAuthor(userId);
+        }
+      }
+      onStatusNotify?.call('${block ? 'Blocked' : 'Unblocked'} ${rel.displayName}');
+      return true;
+    } catch (e) {
+      onStatusNotify?.call(_formatNetworkError(e));
+      return false;
     }
-
-    onStatusNotify?.call('Blocked ${updated.userName}');
-  }
-
-  /// Unblocks a user.
-  void unblockUser(
-    String userId, {
-    void Function(String message)? onStatusNotify,
-  }) {
-    final current = state[userId] ?? getRelationship(userId);
-
-    final updated = current.copyWith(
-      status: FollowStatus.notFollowing,
-    );
-
-    state = {...state, userId: updated};
-    onStatusNotify?.call('Unblocked ${current.userName}');
   }
 
   /// Toggles close friends status.

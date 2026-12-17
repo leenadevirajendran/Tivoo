@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/custom_avatar.dart';
 import '../../../../core/widgets/glow_icon_button.dart';
-import '../../../../core/widgets/gradient_button.dart';
+import '../../../auth/presentation/controllers/auth_controller.dart';
 import '../../../profile/presentation/controllers/profile_controller.dart';
 import '../controllers/settings_controller.dart';
 import '../widgets/settings_tile.dart';
@@ -24,6 +24,7 @@ class _PrivacySecurityScreenState extends ConsumerState<PrivacySecurityScreen> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref.read(profileControllerProvider.notifier).fetchMyProfile();
+      ref.read(settingsControllerProvider.notifier).loadBlockedUsers();
     });
   }
 
@@ -36,7 +37,6 @@ class _PrivacySecurityScreenState extends ConsumerState<PrivacySecurityScreen> {
     setState(() => _isSavingPrivacy = false);
 
     if (ok) {
-      ref.read(settingsControllerProvider.notifier).togglePrivateAccount(value);
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(
@@ -71,135 +71,39 @@ class _PrivacySecurityScreenState extends ConsumerState<PrivacySecurityScreen> {
     }
   }
 
-  void _show2FADialog(BuildContext context, WidgetRef ref, bool currentValue) {
-    if (currentValue) {
-      // Disable 2FA confirmation
-      showDialog(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          backgroundColor: AppColors.cardBackground,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          title: const Text(
-            'Turn Off 2FA?',
-            style: TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.w700),
-          ),
-          content: const Text(
-            'Turning off Two-Factor Authentication will make your account less secure.',
-            style: TextStyle(color: AppColors.textSecondary, fontSize: 13.5),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancel', style: TextStyle(color: AppColors.textSecondary)),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFFFF453A),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-              ),
-              onPressed: () {
-                ref.read(settingsControllerProvider.notifier).toggle2FA(false);
-                Navigator.pop(ctx);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Two-Factor Authentication disabled.')),
-                );
-              },
-              child: const Text('Turn Off', style: TextStyle(color: Colors.white)),
-            ),
-          ],
-        ),
-      );
-    } else {
-      // Enable 2FA Sheet
-      showModalBottomSheet(
-        context: context,
+  void _confirmLogoutOthers() {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
         backgroundColor: AppColors.cardBackground,
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text(
+          'Log out other devices?',
+          style: TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.w700),
         ),
-        builder: (ctx) => Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text(
-                    'Set Up Two-Factor (2FA)',
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.textPrimary,
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.close, color: AppColors.textSecondary),
-                    onPressed: () => Navigator.pop(ctx),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              const Text(
-                'Protect your live stream account with an extra verification code on login.',
-                style: TextStyle(color: AppColors.textSecondary, fontSize: 13.5),
-              ),
-              const SizedBox(height: 20),
-              Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: AppColors.surfaceColor,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    color: AppColors.primaryYellow.withValues(alpha: 0.3),
-                  ),
-                ),
-                child: Row(
-                  children: const [
-                    Icon(Icons.sms_outlined, color: AppColors.primaryYellow),
-                    SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'SMS Text Message Verification',
-                            style: TextStyle(
-                              color: AppColors.textPrimary,
-                              fontWeight: FontWeight.w600,
-                              fontSize: 14,
-                            ),
-                          ),
-                          SizedBox(height: 2),
-                          Text(
-                            'Code sent to your verified mobile number',
-                            style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 24),
-              GradientButton(
-                text: 'Enable 2FA Now',
-                onPressed: () {
-                  ref.read(settingsControllerProvider.notifier).toggle2FA(true);
-                  Navigator.pop(ctx);
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Two-Factor Authentication is now active! 🛡️'),
-                    ),
-                  );
-                },
-              ),
-            ],
+        content: const Text(
+          'Every other phone or browser signed in to this account will need to log in again.',
+          style: TextStyle(color: AppColors.textSecondary, fontSize: 13.5, height: 1.4),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel', style: TextStyle(color: AppColors.textSecondary)),
           ),
-        ),
-      );
-    }
+          TextButton(
+            onPressed: () async {
+              Navigator.pop(ctx);
+              final messenger = ScaffoldMessenger.of(context);
+              final error = await ref.read(authControllerProvider.notifier).logoutOtherDevices();
+              messenger.showSnackBar(
+                SnackBar(content: Text(error ?? 'All other devices have been logged out.')),
+              );
+            },
+            child: const Text('Log out others', style: TextStyle(color: AppColors.primaryYellow)),
+          ),
+        ],
+      ),
+    );
   }
 
   void _showBlockedUsersSheet(BuildContext context, WidgetRef ref) {
@@ -209,8 +113,8 @@ class _PrivacySecurityScreenState extends ConsumerState<PrivacySecurityScreen> {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      builder: (ctx) => StatefulBuilder(
-        builder: (context, setState) {
+      builder: (ctx) => Consumer(
+        builder: (context, ref, _) {
           final currentBlocked =
               ref.watch(settingsControllerProvider).privacy.blockedUsers;
           return Padding(
@@ -296,12 +200,19 @@ class _PrivacySecurityScreenState extends ConsumerState<PrivacySecurityScreen> {
                                   ),
                                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
                                 ),
-                                onPressed: () {
-                                  ref
+                                onPressed: () async {
+                                  final messenger = ScaffoldMessenger.of(context);
+                                  final ok = await ref
                                       .read(settingsControllerProvider.notifier)
                                       .unblockUser(user.id);
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(content: Text('Unblocked ${user.username}')),
+                                  messenger.showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        ok
+                                            ? 'Unblocked ${user.username}'
+                                            : 'Could not unblock ${user.username}. Please try again.',
+                                      ),
+                                    ),
                                   );
                                 },
                                 child: const Text('Unblock', style: TextStyle(fontSize: 12)),
@@ -373,7 +284,7 @@ class _PrivacySecurityScreenState extends ConsumerState<PrivacySecurityScreen> {
                   iconColor: Colors.greenAccent,
                   title: 'Activity Status',
                   subtitle:
-                      'Allow accounts you follow to see when you are currently online on Tivoo.',
+                      'Let others see when you are online on Tivoo.',
                   value: privacy.showActivityStatus,
                   showDivider: false,
                   onChanged: (val) => controller.toggleActivityStatus(val),
@@ -390,24 +301,15 @@ class _PrivacySecurityScreenState extends ConsumerState<PrivacySecurityScreen> {
                 SettingsTile(
                   icon: Icons.security_rounded,
                   title: 'Two-Factor Authentication',
-                  subtitle: privacy.is2FAEnabled
-                      ? 'Enabled (SMS Verification)'
-                      : 'Disabled — Turn on for maximum security',
-                  trailingText: privacy.is2FAEnabled ? 'Active' : 'Off',
-                  onTap: () => _show2FADialog(context, ref, privacy.is2FAEnabled),
+                  subtitle: 'Not available yet',
+                  trailingText: 'Off',
+                  onTap: () {},
                 ),
                 SettingsTile(
                   icon: Icons.devices_rounded,
-                  title: 'Manage Active Logins',
-                  subtitle: '1 active device (This Android device)',
-                  trailingText: 'Current',
-                  onTap: () {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('All sessions are verified and secure.'),
-                      ),
-                    );
-                  },
+                  title: 'Log Out Other Devices',
+                  subtitle: 'Stay signed in on this device only',
+                  onTap: _confirmLogoutOthers,
                 ),
                 SettingsTile(
                   icon: Icons.block_rounded,

@@ -460,13 +460,92 @@ class AuthController extends StateNotifier<AuthState> {
     return msg;
   }
 
+  /// Sends a request as the signed-in user, refreshing an expired token once.
+  Future<http.Response> sendAuthorized(
+    String method,
+    String path, {
+    Map<String, dynamic>? body,
+  }) async {
+    Future<http.Response> send(String? token) async {
+      final request = http.Request(method, Uri.parse('${ApiConfig.baseUrl}$path'));
+      request.headers['Content-Type'] = 'application/json';
+      if (token != null && token.isNotEmpty) {
+        request.headers['Authorization'] = 'Bearer $token';
+      }
+      if (body != null) request.body = jsonEncode(body);
+      return http.Response.fromStream(await _httpClient.send(request));
+    }
+
+    final token = state.accessToken ?? await SessionStorage.getAccessToken();
+    final res = await send(token).timeout(_requestTimeout);
+    if (res.statusCode == 401 && await refreshAccessToken()) {
+      return send(state.accessToken).timeout(_requestTimeout);
+    }
+    return res;
+  }
+
+  /// Runs an account action. Returns null on success, or the message to show.
+  Future<String?> _accountAction(
+    String path, {
+    Map<String, dynamic>? body,
+    required String fallback,
+    required Future<void> Function(Map<String, dynamic> data) onSuccess,
+  }) async {
+    try {
+      final res = await sendAuthorized('POST', path, body: body);
+      final data = _decodeJsonMap(res.body);
+      if (res.statusCode != 200 || data == null) {
+        return _extractErrorMessage(res, fallback);
+      }
+      await onSuccess(data);
+      return null;
+    } catch (e) {
+      return _formatNetworkError(e);
+    }
+  }
+
+  /// Changes the password. Other devices are signed out; this one gets a new session.
+  Future<String?> changePassword(String currentPassword, String newPassword) => _accountAction(
+        '/api/auth/change-password',
+        body: {
+          'currentPassword': currentPassword,
+          'newPassword': newPassword,
+          'deviceInfo': 'flutter-app',
+        },
+        fallback: 'Could not change password',
+        onSuccess: _applyAuthSession,
+      );
+
+  Future<String?> logoutOtherDevices() => _accountAction(
+        '/api/auth/logout-others',
+        fallback: 'Could not sign out other devices',
+        onSuccess: _applyAuthSession,
+      );
+
+  Future<String?> deactivateAccount() => _accountAction(
+        '/api/auth/deactivate',
+        fallback: 'Could not deactivate account',
+        onSuccess: (_) => _clearLocalSession(),
+      );
+
+  Future<String?> deleteAccount(String password) => _accountAction(
+        '/api/auth/delete-account',
+        body: {'password': password},
+        fallback: 'Could not delete account',
+        onSuccess: (_) => _clearLocalSession(),
+      );
+
+  Future<void> _clearLocalSession() async {
+    await SessionStorage.clearSession();
+    state = const AuthState(isAuthenticated: false);
+  }
+
   /// Explicit user logout: revokes tokens and purges stored credentials.
   Future<void> logout() async {
     final rToken = state.refreshToken ?? await SessionStorage.getRefreshToken();
     final aToken = state.accessToken ?? await SessionStorage.getAccessToken();
 
-    await SessionStorage.clearSession();
-    state = const AuthState(isAuthenticated: false);
+    await _clearLocalSession();
 
     if (rToken != null && rToken.isNotEmpty) {
       try {

@@ -1,16 +1,19 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/glow_icon_button.dart';
 import '../../../../core/widgets/gradient_button.dart';
+import '../../../auth/presentation/controllers/auth_controller.dart';
+import '../../../auth/presentation/screens/forgot_password_screen.dart';
 
-class ChangePasswordScreen extends StatefulWidget {
+class ChangePasswordScreen extends ConsumerStatefulWidget {
   const ChangePasswordScreen({super.key});
 
   @override
-  State<ChangePasswordScreen> createState() => _ChangePasswordScreenState();
+  ConsumerState<ChangePasswordScreen> createState() => _ChangePasswordScreenState();
 }
 
-class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
+class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
   final _formKey = GlobalKey<FormState>();
 
   final _currentPasswordController = TextEditingController();
@@ -82,14 +85,26 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
     });
   }
 
-  void _onSubmit() async {
-    if (!_formKey.currentState!.validate()) return;
+  Future<void> _onSubmit() async {
+    if (_isLoading || !_formKey.currentState!.validate()) return;
 
     setState(() => _isLoading = true);
-    await Future.delayed(const Duration(milliseconds: 500));
+    final error = await ref.read(authControllerProvider.notifier).changePassword(
+          _currentPasswordController.text,
+          _newPasswordController.text,
+        );
+    if (!mounted) return;
     setState(() => _isLoading = false);
 
-    if (mounted) {
+    if (error != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(error),
+          backgroundColor: const Color(0xFFB3261E),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } else {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           backgroundColor: AppColors.cardBackground,
@@ -98,9 +113,11 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
             children: const [
               Icon(Icons.lock_reset_rounded, color: AppColors.primaryYellow),
               SizedBox(width: 10),
-              Text(
-                'Password updated successfully! 🔒',
-                style: TextStyle(color: AppColors.textPrimary),
+              Expanded(
+                child: Text(
+                  'Password updated. Other devices have been signed out.',
+                  style: TextStyle(color: AppColors.textPrimary),
+                ),
               ),
             ],
           ),
@@ -173,9 +190,12 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
                 alignment: Alignment.centerRight,
                 child: TextButton(
                   onPressed: () {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Password reset instructions sent to your email.'),
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => ForgotPasswordScreen(
+                          initialEmail: ref.read(authControllerProvider).currentUser?.email,
+                        ),
                       ),
                     );
                   },

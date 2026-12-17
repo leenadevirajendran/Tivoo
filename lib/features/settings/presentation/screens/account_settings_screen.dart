@@ -5,11 +5,36 @@ import '../../../../core/widgets/glow_icon_button.dart';
 import '../../../auth/presentation/controllers/auth_controller.dart';
 import '../../../auth/presentation/screens/login_screen.dart';
 import '../../../profile/presentation/controllers/profile_controller.dart';
-import '../controllers/settings_controller.dart';
 import '../widgets/settings_tile.dart';
 
 class AccountSettingsScreen extends ConsumerWidget {
   const AccountSettingsScreen({super.key});
+
+  /// Runs a deactivate/delete request and leaves for the login screen only if it worked.
+  Future<void> _finishAccountAction(
+    BuildContext dialogContext,
+    Future<String?> Function() action,
+    String successMessage,
+  ) async {
+    final navigator = Navigator.of(dialogContext, rootNavigator: true);
+    final messenger = ScaffoldMessenger.of(dialogContext);
+    final error = await action();
+    if (error != null) {
+      if (dialogContext.mounted) navigator.pop();
+      messenger.showSnackBar(SnackBar(content: Text(error)));
+      return;
+    }
+    navigator.pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => const LoginScreen()),
+      (route) => false,
+    );
+    messenger.showSnackBar(SnackBar(content: Text(successMessage)));
+  }
+
+  static const _months = [
+    'January', 'February', 'March', 'April', 'May', 'June', 'July', //
+    'August', 'September', 'October', 'November', 'December',
+  ];
 
   void _showDeactivateDialog(BuildContext context, WidgetRef ref) {
     showDialog(
@@ -36,20 +61,11 @@ class AccountSettingsScreen extends ConsumerWidget {
               foregroundColor: Colors.black,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
             ),
-            onPressed: () {
-              ref.read(settingsControllerProvider.notifier).deactivateAccount();
-              ref.read(authControllerProvider.notifier).logout();
-              Navigator.pop(ctx);
-              Navigator.of(context).pushAndRemoveUntil(
-                MaterialPageRoute(builder: (_) => const LoginScreen()),
-                (route) => false,
-              );
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('Account deactivated. Log in anytime to restore.'),
-                ),
-              );
-            },
+            onPressed: () => _finishAccountAction(
+              ctx,
+              ref.read(authControllerProvider.notifier).deactivateAccount,
+              'Account deactivated. Log in anytime to restore.',
+            ),
             child: const Text('Deactivate', style: TextStyle(fontWeight: FontWeight.w700)),
           ),
         ],
@@ -80,7 +96,7 @@ class AccountSettingsScreen extends ConsumerWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text(
-              'This action is permanent and cannot be undone. All your streams, videos, messages, followers, and wallet diamonds will be permanently deleted.',
+              'This action is permanent and cannot be undone. Your videos, comments, messages and followers will be erased, and any coins or diamonds left in your wallet will be lost.',
               style: TextStyle(color: AppColors.textSecondary, fontSize: 13.5, height: 1.4),
             ),
             const SizedBox(height: 16),
@@ -118,21 +134,18 @@ class AccountSettingsScreen extends ConsumerWidget {
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
             ),
             onPressed: () {
-              if (passwordController.text.trim().isEmpty) {
+              if (passwordController.text.isEmpty) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(content: Text('Please enter your password to confirm')),
                 );
                 return;
               }
-              ref.read(settingsControllerProvider.notifier).deleteAccountPermanently();
-              ref.read(authControllerProvider.notifier).logout();
-              Navigator.pop(ctx);
-              Navigator.of(context).pushAndRemoveUntil(
-                MaterialPageRoute(builder: (_) => const LoginScreen()),
-                (route) => false,
-              );
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Account permanently deleted.')),
+              _finishAccountAction(
+                ctx,
+                () => ref
+                    .read(authControllerProvider.notifier)
+                    .deleteAccount(passwordController.text),
+                'Account permanently deleted.',
               );
             },
             child: const Text('Delete Permanently', style: TextStyle(color: Colors.white)),
@@ -145,6 +158,7 @@ class AccountSettingsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final profile = ref.watch(profileControllerProvider).profile;
+    final joined = profile.createdAt;
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -198,7 +212,7 @@ class AccountSettingsScreen extends ConsumerWidget {
                 SettingsTile(
                   icon: Icons.calendar_today_outlined,
                   title: 'Joined Date',
-                  trailingText: 'May 2024',
+                  trailingText: joined == null ? '—' : '${_months[joined.month - 1]} ${joined.year}',
                   showDivider: false,
                   onTap: () {},
                 ),

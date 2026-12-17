@@ -464,6 +464,7 @@ class _ChatRoomPartyScreenState extends ConsumerState<ChatRoomPartyScreen> {
       ref.read(followControllerProvider.notifier).unblockUser(
             userId,
             onStatusNotify: (msg) {
+              if (!context.mounted) return;
               ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(
                   content: Text(msg),

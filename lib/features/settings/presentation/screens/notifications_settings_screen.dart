@@ -67,7 +67,7 @@ class NotificationsSettingsScreen extends ConsumerWidget {
                   icon: Icons.favorite_border_rounded,
                   title: 'Likes',
                   subtitle: 'Notifications when someone likes your videos or stream.',
-                  value: notifs.likes,
+                  value: notifs.likes && !notifs.muteAll,
                   onChanged: notifs.muteAll
                       ? (val) {}
                       : (val) => controller.toggleNotificationLikes(val),
@@ -76,7 +76,7 @@ class NotificationsSettingsScreen extends ConsumerWidget {
                   icon: Icons.chat_bubble_outline_rounded,
                   title: 'Comments',
                   subtitle: 'When someone comments on your posts or live chat.',
-                  value: notifs.comments,
+                  value: notifs.comments && !notifs.muteAll,
                   onChanged: notifs.muteAll
                       ? (val) {}
                       : (val) => controller.toggleNotificationComments(val),
@@ -85,7 +85,7 @@ class NotificationsSettingsScreen extends ConsumerWidget {
                   icon: Icons.person_add_outlined,
                   title: 'New Followers',
                   subtitle: 'Get notified when another user starts following you.',
-                  value: notifs.followers,
+                  value: notifs.followers && !notifs.muteAll,
                   onChanged: notifs.muteAll
                       ? (val) {}
                       : (val) => controller.toggleNotificationFollowers(val),
@@ -94,7 +94,7 @@ class NotificationsSettingsScreen extends ConsumerWidget {
                   icon: Icons.mail_outline_rounded,
                   title: 'Direct Messages',
                   subtitle: 'Instant alerts for private chats and message requests.',
-                  value: notifs.directMessages,
+                  value: notifs.directMessages && !notifs.muteAll,
                   showDivider: false,
                   onChanged: notifs.muteAll
                       ? (val) {}
@@ -113,7 +113,7 @@ class NotificationsSettingsScreen extends ConsumerWidget {
                   icon: Icons.videocam_outlined,
                   title: 'Live Stream Alerts',
                   subtitle: 'Alerts when streamers and friends you follow go live.',
-                  value: notifs.liveAlerts,
+                  value: notifs.liveAlerts && !notifs.muteAll,
                   onChanged: notifs.muteAll
                       ? (val) {}
                       : (val) => controller.toggleNotificationLiveAlerts(val),
@@ -122,7 +122,7 @@ class NotificationsSettingsScreen extends ConsumerWidget {
                   icon: Icons.card_giftcard_rounded,
                   title: 'Gifts & Coin Rewards',
                   subtitle: 'Notifications when you receive diamonds, gifts or tips.',
-                  value: notifs.giftsReceived,
+                  value: notifs.giftsReceived && !notifs.muteAll,
                   showDivider: false,
                   onChanged: notifs.muteAll
                       ? (val) {}

@@ -220,12 +220,13 @@ class InstagramFollowActionsSheet extends ConsumerWidget {
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
             ),
             onPressed: () {
+              final messenger = ScaffoldMessenger.of(context);
               Navigator.of(dialogCtx).pop(); // Dismiss dialog
               Navigator.of(context).pop(); // Dismiss sheet
               ref.read(followControllerProvider.notifier).blockUser(
                     streamerId,
                     onStatusNotify: (msg) {
-                      ScaffoldMessenger.of(context).showSnackBar(
+                      messenger.showSnackBar(
                         SnackBar(content: Text(msg), duration: const Duration(seconds: 2)),
                       );
                     },

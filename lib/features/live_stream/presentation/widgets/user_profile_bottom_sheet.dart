@@ -85,6 +85,7 @@ class _UserProfileBottomSheetState extends ConsumerState<UserProfileBottomSheet>
       ref.read(followControllerProvider.notifier).unblockUser(
         userId,
         onStatusNotify: (msg) {
+          if (!context.mounted) return;
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text(msg),
@@ -128,6 +129,7 @@ class _UserProfileBottomSheetState extends ConsumerState<UserProfileBottomSheet>
                 ref.read(followControllerProvider.notifier).blockUser(
                   userId,
                   onStatusNotify: (msg) {
+                    if (!context.mounted) return;
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
                         content: Text(msg),

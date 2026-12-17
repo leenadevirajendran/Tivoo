@@ -186,6 +186,14 @@ class PostsController extends StateNotifier<PostsState> {
     }
   }
 
+  /// Takes a blocked creator's reels off the screen right away. The server hides them after that.
+  void hideAuthor(String authorId) {
+    _localChanges++;
+    state = state.copyWith(
+      posts: [for (final p in state.posts) if (p.authorId != authorId) p],
+    );
+  }
+
   Future<void> loadMore({String? query}) async {
     if (state.isLoading || state.isLoadingMore || !state.hasMore) return;
     final nextPage = state.page + 1;
