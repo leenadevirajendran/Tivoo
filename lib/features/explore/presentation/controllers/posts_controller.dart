@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -26,6 +27,10 @@ class PostsState {
   final bool isLoadingMore;
   final String? loadError;
 
+  /// Reels found by a background sync that aren't on screen yet. Shown as a "New reels" button;
+  /// they appear at the top on the next refresh, so the playing reel never jumps.
+  final int newReelsCount;
+
   const PostsState({
     this.posts = const [],
     this.myId,
@@ -35,6 +40,7 @@ class PostsState {
     this.isLoading = false,
     this.isLoadingMore = false,
     this.loadError,
+    this.newReelsCount = 0,
   });
 
   List<VideoPost> get myPosts =>
@@ -53,6 +59,7 @@ class PostsState {
     bool? isLoadingMore,
     String? loadError,
     bool clearError = false,
+    int? newReelsCount,
   }) {
     return PostsState(
       posts: posts ?? this.posts,
@@ -63,6 +70,7 @@ class PostsState {
       isLoading: isLoading ?? this.isLoading,
       isLoadingMore: isLoadingMore ?? this.isLoadingMore,
       loadError: clearError ? null : (loadError ?? this.loadError),
+      newReelsCount: newReelsCount ?? this.newReelsCount,
     );
   }
 }
@@ -78,6 +86,20 @@ class PostsController extends StateNotifier<PostsState> {
   /// Bumped by likes, uploads and deletes, so a background sync that started earlier
   /// can't overwrite them with older server data.
   int _localChanges = 0;
+
+  /// Mixes the For You order. A full refresh picks a new one; paging and background syncs reuse it
+  /// so the server returns the same order and no reel is skipped or shown twice.
+  String _seed = _newSeed();
+
+  static final Random _random = Random();
+
+  /// Reels the user marked "Not interested" during this session.
+  final Set<String> _hiddenIds = <String>{};
+
+  List<VideoPost> _visible(Iterable<VideoPost> posts) =>
+      [for (final p in posts) if (!_hiddenIds.contains(p.id)) p];
+
+  static String _newSeed() => _random.nextInt(1 << 31).toRadixString(36);
 
   PostsController(this._ref, this._repo) : super(const PostsState()) {
     refresh();
@@ -130,13 +152,17 @@ class PostsController extends StateNotifier<PostsState> {
     await refresh(feedType: feedType, query: query);
   }
 
-  /// Reloads the feed. With [silent], posts already on screen keep their position: counts are
-  /// updated in place and new reels are added at the end, so the playing reel never jumps.
+  /// Reloads the feed in a freshly mixed order, newest reels first.
+  ///
+  /// With [silent], posts already on screen keep their place and only their counts change; reels
+  /// that weren't there before are counted in [PostsState.newReelsCount] instead of being inserted,
+  /// so the reel being watched never jumps.
   Future<void> refresh({String? feedType, String? query, bool silent = false}) async {
     final targetFeed = feedType ?? state.activeFeedType;
     final merge = silent && state.posts.isNotEmpty && targetFeed == state.activeFeedType;
     if (!merge) {
       _generation++;
+      _seed = _newSeed();
       state = state.copyWith(
         activeFeedType: targetFeed,
         isLoading: true,
@@ -154,20 +180,24 @@ class PostsController extends StateNotifier<PostsState> {
         pageSize: _pageSize,
         query: query,
         token: token,
+        seed: _seed,
       );
       if (!mounted || generation != _generation) return;
       if (merge) {
         if (localChanges != _localChanges) return;
-        final fresh = {for (final p in posts) p.id: p};
+        final fresh = {for (final p in _visible(posts)) p.id: p};
+        final updated = [for (final p in state.posts) fresh.remove(p.id) ?? p];
+        final unseen = fresh.values.where((p) => p.authorId != myId).length;
         state = state.copyWith(
-          posts: [for (final p in state.posts) fresh.remove(p.id) ?? p, ...fresh.values],
+          posts: updated,
           myId: myId,
           clearError: true,
+          newReelsCount: unseen,
         );
         return;
       }
       state = state.copyWith(
-        posts: posts,
+        posts: _visible(posts),
         myId: myId,
         activeFeedType: targetFeed,
         page: 1,
@@ -175,6 +205,7 @@ class PostsController extends StateNotifier<PostsState> {
         isLoading: false,
         isLoadingMore: false,
         clearError: true,
+        newReelsCount: 0,
       );
     } catch (e) {
       if (!mounted || generation != _generation || merge) return;
@@ -184,6 +215,23 @@ class PostsController extends StateNotifier<PostsState> {
         loadError: formatError(e),
       );
     }
+  }
+
+  /// A reel by id: from the loaded feed when possible, otherwise from the server.
+  Future<VideoPost> findVideo(String videoId) async {
+    for (final p in state.posts) {
+      if (p.id == videoId) return p;
+    }
+    return _repo.fetchVideo(videoId, token: await _resolveToken());
+  }
+
+  /// Hides one reel from this feed for the rest of the session ("Not interested").
+  void hidePost(String videoId) {
+    _hiddenIds.add(videoId);
+    _localChanges++;
+    state = state.copyWith(
+      posts: [for (final p in state.posts) if (p.id != videoId) p],
+    );
   }
 
   /// Takes a blocked creator's reels off the screen right away. The server hides them after that.
@@ -207,10 +255,11 @@ class PostsController extends StateNotifier<PostsState> {
         pageSize: _pageSize,
         query: query,
         token: token,
+        seed: _seed,
       );
       if (!mounted || generation != _generation) return;
       final existingIds = state.posts.map((p) => p.id).toSet();
-      final appended = more.where((p) => !existingIds.contains(p.id)).toList();
+      final appended = _visible(more).where((p) => !existingIds.contains(p.id)).toList();
       state = state.copyWith(
         posts: [...state.posts, ...appended],
         page: nextPage,

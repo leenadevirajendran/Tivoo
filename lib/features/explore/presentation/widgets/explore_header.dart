@@ -1,24 +1,22 @@
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
 
 import '../../../../core/theme/app_colors.dart';
 
-/// Floating header on the Explore Reels screen with title, upload, refresh, and search.
+/// Floating header on the Reels screen: title and search. Pull down on the first reel to
+/// refresh; uploading lives in the centre + button of the bottom bar.
 class ExploreHeader extends StatefulWidget {
   final VoidCallback? onBack;
   final String searchQuery;
   final ValueChanged<String> onSearchChanged;
-  final VoidCallback? onUpload;
-  final VoidCallback? onRefresh;
 
   const ExploreHeader({
     super.key,
     this.onBack,
     required this.searchQuery,
     required this.onSearchChanged,
-    this.onUpload,
-    this.onRefresh,
   });
 
   @override
@@ -74,62 +72,33 @@ class _ExploreHeaderState extends State<ExploreHeader> {
   Widget _buildHeaderRow() {
     return Row(
       children: [
-        if (widget.onBack != null)
+        if (widget.onBack != null) ...[
           _HeaderIconButton(
             icon: Icons.arrow_back_ios_new_rounded,
             tooltip: 'Back',
             onTap: widget.onBack!,
-          )
-        else if (widget.onUpload != null)
-          _HeaderIconButton(
-            icon: Icons.add_rounded,
-            tooltip: 'Upload reel',
-            onTap: widget.onUpload!,
-          )
-        else
-          const SizedBox(width: 38),
-        const Spacer(),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-          decoration: BoxDecoration(
-            color: Colors.black.withValues(alpha: 0.36),
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
           ),
-          child: const Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.explore_rounded, color: AppColors.primaryYellow, size: 15),
-              SizedBox(width: 6),
-              Text(
-                'Reels',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 0.2,
-                ),
-              ),
-            ],
+          const SizedBox(width: 10),
+        ] else
+          const SizedBox(width: 4),
+        Text(
+          'Reels',
+          style: GoogleFonts.outfit(
+            color: Colors.white,
+            fontSize: 24,
+            fontWeight: FontWeight.w700,
+            letterSpacing: -0.3,
+            shadows: const [Shadow(color: Color(0x99000000), blurRadius: 10)],
           ),
         ),
+        const SizedBox(width: 6),
+        Container(
+          width: 6,
+          height: 6,
+          margin: const EdgeInsets.only(top: 8),
+          decoration: const BoxDecoration(shape: BoxShape.circle, gradient: AppColors.vipGoldGradient),
+        ),
         const Spacer(),
-        if (widget.onBack != null && widget.onUpload != null) ...[
-          _HeaderIconButton(
-            icon: Icons.add_rounded,
-            tooltip: 'Upload reel',
-            onTap: widget.onUpload!,
-          ),
-          const SizedBox(width: 6),
-        ],
-        if (widget.onRefresh != null) ...[
-          _HeaderIconButton(
-            icon: Icons.refresh_rounded,
-            tooltip: 'Refresh reels',
-            onTap: widget.onRefresh!,
-          ),
-          const SizedBox(width: 6),
-        ],
         _HeaderIconButton(
           icon: Icons.search_rounded,
           tooltip: 'Search reels',
@@ -201,15 +170,20 @@ class _HeaderIconButton extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(20),
-        child: Container(
-          width: 38,
-          height: 38,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: Colors.black.withValues(alpha: 0.42),
-            border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
+        child: ClipOval(
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+            child: Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: Colors.black.withValues(alpha: 0.30),
+                border: Border.all(color: AppColors.primaryYellow.withValues(alpha: 0.35), width: 1),
+              ),
+              child: Icon(icon, color: Colors.white, size: 20),
+            ),
           ),
-          child: Icon(icon, color: Colors.white, size: 18),
         ),
       ),
     );

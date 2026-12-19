@@ -45,6 +45,7 @@ class LocalPostsRepository implements PostsRepository {
     String? category,
     String? query,
     String? token,
+    String? seed,
   }) async {
     final posts = await _readIndex();
     // Drop posts whose video file is gone.
@@ -54,6 +55,14 @@ class LocalPostsRepository implements PostsRepository {
     }
     alive.sort((a, b) => b.createdAt.compareTo(a.createdAt));
     return alive;
+  }
+
+  @override
+  Future<VideoPost> fetchVideo(String videoId, {String? token}) async {
+    for (final post in await _readIndex()) {
+      if (post.id == videoId) return post;
+    }
+    throw const HttpException('This reel is no longer available.');
   }
 
   @override

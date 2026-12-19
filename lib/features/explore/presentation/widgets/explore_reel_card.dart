@@ -1,18 +1,21 @@
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:google_fonts/google_fonts.dart';
 
 import '../../../../core/services/reel_video_manager.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/custom_avatar.dart';
 import '../../../../core/widgets/reel_media_view.dart';
 import '../../../../core/widgets/tivoo_share_sheet.dart';
+import '../../../../core/widgets/tivoo_toast.dart';
 import '../../../home/domain/models/live_stream_card_model.dart';
 import '../../../home/presentation/widgets/streamer_id_profile_sheet.dart';
 import '../../../live_stream/presentation/widgets/floating_hearts_overlay.dart';
+import '../../../messages/presentation/controllers/messages_controller.dart';
 import '../../../profile/presentation/controllers/follow_controller.dart';
-import '../../../profile/presentation/widgets/instagram_follow_actions_sheet.dart';
 import '../../../profile/presentation/widgets/instagram_follow_button.dart';
 import '../../domain/models/explore_stream_model.dart';
 import '../controllers/comments_controller.dart';
@@ -66,7 +69,12 @@ class _ExploreReelCardState extends ConsumerState<ExploreReelCard> with SingleTi
   static int _parseCount(String s) {
     final clean = s.trim().toUpperCase().replaceAll(',', '');
     final n = double.tryParse(clean.replaceAll(RegExp('[KM]'), '')) ?? 0;
-    return (clean.endsWith('M') ? n * 1e6 : clean.endsWith('K') ? n * 1e3 : n).toInt();
+    return (clean.endsWith('M')
+            ? n * 1e6
+            : clean.endsWith('K')
+            ? n * 1e3
+            : n)
+        .toInt();
   }
 
   static String _format(int n) {
@@ -108,9 +116,7 @@ class _ExploreReelCardState extends ConsumerState<ExploreReelCard> with SingleTi
         .read(postsControllerProvider.notifier)
         .toggleLike(_s.id, onlyIfUnliked: fromDoubleTap);
     if (err != null && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(err), duration: const Duration(seconds: 2)),
-      );
+      TivooToast.show(context, title: 'Could not update like', message: err, isError: true);
     }
   }
 
@@ -119,52 +125,155 @@ class _ExploreReelCardState extends ConsumerState<ExploreReelCard> with SingleTi
     if (post == null) return;
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF141927),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Text('Delete video?', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-        content: const Text(
-          'This video will be removed from Explore and your profile.',
-          style: TextStyle(color: Colors.white70),
+      builder: (ctx) => Dialog(
+        backgroundColor: const Color(0xFF16161C),
+        insetPadding: const EdgeInsets.symmetric(horizontal: 36),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(22),
+          side: BorderSide(color: Colors.white.withValues(alpha: 0.08)),
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel', style: TextStyle(color: Colors.white60))),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Delete', style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold)),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(22, 24, 22, 18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 52,
+                height: 52,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: const Color(0xFFFF4D4F).withValues(alpha: 0.14),
+                ),
+                child: const Icon(Icons.delete_outline_rounded, color: Color(0xFFFF6B6B), size: 26),
+              ),
+              const SizedBox(height: 14),
+              Text('Delete this reel?', style: _font(17, FontWeight.w700)),
+              const SizedBox(height: 6),
+              Text(
+                'It will be removed from Explore and your profile. This can\'t be undone.',
+                textAlign: TextAlign.center,
+                style: _font(13, FontWeight.w500, color: const Color(0xFFB0B0B8), height: 1.4),
+              ),
+              const SizedBox(height: 20),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.white,
+                        side: const BorderSide(color: Colors.white24),
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                      ),
+                      onPressed: () => Navigator.pop(ctx, false),
+                      child: Text('Cancel', style: _font(14, FontWeight.w600)),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: FilledButton(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFFE5484D),
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                      ),
+                      onPressed: () => Navigator.pop(ctx, true),
+                      child: Text('Delete', style: _font(14, FontWeight.w700)),
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
     if (ok != true || !mounted) return;
-    final messenger = ScaffoldMessenger.of(context);
+    final toastContext = Navigator.of(context).context;
     try {
       await ref.read(postsControllerProvider.notifier).delete(post);
-      messenger.showSnackBar(const SnackBar(content: Text('Video deleted')));
+      if (toastContext.mounted) TivooToast.show(toastContext, title: 'Reel deleted');
     } catch (e) {
-      final msg = e.toString().replaceFirst('HttpException: ', '');
-      messenger.showSnackBar(SnackBar(content: Text(msg.isEmpty ? 'Could not delete video' : msg)));
+      if (toastContext.mounted) {
+        TivooToast.show(
+          toastContext,
+          title: 'Could not delete reel',
+          message: PostsController.formatError(e),
+          isError: true,
+        );
+      }
     }
   }
 
+  String get _shareUrl => 'https://tivoo.app/video/${_s.id}';
+
   void _share() {
-    if (_s.post != null && !_s.post!.allowShare) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Creator disabled sharing for this video')),
+    if (_s.post != null && !_s.post!.allowShare && !_isOwnPost) {
+      TivooToast.show(
+        context,
+        title: 'Sharing is turned off',
+        message: 'The creator turned off sharing for this reel.',
       );
       return;
     }
-    final url = 'https://tivoo.app/video/${_s.id}';
+    final videoId = _s.post?.id;
+    final messages = ref.read(messagesControllerProvider.notifier);
     TivooShareSheet.show(
       context,
-      title: 'Share Video',
+      title: 'Share reel',
       subtitle: _s.streamerName,
-      shareUrl: url,
-      shareText: 'Watch ${_s.streamerName}\'s video on Tivoo! $url',
+      shareUrl: _shareUrl,
+      shareText: 'Watch ${_s.streamerName}\'s reel on Tivoo! $_shareUrl',
       canDownload: true,
       allowDownload: _s.allowDownloads,
       videoAuthor: _s.streamerName,
+      // Sends the reel itself, so it opens inside Tivoo messages.
+      onSendToUser: videoId == null ? null : (userId) => messages.sendReel(peerId: userId, videoId: videoId),
     );
+  }
+
+  Future<void> _copyLink() async {
+    await Clipboard.setData(ClipboardData(text: _shareUrl));
+    if (mounted) TivooToast.show(context, title: 'Link copied', icon: Icons.link_rounded);
+  }
+
+  void _notInterested() {
+    ref.read(postsControllerProvider.notifier).hidePost(_s.id);
+    TivooToast.show(
+      context,
+      title: 'Reel hidden',
+      message: 'You won\'t see it again in this session.',
+      icon: Icons.visibility_off_rounded,
+    );
+  }
+
+  Future<void> _showMoreSheet() async {
+    final own = _isOwnPost;
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => _ReelOptionsSheet(
+        options: [
+          const _ReelOption('share', Icons.send_outlined, 'Share to…'),
+          const _ReelOption('copy', Icons.link_rounded, 'Copy link'),
+          if (!own && _s.post != null)
+            const _ReelOption('hide', Icons.visibility_off_outlined, 'Not interested'),
+          if (own && _s.post != null)
+            const _ReelOption('delete', Icons.delete_outline_rounded, 'Delete reel', destructive: true),
+        ],
+      ),
+    );
+    if (!mounted || action == null) return;
+    switch (action) {
+      case 'share':
+        _share();
+      case 'copy':
+        await _copyLink();
+      case 'hide':
+        _notInterested();
+      case 'delete':
+        await _confirmDelete();
+    }
   }
 
   @override
@@ -212,9 +321,7 @@ class _ExploreReelCardState extends ConsumerState<ExploreReelCard> with SingleTi
                   color: Colors.black,
                   borderRadius: const BorderRadius.vertical(bottom: Radius.circular(22)),
                   border: Border.all(color: Colors.white.withValues(alpha: 0.12), width: 1),
-                  boxShadow: const [
-                    BoxShadow(color: Colors.black87, blurRadius: 18, offset: Offset(0, 6)),
-                  ],
+                  boxShadow: const [BoxShadow(color: Colors.black87, blurRadius: 18, offset: Offset(0, 6))],
                 ),
                 clipBehavior: Clip.antiAlias,
                 child: Stack(
@@ -298,7 +405,11 @@ class _ExploreReelCardState extends ConsumerState<ExploreReelCard> with SingleTi
                                   const SizedBox(width: 4),
                                   Text(
                                     _format(_likes),
-                                    style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.bold,
+                                    ),
                                   ),
                                 ],
                               ),
@@ -333,6 +444,10 @@ class _ExploreReelCardState extends ConsumerState<ExploreReelCard> with SingleTi
       );
     }
 
+    final post = _s.post;
+    final username = post?.authorUsername ?? '';
+    final caption = post != null ? post.caption.trim() : _s.subCategory;
+
     return FloatingHeartsOverlay(
       key: _heartsKey,
       child: Stack(
@@ -357,8 +472,8 @@ class _ExploreReelCardState extends ConsumerState<ExploreReelCard> with SingleTi
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
-                  colors: [Color(0x88000000), Colors.transparent, Colors.transparent, Color(0xCC000000)],
-                  stops: [0.0, 0.18, 0.6, 1.0],
+                  colors: [Color(0x99000000), Colors.transparent, Colors.transparent, Color(0xD9000000)],
+                  stops: [0.0, 0.16, 0.55, 1.0],
                 ),
               ),
             ),
@@ -366,17 +481,15 @@ class _ExploreReelCardState extends ConsumerState<ExploreReelCard> with SingleTi
 
           // Action rail
           Positioned(
-            right: 10,
+            right: 12,
             bottom: bottom,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                _buildAvatar(),
-                SizedBox(height: gap + 6),
                 ScaleTransition(
                   scale: TweenSequence<double>([
-                    TweenSequenceItem(tween: Tween(begin: 1.0, end: 1.3), weight: 40),
-                    TweenSequenceItem(tween: Tween(begin: 1.3, end: 1.0), weight: 60),
+                    TweenSequenceItem(tween: Tween(begin: 1.0, end: 1.25), weight: 40),
+                    TweenSequenceItem(tween: Tween(begin: 1.25, end: 1.0), weight: 60),
                   ]).animate(CurvedAnimation(parent: _likePop, curve: Curves.easeOut)),
                   child: _GlassAction(
                     size: button,
@@ -384,13 +497,13 @@ class _ExploreReelCardState extends ConsumerState<ExploreReelCard> with SingleTi
                     highlighted: _isLiked,
                     semantics: _isLiked ? 'Unlike' : 'Like',
                     onTap: _like,
-                    icon: _isLiked ? Icons.favorite_rounded : Icons.favorite_outline_rounded,
+                    icon: _isLiked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
                   ),
                 ),
                 SizedBox(height: gap),
                 _GlassAction(
                   size: button,
-                  count: comments == 0 ? null : _format(comments),
+                  count: _format(comments),
                   semantics: 'Comments',
                   onTap: () => CommentsSheet.show(
                     context,
@@ -398,16 +511,22 @@ class _ExploreReelCardState extends ConsumerState<ExploreReelCard> with SingleTi
                     allowComments: _s.post?.allowComments ?? true,
                     canModerateComments: _isOwnPost,
                   ),
-                  icon: Icons.mode_comment_outlined,
-                  flipIcon: true,
+                  icon: Icons.chat_bubble_outline_rounded,
                 ),
                 SizedBox(height: gap),
                 _GlassAction(
                   size: button,
                   semantics: 'Share',
                   onTap: _share,
-                  icon: Icons.send_rounded,
-                  iconTurn: -0.42,
+                  icon: Icons.send_outlined,
+                  iconTurn: -0.4,
+                ),
+                SizedBox(height: gap),
+                _GlassAction(
+                  size: button,
+                  semantics: 'More options',
+                  onTap: _showMoreSheet,
+                  icon: Icons.more_horiz_rounded,
                 ),
                 SizedBox(height: gap),
                 ValueListenableBuilder<bool>(
@@ -419,18 +538,9 @@ class _ExploreReelCardState extends ConsumerState<ExploreReelCard> with SingleTi
                     icon: muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
                   ),
                 ),
-                if (_isOwnPost) ...[
-                  SizedBox(height: gap),
-                  _GlassAction(
-                    size: button,
-                    semantics: 'Delete',
-                    onTap: _confirmDelete,
-                    icon: Icons.delete_outline_rounded,
-                  ),
-                ],
-                SizedBox(height: gap + 2),
+                SizedBox(height: gap + 4),
                 _SpinningDisc(
-                  size: button * 0.8,
+                  size: button * 0.78,
                   spinning: widget.isActive,
                   assetPath: _s.avatarAssetPath,
                   imageUrl: _s.avatarUrl,
@@ -441,7 +551,7 @@ class _ExploreReelCardState extends ConsumerState<ExploreReelCard> with SingleTi
 
           // Creator + caption
           Positioned(
-            left: 16,
+            left: 14,
             right: button + 30,
             bottom: bottom,
             child: Column(
@@ -450,23 +560,40 @@ class _ExploreReelCardState extends ConsumerState<ExploreReelCard> with SingleTi
               children: [
                 Row(
                   children: [
+                    _buildAvatar(radius: 19),
+                    const SizedBox(width: 10),
                     Flexible(
-                      child: Text(
-                        _s.streamerName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: compact ? 15 : 16.5,
-                          fontWeight: FontWeight.w700,
-                          shadows: const [Shadow(color: Colors.black54, blurRadius: 6)],
-                        ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  _s.streamerName,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: _font(compact ? 14.5 : 15.5, FontWeight.w700, shadow: true),
+                                ),
+                              ),
+                              if (_s.isVerified) ...[
+                                const SizedBox(width: 4),
+                                const Icon(Icons.verified_rounded, color: AppColors.primaryYellow, size: 15),
+                              ],
+                            ],
+                          ),
+                          if (username.isNotEmpty)
+                            Text(
+                              '@$username',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: _font(12, FontWeight.w500, color: const Color(0xD9FFFFFF), shadow: true),
+                            ),
+                        ],
                       ),
                     ),
-                    if (_s.isVerified) ...[
-                      const SizedBox(width: 5),
-                      const Icon(Icons.verified, color: AppColors.primaryYellow, size: 16),
-                    ],
                     if (!_isOwnPost && _authorId.isNotEmpty) ...[
                       const SizedBox(width: 10),
                       InstagramFollowButton(
@@ -480,17 +607,32 @@ class _ExploreReelCardState extends ConsumerState<ExploreReelCard> with SingleTi
                     ],
                   ],
                 ),
-                const SizedBox(height: 6),
-                Text(
-                  _s.subCategory,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 13.5,
-                    shadows: [Shadow(color: Colors.black54, blurRadius: 4)],
+                if (caption.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    caption,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: _font(13.5, FontWeight.w500, height: 1.35, shadow: true),
                   ),
-                ),
+                ],
+                if (post?.musicTitle != null && post!.musicTitle!.trim().isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      const Icon(Icons.music_note_rounded, color: AppColors.primaryYellow, size: 14),
+                      const SizedBox(width: 5),
+                      Flexible(
+                        child: Text(
+                          post.musicTitle!.trim(),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: _font(12, FontWeight.w600, color: const Color(0xE6FFFFFF), shadow: true),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ],
             ),
           ),
@@ -499,116 +641,145 @@ class _ExploreReelCardState extends ConsumerState<ExploreReelCard> with SingleTi
     );
   }
 
-  Widget _buildAvatar() {
+  Widget _buildAvatar({double radius = 22}) {
     final authorId = _authorId;
     final rel = authorId.isEmpty
         ? null
         : (ref.watch(followControllerProvider)[authorId] ??
-            ref
-                .read(followControllerProvider.notifier)
-                .getRelationship(
-                  authorId,
-                  defaultName: _s.streamerName,
-                  defaultAvatar: _s.avatarAssetPath ?? _s.avatarUrl ?? '',
-                  initialFollowing: _s.isFollowingAuthor,
-                ));
+              ref
+                  .read(followControllerProvider.notifier)
+                  .getRelationship(
+                    authorId,
+                    defaultName: _s.streamerName,
+                    defaultAvatar: _s.avatarAssetPath ?? _s.avatarUrl ?? '',
+                    initialFollowing: _s.isFollowingAuthor,
+                  ));
 
-    void onBadgeTap() {
-      if (rel == null || authorId.isEmpty) return;
-      final follow = ref.read(followControllerProvider.notifier);
-      if (rel.isNotFollowing) {
-        follow.sendFollowRequest(
-          authorId,
-          targetName: _s.streamerName,
-          targetAvatar: _s.avatarAssetPath ?? _s.avatarUrl ?? '',
-          onStatusNotify: (msg) => ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(SnackBar(content: Text(msg), duration: const Duration(seconds: 2))),
-        );
-      } else if (rel.isRequested) {
-        InstagramFollowActionsSheet.showRequestedSheet(
-          context,
-          relationship: rel,
-          streamerId: authorId,
-          onCancelRequest: () => follow.cancelFollowRequest(authorId),
-        );
-      } else {
-        InstagramFollowActionsSheet.show(context, relationship: rel, streamerId: authorId);
-      }
-    }
-
-    return Stack(
-      alignment: Alignment.bottomCenter,
-      clipBehavior: Clip.none,
-      children: [
-        GestureDetector(
-          onTap: authorId.isEmpty
-              ? null
-              : () => StreamerIdProfileSheet.show(
-                    context,
-                    stream: LiveStreamCardModel(
-                      id: _s.id,
-                      userId: authorId,
-                      streamerName: _s.streamerName,
-                      streamerBio: _s.subCategory,
-                      streamerAssetPath: _s.avatarAssetPath,
-                      streamerAvatarUrl: _s.avatarUrl,
-                      viewersCount: _s.viewersCount,
-                      diamondsCount: _s.diamondsCount,
-                      isFollowing: rel?.isFollowingOrMutual ?? _s.isFollowingAuthor,
-                      isVerified: _s.isVerified,
-                    ),
-                  ),
-          child: Container(
-            padding: const EdgeInsets.all(2.2),
-            decoration: const BoxDecoration(shape: BoxShape.circle, gradient: _ringGradient),
-            child: CustomAvatar(
-              radius: 22,
-              assetPath: _s.avatarAssetPath,
-              imageUrl: _s.avatarUrl,
-              fallbackText: _s.streamerName,
-            ),
-          ),
-        ),
-        if (!_isOwnPost && rel != null)
-          Positioned(
-            bottom: -7,
-            child: GestureDetector(
-              onTap: onBadgeTap,
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
-                width: 20,
-                height: 20,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: rel.isFollowingOrMutual
-                      ? const LinearGradient(colors: [Color(0xFF4CD964), Color(0xFF2E7D32)])
-                      : _likeGradient,
-                  border: Border.all(color: Colors.white, width: 1.5),
-                ),
-                child: Icon(
-                  rel.isFollowingOrMutual
-                      ? Icons.check_rounded
-                      : rel.isRequested
-                      ? Icons.schedule_rounded
-                      : Icons.add_rounded,
-                  color: Colors.white,
-                  size: 13,
-                ),
+    return GestureDetector(
+      onTap: authorId.isEmpty
+          ? null
+          : () => StreamerIdProfileSheet.show(
+              context,
+              stream: LiveStreamCardModel(
+                id: _s.id,
+                userId: authorId,
+                streamerName: _s.streamerName,
+                streamerBio: _s.subCategory,
+                streamerAssetPath: _s.avatarAssetPath,
+                streamerAvatarUrl: _s.avatarUrl,
+                viewersCount: _s.viewersCount,
+                diamondsCount: _s.diamondsCount,
+                isFollowing: rel?.isFollowingOrMutual ?? _s.isFollowingAuthor,
+                isVerified: _s.isVerified,
               ),
             ),
+      child: Container(
+        padding: const EdgeInsets.all(2),
+        decoration: const BoxDecoration(shape: BoxShape.circle, gradient: AppColors.vipGoldGradient),
+        child: Container(
+          padding: const EdgeInsets.all(1.5),
+          decoration: const BoxDecoration(shape: BoxShape.circle, color: Colors.black),
+          child: CustomAvatar(
+            radius: radius,
+            assetPath: _s.avatarAssetPath,
+            imageUrl: _s.avatarUrl,
+            fallbackText: _s.streamerName,
           ),
-      ],
+        ),
+      ),
     );
   }
 }
 
-const _ringGradient = SweepGradient(colors: [Color(0xFFFFD54F), Color(0xFFFF3B8D), Color(0xFF8E5BFF), Color(0xFFFFD54F)]);
-const _likeGradient = LinearGradient(
-  begin: Alignment.topLeft,
-  end: Alignment.bottomRight,
-  colors: [Color(0xFFFF6A88), Color(0xFFFF2D55), Color(0xFFE0115F)],
+TextStyle _font(
+  double size,
+  FontWeight weight, {
+  Color color = Colors.white,
+  double? height,
+  bool shadow = false,
+}) => GoogleFonts.plusJakartaSans(
+  color: color,
+  fontSize: size,
+  fontWeight: weight,
+  height: height,
+  shadows: shadow ? const [Shadow(color: Color(0x99000000), blurRadius: 8)] : null,
 );
+
+class _ReelOption {
+  final String id;
+  final IconData icon;
+  final String label;
+  final bool destructive;
+
+  const _ReelOption(this.id, this.icon, this.label, {this.destructive = false});
+}
+
+/// Bottom sheet behind the ⋯ button. Delete lives here (with a confirmation) so it can't be
+/// tapped by accident while watching.
+class _ReelOptionsSheet extends StatelessWidget {
+  final List<_ReelOption> options;
+
+  const _ReelOptionsSheet({required this.options});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
+      child: Material(
+        color: const Color(0xFF16161C),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(24),
+          side: BorderSide(color: Colors.white.withValues(alpha: 0.08)),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(8, 10, 8, 8),
+          child: SafeArea(
+            top: false,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 38,
+                  height: 4,
+                  margin: const EdgeInsets.only(bottom: 10),
+                  decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(2)),
+                ),
+                for (final option in options)
+                  ListTile(
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    leading: Icon(
+                      option.icon,
+                      color: option.destructive ? const Color(0xFFFF6B6B) : AppColors.primaryYellow,
+                    ),
+                    title: Text(
+                      option.label,
+                      style: _font(
+                        15,
+                        FontWeight.w600,
+                        color: option.destructive ? const Color(0xFFFF6B6B) : Colors.white,
+                      ),
+                    ),
+                    onTap: () => Navigator.of(context).pop(option.id),
+                  ),
+                const Divider(color: Colors.white12, height: 12),
+                ListTile(
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  title: Center(
+                    child: Text('Cancel', style: _font(15, FontWeight.w600, color: const Color(0xFFB0B0B8))),
+                  ),
+                  onTap: () => Navigator.of(context).pop(),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+const _likeColor = AppColors.accentPink;
 
 /// Frosted-glass round button with an optional count under it; springs while pressed.
 class _GlassAction extends StatefulWidget {
@@ -618,7 +789,6 @@ class _GlassAction extends StatefulWidget {
   final VoidCallback onTap;
   final String? count;
   final bool highlighted;
-  final bool flipIcon;
   final double iconTurn;
 
   const _GlassAction({
@@ -628,7 +798,6 @@ class _GlassAction extends StatefulWidget {
     required this.onTap,
     this.count,
     this.highlighted = false,
-    this.flipIcon = false,
     this.iconTurn = 0,
   });
 
@@ -642,8 +811,8 @@ class _GlassActionState extends State<_GlassAction> {
   @override
   Widget build(BuildContext context) {
     final s = widget.size;
-    Widget icon = Icon(widget.icon, color: Colors.white, size: s * 0.5);
-    if (widget.flipIcon) icon = Transform.flip(flipX: true, child: icon);
+    final on = widget.highlighted;
+    Widget icon = Icon(widget.icon, color: on ? _likeColor : Colors.white, size: s * 0.5);
     if (widget.iconTurn != 0) icon = Transform.rotate(angle: widget.iconTurn, child: icon);
 
     return Semantics(
@@ -659,42 +828,44 @@ class _GlassActionState extends State<_GlassAction> {
           mainAxisSize: MainAxisSize.min,
           children: [
             AnimatedScale(
-              scale: _pressed ? 0.86 : 1,
+              scale: _pressed ? 0.88 : 1,
               duration: const Duration(milliseconds: 110),
-              child: ClipOval(
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 220),
-                    width: s,
-                    height: s,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: widget.highlighted
-                          ? _likeGradient
-                          : LinearGradient(
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                              colors: [Colors.white.withValues(alpha: 0.26), Colors.white.withValues(alpha: 0.08)],
-                            ),
-                      border: Border.all(color: Colors.white.withValues(alpha: widget.highlighted ? 0.6 : 0.28)),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  boxShadow: [
+                    BoxShadow(
+                      color: on ? _likeColor.withValues(alpha: 0.35) : const Color(0x55000000),
+                      blurRadius: on ? 16 : 10,
                     ),
-                    child: Center(child: icon),
+                  ],
+                ),
+                child: ClipOval(
+                  child: BackdropFilter(
+                    filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 220),
+                      width: s,
+                      height: s,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: Colors.black.withValues(alpha: 0.28),
+                        border: Border.all(
+                          color: on
+                              ? _likeColor.withValues(alpha: 0.75)
+                              : AppColors.primaryYellow.withValues(alpha: 0.28),
+                          width: 1,
+                        ),
+                      ),
+                      child: Center(child: icon),
+                    ),
                   ),
                 ),
               ),
             ),
             if (widget.count != null) ...[
-              const SizedBox(height: 4),
-              Text(
-                widget.count!,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  shadows: [Shadow(color: Color(0x99000000), blurRadius: 8)],
-                ),
-              ),
+              const SizedBox(height: 5),
+              Text(widget.count!, style: _font(12, FontWeight.w700, shadow: true)),
             ],
           ],
         ),
@@ -717,7 +888,10 @@ class _SpinningDisc extends StatefulWidget {
 }
 
 class _SpinningDiscState extends State<_SpinningDisc> with SingleTickerProviderStateMixin {
-  late final AnimationController _spin = AnimationController(vsync: this, duration: const Duration(seconds: 5));
+  late final AnimationController _spin = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 5),
+  );
 
   @override
   void initState() {
@@ -752,11 +926,22 @@ class _SpinningDiscState extends State<_SpinningDisc> with SingleTickerProviderS
         decoration: const BoxDecoration(
           shape: BoxShape.circle,
           gradient: SweepGradient(
-            colors: [Color(0xFF1B1B1F), Color(0xFF3A3A42), Color(0xFF1B1B1F), Color(0xFF3A3A42), Color(0xFF1B1B1F)],
+            colors: [
+              Color(0xFF1B1B1F),
+              Color(0xFF3A3A42),
+              Color(0xFF1B1B1F),
+              Color(0xFF3A3A42),
+              Color(0xFF1B1B1F),
+            ],
           ),
           boxShadow: [BoxShadow(color: Color(0x88000000), blurRadius: 8)],
+          border: Border.fromBorderSide(BorderSide(color: Color(0x66FFD600), width: 1)),
         ),
-        child: CustomAvatar(radius: widget.size * 0.3, assetPath: widget.assetPath, imageUrl: widget.imageUrl),
+        child: CustomAvatar(
+          radius: widget.size * 0.3,
+          assetPath: widget.assetPath,
+          imageUrl: widget.imageUrl,
+        ),
       ),
     );
   }

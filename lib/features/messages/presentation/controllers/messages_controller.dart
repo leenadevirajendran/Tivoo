@@ -80,8 +80,12 @@ class MessagesController extends StateNotifier<MessagesState> {
       path: '/ws/dm',
       token: token,
       onEvent: (event, data) {
-        if (event == 'dm.message' && data is Map<String, dynamic>) {
-          final peerId = data['senderId']?.toString() ?? '';
+        // The server's event is `dm_message` (see backend/docs/events.md). It is also sent to the
+        // sender, so the other person is whichever side isn't me.
+        if (event == 'dm_message' && data is Map<String, dynamic>) {
+          final myId = _ref?.read(authControllerProvider).currentUser?.id ?? '';
+          final senderId = data['senderId']?.toString() ?? '';
+          final peerId = senderId == myId ? data['recipientId']?.toString() ?? '' : senderId;
           if (peerId.isNotEmpty) {
             fetchThreadMessages(peerId);
             fetchConversations();
@@ -169,32 +173,10 @@ class MessagesController extends StateNotifier<MessagesState> {
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
         if (data is Map<String, dynamic> && data['messages'] is List) {
-          final messages = (data['messages'] as List).map((m) {
-            final senderId = m['senderId']?.toString() ?? '';
-            final isMe = (senderId == myUserId);
-            final isRead = m['isRead'] == true;
-            final typeStr = m['messageType']?.toString() ?? 'text';
-            final type = typeStr == 'heart'
-                ? MessageType.heart
-                : (typeStr == 'image' ? MessageType.image : MessageType.text);
-
-            String avatar = m['senderAvatar']?.toString() ?? '';
-            if (avatar.startsWith('/')) avatar = '${ApiConfig.baseUrl}$avatar';
-
-            return ChatMessage(
-              id: m['id']?.toString() ?? '',
-              conversationId: m['conversationId']?.toString() ?? peerId,
-              senderId: senderId,
-              senderName: m['senderName']?.toString() ?? (isMe ? 'You' : 'User'),
-              senderAvatar: avatar,
-              text: m['content']?.toString() ?? '',
-              timestamp: DateTime.tryParse(m['createdAt']?.toString() ?? '') ?? DateTime.now(),
-              isMe: isMe,
-              status: isRead ? MessageStatus.read : MessageStatus.delivered,
-              type: type,
-              mediaPath: m['mediaUrl']?.toString(),
-            );
-          }).toList();
+          final messages = (data['messages'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map((m) => _parseMessage(m, myUserId: myUserId, peerId: peerId))
+              .toList();
 
           final currentMap = Map<String, List<ChatMessage>>.from(state.threadMessages);
           currentMap[peerId] = messages;
@@ -202,6 +184,76 @@ class MessagesController extends StateNotifier<MessagesState> {
         }
       }
     } catch (_) {}
+  }
+
+  static ChatMessage _parseMessage(
+    Map<String, dynamic> m, {
+    required String myUserId,
+    required String peerId,
+  }) {
+    final senderId = m['senderId']?.toString() ?? '';
+    final isMe = senderId == myUserId;
+    final type = switch (m['messageType']?.toString()) {
+      'heart' => MessageType.heart,
+      'image' => MessageType.image,
+      'reel' => MessageType.reel,
+      _ => MessageType.text,
+    };
+
+    String avatar = m['senderAvatar']?.toString() ?? '';
+    if (avatar.startsWith('/')) avatar = '${ApiConfig.baseUrl}$avatar';
+
+    return ChatMessage(
+      id: m['id']?.toString() ?? '',
+      conversationId: m['conversationId']?.toString() ?? peerId,
+      senderId: senderId,
+      senderName: m['senderName']?.toString() ?? (isMe ? 'You' : 'User'),
+      senderAvatar: avatar,
+      text: m['content']?.toString() ?? '',
+      timestamp: DateTime.tryParse(m['createdAt']?.toString() ?? '') ?? DateTime.now(),
+      isMe: isMe,
+      status: m['isRead'] == true ? MessageStatus.read : MessageStatus.delivered,
+      type: type,
+      mediaPath: type == MessageType.reel ? null : m['mediaUrl']?.toString(),
+      reel: type == MessageType.reel ? SharedReel.fromJson(m['reel'], baseUrl: ApiConfig.baseUrl) : null,
+    );
+  }
+
+  /// Sends a reel to [peerId] as a direct message. Returns null on success, or a message to show.
+  Future<String?> sendReel({required String peerId, required String videoId}) async {
+    String? token = _ref?.read(authControllerProvider).accessToken;
+    if (token == null || token.isEmpty) token = await SessionStorage.getAccessToken();
+    if (token == null || token.isEmpty) return 'Please log in to send reels.';
+
+    try {
+      final res = await TivooHttpClient.instance.post(
+        Uri.parse('${ApiConfig.baseUrl}/api/dm/with/${Uri.encodeComponent(peerId)}/messages'),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+        body: jsonEncode({'messageType': 'reel', 'videoId': videoId}),
+      ).timeout(const Duration(seconds: 15));
+
+      final body = res.body.isEmpty ? null : jsonDecode(res.body);
+      if (res.statusCode != 201 || body is! Map<String, dynamic>) {
+        final error = body is Map<String, dynamic> ? body['error'] ?? body['detail'] : null;
+        return error is String && error.isNotEmpty ? error : 'Could not send. Please try again.';
+      }
+
+      final myId = _ref?.read(authControllerProvider).currentUser?.id ?? '';
+      final sent = _parseMessage(body, myUserId: myId, peerId: peerId);
+      state = state.copyWith(
+        threadMessages: {
+          ...state.threadMessages,
+          peerId: [...?state.threadMessages[peerId], sent],
+        },
+      );
+      unawaited(fetchConversations());
+      return null;
+    } catch (_) {
+      return 'Unable to reach server. Please check your internet connection.';
+    }
   }
 
   /// Sets search filter in inbox.

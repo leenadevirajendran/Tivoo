@@ -121,6 +121,7 @@ class RemotePostsRepository implements PostsRepository {
     String? category,
     String? query,
     String? token,
+    String? seed,
   }) async {
     final effectiveToken = await _resolveToken(token);
     if (feedType == 'following' && (effectiveToken == null || effectiveToken.isEmpty)) {
@@ -134,6 +135,7 @@ class RemotePostsRepository implements PostsRepository {
       if (category != null && category.trim().isNotEmpty && category.trim().toLowerCase() != 'all')
         'category': category.trim(),
       if (query != null && query.trim().isNotEmpty) 'q': query.trim(),
+      if (seed != null && seed.isNotEmpty && feedType != 'following') 'seed': seed,
     };
     final res = await _authorized(
       effectiveToken,
@@ -147,6 +149,20 @@ class RemotePostsRepository implements PostsRepository {
     final body = jsonDecode(res.body) as Map<String, dynamic>;
     final list = (body['videos'] as List<dynamic>?) ?? const [];
     return list.whereType<Map<String, dynamic>>().map(_parse).toList();
+  }
+
+  @override
+  Future<VideoPost> fetchVideo(String videoId, {String? token}) async {
+    final effectiveToken = await _resolveToken(token);
+    final res = await _authorized(
+      effectiveToken,
+      (t) => _client
+          .get(_uri('/api/videos/${Uri.encodeComponent(videoId)}'), headers: _headers(t))
+          .timeout(const Duration(seconds: 15)),
+      allowAnonymous: true,
+    );
+    if (res.statusCode != 200) _fail(res);
+    return _parse(jsonDecode(res.body) as Map<String, dynamic>);
   }
 
   @override

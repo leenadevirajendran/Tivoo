@@ -9,7 +9,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:tivoo/core/config/api_config.dart';
 import 'package:tivoo/features/explore/data/video_processor.dart';
 import 'package:tivoo/features/explore/presentation/controllers/posts_controller.dart';
-import 'package:tivoo/features/home/presentation/controllers/home_controller.dart';
+import 'package:tivoo/core/widgets/tivoo_toast.dart';
 import 'package:tivoo/features/profile/data/local_drafts_repository.dart';
 import 'package:tivoo/features/video_creator/presentation/screens/video_camera_screen.dart';
 import 'package:tivoo/features/video_creator/presentation/widgets/cover_picker_dialog.dart';
@@ -131,8 +131,8 @@ class _UploadVideoSheetState extends ConsumerState<UploadVideoSheet> {
   Future<void> _post() async {
     final file = _file;
     if (file == null || _uploading) return;
-    final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
+    final toastContext = navigator.context;
     setState(() {
       _uploading = true;
       _progress = 0;
@@ -154,19 +154,14 @@ class _UploadVideoSheetState extends ConsumerState<UploadVideoSheet> {
             },
           );
       if (mounted) navigator.pop();
-      messenger.showSnackBar(
-        SnackBar(
-          content: const Text('Video posted to your profile & Explore 🎉'),
-          backgroundColor: const Color(0xFF1F293D),
-          behavior: SnackBarBehavior.floating,
-          duration: const Duration(seconds: 2),
-          action: SnackBarAction(
-            label: 'VIEW',
-            textColor: _gold,
-            onPressed: () => ref.read(bottomNavIndexProvider.notifier).state = 3,
-          ),
-        ),
-      );
+      // Explore scrolls to the new reel by itself, so no "View" button is needed.
+      if (toastContext.mounted) {
+        TivooToast.show(
+          toastContext,
+          title: 'Your reel is live',
+          message: 'Posted to Explore and your profile.',
+        );
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() {

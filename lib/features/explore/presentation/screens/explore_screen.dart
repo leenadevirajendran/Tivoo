@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:google_fonts/google_fonts.dart';
 
 import '../../../../core/services/reel_video_manager.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -157,6 +158,15 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> with WidgetsBindi
       }
     });
 
+    // After you post, your reel is put first: show it right away.
+    ref.listen<PostsState>(postsControllerProvider, (prev, next) {
+      if (!mounted || next.posts.isEmpty) return;
+      final first = next.posts.first;
+      final wasFirst = prev != null && prev.posts.isNotEmpty && prev.posts.first.id == first.id;
+      final isNewOwnPost = next.isMine(first) && !(prev?.posts.any((p) => p.id == first.id) ?? true);
+      if (!wasFirst && isNewOwnPost) _jumpToTop();
+    });
+
     ref.listen<List<ExploreStreamModel>>(exploreStreamsProvider, (prev, next) {
       if (!mounted) return;
       if (next.isNotEmpty && _currentPage >= next.length) {
@@ -192,10 +202,15 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> with WidgetsBindi
                   onBack: canPop ? () => Navigator.of(context).pop() : null,
                   searchQuery: searchQuery,
                   onSearchChanged: _onSearchChanged,
-                  onUpload: () => UploadVideoSheet.show(context),
-                  onRefresh: _manualRefresh,
                 ),
               ),
+              if (postsState.newReelsCount > 0 && feed.isNotEmpty)
+                Positioned(
+                  top: mq.padding.top + 62,
+                  left: 0,
+                  right: 0,
+                  child: Center(child: _NewReelsButton(onTap: _manualRefresh)),
+                ),
             ],
           ),
         ),
@@ -257,20 +272,65 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> with WidgetsBindi
       );
     }
 
+    // Pull down on the first reel to load a freshly mixed feed, newest reels first.
     return RefreshIndicator(
       color: AppColors.primaryYellow,
-      backgroundColor: const Color(0xFF141824),
+      backgroundColor: const Color(0xFF16161C),
+      edgeOffset: MediaQuery.of(context).padding.top + 52,
       onRefresh: _manualRefresh,
       child: PageView.builder(
         controller: _pages,
         scrollDirection: Axis.vertical,
-        physics: const BouncingScrollPhysics(parent: PageScrollPhysics()),
+        // Clamping (not bouncing) so the pull reaches the refresh indicator on Android too, and
+        // always scrollable so a single reel can still be pulled.
+        physics: const AlwaysScrollableScrollPhysics(parent: ClampingScrollPhysics()),
         itemCount: feed.length,
         onPageChanged: (index) => _onPageSettled(index, feed),
         itemBuilder: (context, index) => ExploreReelCard(
           key: ValueKey(feed[index].id),
           stream: feed[index],
           isActive: isVisibleTab && index == safeCurrent,
+        ),
+      ),
+    );
+  }
+}
+
+/// "New reels" button shown when a background check found reels that aren't on screen yet.
+class _NewReelsButton extends StatelessWidget {
+  final VoidCallback onTap;
+
+  const _NewReelsButton({required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: 'Show new reels',
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          decoration: BoxDecoration(
+            gradient: AppColors.vipGoldGradient,
+            borderRadius: BorderRadius.circular(20),
+            boxShadow: const [BoxShadow(color: Color(0x66000000), blurRadius: 14, offset: Offset(0, 4))],
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.arrow_upward_rounded, size: 16, color: Color(0xFF1A1400)),
+              const SizedBox(width: 6),
+              Text(
+                'New reels',
+                style: GoogleFonts.plusJakartaSans(
+                  color: const Color(0xFF1A1400),
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

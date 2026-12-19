@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/theme/luxe_theme.dart';
 import '../../../../core/widgets/custom_avatar.dart';
+import '../../../../core/widgets/tivoo_toast.dart';
 import '../../../explore/presentation/controllers/posts_controller.dart';
 import '../../../home/presentation/controllers/home_controller.dart';
 import '../../../profile/domain/models/user_profile_model.dart';
@@ -289,24 +290,10 @@ class _PostVideoScreenState extends ConsumerState<PostVideoScreen> {
       // Switch to Explore or Profile feed
       ref.read(bottomNavIndexProvider.notifier).state = 0;
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Row(
-            children: [
-              const Icon(Icons.check_circle_rounded, color: Color(0xFF00E676), size: 20),
-              const SizedBox(width: 10),
-              const Expanded(
-                child: Text(
-                  'Video posted to Explore & your profile! 🎉',
-                  style: TextStyle(fontWeight: FontWeight.bold),
-                ),
-              ),
-            ],
-          ),
-          backgroundColor: const Color(0xFF1B1638),
-          behavior: SnackBarBehavior.floating,
-          duration: const Duration(seconds: 3),
-        ),
+      TivooToast.show(
+        context,
+        title: 'Your reel is live',
+        message: 'Posted to Explore and your profile.',
       );
     } catch (e) {
       if (!mounted) return;

@@ -51,7 +51,12 @@ class _Repo implements PostsRepository {
     String? category,
     String? query,
     String? token,
+    String? seed,
   }) async => List.of(feed);
+
+  @override
+  Future<VideoPost> fetchVideo(String videoId, {String? token}) async =>
+      feed.firstWhere((p) => p.id == videoId);
 
   @override
   Future<List<PostComment>> fetchComments(
@@ -182,7 +187,7 @@ void main() {
     });
   });
 
-  test('background sync keeps reel order, updates counts and appends new reels', () async {
+  test('background sync keeps reel order, updates counts and only counts new reels', () async {
     VideoPost post(String id, {int likes = 0}) => VideoPost.fromJson(_videoJson(id, likes: likes));
     final repo = _Repo()..feed = [post('a'), post('b'), post('c')];
     final container = ProviderContainer(
@@ -196,12 +201,16 @@ void main() {
     repo.feed = [post('new'), post('c'), post('a', likes: 5)];
     await controller.refresh(silent: true);
 
-    final posts = container.read(postsControllerProvider).posts;
-    expect(posts.map((p) => p.id), ['a', 'b', 'c', 'new']);
-    expect(posts.first.likes, 5);
+    // The reel being watched never jumps: new reels wait behind the "New reels" button.
+    final synced = container.read(postsControllerProvider);
+    expect(synced.posts.map((p) => p.id), ['a', 'b', 'c']);
+    expect(synced.posts.first.likes, 5);
+    expect(synced.newReelsCount, 1);
 
     await controller.refresh();
-    expect(container.read(postsControllerProvider).posts.map((p) => p.id), ['new', 'c', 'a']);
+    final refreshed = container.read(postsControllerProvider);
+    expect(refreshed.posts.map((p) => p.id), ['new', 'c', 'a']);
+    expect(refreshed.newReelsCount, 0);
   });
 
   group('comments', () {

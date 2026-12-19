@@ -10,6 +10,10 @@ import '../constants/app_assets.dart';
 import '../services/session_storage.dart';
 import '../theme/luxe_theme.dart';
 import 'custom_avatar.dart';
+import 'tivoo_toast.dart';
+
+/// Sends the shared item to one user. Returns null on success, or a message to show.
+typedef ShareToUser = Future<String?> Function(String userId);
 
 /// Unified Instagram-style Share Bottom Sheet for Tivoo.
 /// Used across Live Stream, PK Battle, Chat Room, Explore Reels, and Profile.
@@ -28,6 +32,9 @@ class TivooShareSheet extends StatefulWidget {
   final bool allowDownload;
   final String? videoAuthor;
 
+  /// Sends the item to a person from the list. Without it, [shareText] is sent as a message.
+  final ShareToUser? onSendToUser;
+
   const TivooShareSheet({
     super.key,
     required this.title,
@@ -37,6 +44,7 @@ class TivooShareSheet extends StatefulWidget {
     this.canDownload = false,
     this.allowDownload = true,
     this.videoAuthor,
+    this.onSendToUser,
   });
 
   static Future<void> show(
@@ -48,6 +56,7 @@ class TivooShareSheet extends StatefulWidget {
     bool canDownload = false,
     bool allowDownload = true,
     String? videoAuthor,
+    ShareToUser? onSendToUser,
   }) {
     HapticFeedback.lightImpact();
     return showModalBottomSheet<void>(
@@ -62,6 +71,7 @@ class TivooShareSheet extends StatefulWidget {
         canDownload: canDownload,
         allowDownload: allowDownload,
         videoAuthor: videoAuthor,
+        onSendToUser: onSendToUser,
       ),
     );
   }
@@ -89,6 +99,7 @@ class _ShareFollower {
 class _TivooShareSheetState extends State<TivooShareSheet> {
   final TextEditingController _searchController = TextEditingController();
   final Set<String> _sentFollowerIds = {};
+  final Set<String> _sendingIds = {};
   List<_ShareFollower> _allFollowers = const [];
   String _searchQuery = '';
   bool _showAllFollowers = false;
@@ -120,24 +131,28 @@ class _TivooShareSheetState extends State<TivooShareSheet> {
       }
       if (userId == null || userId.isEmpty) return;
 
-      final res = await http
-          .get(
-            Uri.parse('${ApiConfig.baseUrl}/api/follows/$userId/followers'),
-            headers: {
-              'Content-Type': 'application/json',
-              if (token != null && token.isNotEmpty)
-                'Authorization': 'Bearer $token',
-            },
-          )
-          .timeout(const Duration(seconds: 10));
-
-      if (res.statusCode == 200 && mounted) {
+      // People you follow first, then your followers, each person once.
+      final items = <Map<String, dynamic>>[];
+      for (final list in ['following', 'followers']) {
+        final res = await http
+            .get(
+              Uri.parse('${ApiConfig.baseUrl}/api/follows/$userId/$list'),
+              headers: {
+                'Content-Type': 'application/json',
+                if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+              },
+            )
+            .timeout(const Duration(seconds: 10));
+        if (res.statusCode != 200) continue;
         final decoded = jsonDecode(res.body);
-        final items = (decoded is Map<String, dynamic> ? decoded['items'] : null)
-            as List<dynamic>?;
-        if (items == null) return;
+        final rows = decoded is Map<String, dynamic> ? decoded['items'] : null;
+        if (rows is List) items.addAll(rows.whereType<Map<String, dynamic>>());
+      }
+
+      if (mounted) {
+        final seen = <String>{};
         setState(() {
-          _allFollowers = items.whereType<Map<String, dynamic>>().map((item) {
+          _allFollowers = items.map((item) {
             final fullName = item['userFullName']?.toString().trim() ?? '';
             final handle = item['userName']?.toString().trim() ?? 'user';
             return _ShareFollower(
@@ -147,7 +162,7 @@ class _TivooShareSheetState extends State<TivooShareSheet> {
               avatar: item['userAvatar']?.toString() ?? '',
               isOnline: false,
             );
-          }).where((f) => f.id.isNotEmpty).toList();
+          }).where((f) => f.id.isNotEmpty && f.id != userId && seen.add(f.id)).toList();
         });
       }
     } catch (_) {}
@@ -167,23 +182,95 @@ class _TivooShareSheetState extends State<TivooShareSheet> {
     }).toList();
   }
 
-  void _sendToFollower(_ShareFollower follower) {
-    HapticFeedback.mediumImpact();
+  Future<void> _sendToFollower(_ShareFollower follower) async {
+    if (_sendingIds.contains(follower.id) || _sentFollowerIds.contains(follower.id)) return;
+    HapticFeedback.lightImpact();
+    setState(() => _sendingIds.add(follower.id));
+    final send = widget.onSendToUser ?? _sendLinkAsMessage;
+    final error = await send(follower.id);
+    if (!mounted) return;
     setState(() {
-      _sentFollowerIds.add(follower.id);
+      _sendingIds.remove(follower.id);
+      if (error == null) _sentFollowerIds.add(follower.id);
     });
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Row(
-          children: [
-            const Icon(Icons.check_circle_rounded, color: Color(0xFF00E676), size: 18),
-            const SizedBox(width: 8),
-            Text('Sent to ${follower.name}\'s messages ✉️'),
-          ],
+    if (error == null) {
+      HapticFeedback.mediumImpact();
+    } else {
+      TivooToast.show(context, title: 'Not sent to ${follower.name}', message: error, isError: true);
+    }
+  }
+
+  /// Default for items without their own sender: the share text goes as a normal message.
+  Future<String?> _sendLinkAsMessage(String userId) async {
+    String? token;
+    try {
+      token = ProviderScope.containerOf(context, listen: false).read(authControllerProvider).accessToken;
+    } catch (_) {}
+    token ??= await SessionStorage.getAccessToken();
+    if (token == null || token.isEmpty) return 'Please log in to send messages.';
+    try {
+      final res = await http
+          .post(
+            Uri.parse('${ApiConfig.baseUrl}/api/dm/with/${Uri.encodeComponent(userId)}/messages'),
+            headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer $token'},
+            body: jsonEncode({'messageType': 'text', 'content': widget.shareText}),
+          )
+          .timeout(const Duration(seconds: 15));
+      if (res.statusCode == 201) return null;
+      final body = res.body.isEmpty ? null : jsonDecode(res.body);
+      final error = body is Map<String, dynamic> ? body['error'] : null;
+      return error is String && error.isNotEmpty ? error : 'Could not send. Please try again.';
+    } catch (_) {
+      return 'Unable to reach server. Please check your internet connection.';
+    }
+  }
+
+  Widget _sendButton(_ShareFollower follower, {required bool compact}) {
+    final isSent = _sentFollowerIds.contains(follower.id);
+    final isSending = _sendingIds.contains(follower.id);
+    final fontSize = compact ? 11.0 : 12.0;
+    return GestureDetector(
+      onTap: isSent || isSending ? null : () => _sendToFollower(follower),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        width: compact ? double.infinity : null,
+        height: compact ? 26 : 30,
+        padding: EdgeInsets.symmetric(horizontal: compact ? 0 : 16),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(15),
+          gradient: isSent ? null : LuxeColors.goldGradient,
+          color: isSent ? Colors.white.withValues(alpha: 0.10) : null,
+          border: isSent ? Border.all(color: Colors.white24, width: 0.8) : null,
         ),
-        backgroundColor: const Color(0xFF1B1638),
-        behavior: SnackBarBehavior.floating,
-        duration: const Duration(seconds: 2),
+        child: Center(
+          child: isSending
+              ? const SizedBox(
+                  width: 13,
+                  height: 13,
+                  child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF1F1500)),
+                )
+              : isSent
+                  ? Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.check_rounded, color: Color(0xFFFFD600), size: 13),
+                        const SizedBox(width: 3),
+                        Text(
+                          'Sent',
+                          style: TextStyle(color: Colors.white70, fontSize: fontSize, fontWeight: FontWeight.w700),
+                        ),
+                      ],
+                    )
+                  : Text(
+                      'Send',
+                      style: TextStyle(
+                        color: const Color(0xFF1F1500),
+                        fontSize: fontSize,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.2,
+                      ),
+                    ),
+        ),
       ),
     );
   }
@@ -399,7 +486,7 @@ class _TivooShareSheetState extends State<TivooShareSheet> {
                         style: const TextStyle(color: Colors.white, fontSize: 13),
                         cursorColor: const Color(0xFFFFD700),
                         decoration: const InputDecoration(
-                          hintText: 'Search followers...',
+                          hintText: 'Search people...',
                           hintStyle: TextStyle(color: Colors.white38, fontSize: 13),
                           border: InputBorder.none,
                           isDense: true,
@@ -422,7 +509,7 @@ class _TivooShareSheetState extends State<TivooShareSheet> {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text(
-                    _showAllFollowers ? 'All Followers (${followers.length})' : 'Send to Followers',
+                    _showAllFollowers ? 'Everyone (${followers.length})' : 'Send to',
                     style: const TextStyle(
                       color: Colors.white,
                       fontSize: 13.5,
@@ -440,7 +527,7 @@ class _TivooShareSheetState extends State<TivooShareSheet> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          _showAllFollowers ? 'Show less' : 'view all followers',
+                          _showAllFollowers ? 'Show less' : 'View all',
                           style: const TextStyle(
                             color: Color(0xFFFFD700),
                             fontSize: 12,
@@ -461,13 +548,13 @@ class _TivooShareSheetState extends State<TivooShareSheet> {
               ),
               const SizedBox(height: 12),
 
-              // Followers List (Horizontal Cards or Full Vertical List when 'view all followers' is selected)
+              // Followers List (Horizontal Cards or Full Vertical List when 'View all' is selected)
               if (followers.isEmpty)
                 Container(
                   padding: const EdgeInsets.symmetric(vertical: 18),
                   alignment: Alignment.center,
                   child: const Text(
-                    'No followers found',
+                    'Follow people to send them reels and links',
                     style: TextStyle(color: Colors.white38, fontSize: 12.5),
                   ),
                 )
@@ -559,48 +646,7 @@ class _TivooShareSheetState extends State<TivooShareSheet> {
                             ),
                             const SizedBox(width: 8),
                             // Send / Sent Button
-                            GestureDetector(
-                              onTap: isSent ? null : () => _sendToFollower(follower),
-                              child: AnimatedContainer(
-                                duration: const Duration(milliseconds: 200),
-                                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                                decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(16),
-                                  gradient: isSent
-                                      ? null
-                                      : const LinearGradient(colors: [Color(0xFF2979FF), Color(0xFF00E5FF)]),
-                                  color: isSent ? Colors.white.withValues(alpha: 0.12) : null,
-                                  border: isSent ? Border.all(color: Colors.white24, width: 0.8) : null,
-                                ),
-                                child: Center(
-                                  child: isSent
-                                      ? const Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Icon(Icons.check_rounded, color: Color(0xFF00E676), size: 14),
-                                            SizedBox(width: 3),
-                                            Text(
-                                              'Sent',
-                                              style: TextStyle(
-                                                color: Colors.white70,
-                                                fontSize: 11.5,
-                                                fontWeight: FontWeight.w700,
-                                              ),
-                                            ),
-                                          ],
-                                        )
-                                      : const Text(
-                                          'Send',
-                                          style: TextStyle(
-                                            color: Colors.white,
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.w800,
-                                            letterSpacing: 0.2,
-                                          ),
-                                        ),
-                                ),
-                              ),
-                            ),
+                            _sendButton(follower, compact: false),
                           ],
                         ),
                       );
@@ -673,53 +719,7 @@ class _TivooShareSheetState extends State<TivooShareSheet> {
                             ),
                             const SizedBox(height: 5),
                             // Send / Sent Button (Instagram style)
-                            GestureDetector(
-                              onTap: isSent ? null : () => _sendToFollower(follower),
-                              child: AnimatedContainer(
-                                duration: const Duration(milliseconds: 200),
-                                width: double.infinity,
-                                height: 26,
-                                decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(13),
-                                  gradient: isSent
-                                      ? null
-                                      : const LinearGradient(
-                                          colors: [Color(0xFF2979FF), Color(0xFF00E5FF)],
-                                        ),
-                                  color: isSent ? Colors.white.withValues(alpha: 0.12) : null,
-                                  border: isSent
-                                      ? Border.all(color: Colors.white24, width: 0.8)
-                                      : null,
-                                ),
-                                child: Center(
-                                  child: isSent
-                                      ? const Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Icon(Icons.check_rounded, color: Color(0xFF00E676), size: 12),
-                                            SizedBox(width: 2),
-                                            Text(
-                                              'Sent',
-                                              style: TextStyle(
-                                                color: Colors.white70,
-                                                fontSize: 10.5,
-                                                fontWeight: FontWeight.w700,
-                                              ),
-                                            ),
-                                          ],
-                                        )
-                                      : const Text(
-                                          'Send',
-                                          style: TextStyle(
-                                            color: Colors.white,
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.w800,
-                                            letterSpacing: 0.2,
-                                          ),
-                                        ),
-                                ),
-                              ),
-                            ),
+                            _sendButton(follower, compact: true),
                           ],
                         ),
                       );

@@ -23,6 +23,7 @@ class _FeedTestRepository implements PostsRepository {
   bool shouldFailLike = false;
   List<VideoPost> forYouPosts;
   final List<String> recordedViews = [];
+  final List<String?> seeds = [];
 
   _FeedTestRepository({List<VideoPost>? forYouPosts})
       : forYouPosts = forYouPosts ??
@@ -56,7 +57,9 @@ class _FeedTestRepository implements PostsRepository {
     String? category,
     String? query,
     String? token,
+    String? seed,
   }) async {
+    seeds.add(seed);
     if (shouldFail) {
       throw const HttpException('Network unreachable');
     }
@@ -69,6 +72,10 @@ class _FeedTestRepository implements PostsRepository {
             p.authorName.toLowerCase().contains(q))
         .toList();
   }
+
+  @override
+  Future<VideoPost> fetchVideo(String videoId, {String? token}) async =>
+      forYouPosts.firstWhere((p) => p.id == videoId);
 
   @override
   Future<Map<String, dynamic>> toggleLike(String videoId, {String? token}) async {
@@ -349,7 +356,7 @@ void main() {
       expect(repo.recordedViews, contains('vid_1'));
     });
 
-    testWidgets('tapping refresh icon loads updated server like count immediately', (tester) async {
+    testWidgets('pulling down on the first reel reloads it in a new order', (tester) async {
       final repo = _FeedTestRepository();
       await tester.pumpWidget(
         ProviderScope(
@@ -360,12 +367,70 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
       expect(find.text('4'), findsOneWidget);
+      expect(find.byTooltip('Refresh reels'), findsNothing);
+      expect(find.byTooltip('Upload reel'), findsNothing);
+      final seedsBefore = repo.seeds.whereType<String>().toSet();
 
       repo.forYouPosts[0] = repo.forYouPosts[0].copyWith(likes: 9);
-      await tester.tap(find.byTooltip('Refresh reels'));
+      await tester.fling(find.byType(PageView), const Offset(0, 500), 1500);
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.text('9'), findsOneWidget);
+      expect(repo.seeds.last, isNotNull);
+      expect(seedsBefore.contains(repo.seeds.last), isFalse);
+    });
+
+    testWidgets('delete is only in the ⋯ menu of your own reel', (tester) async {
+      final repo = _FeedTestRepository();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [postsRepositoryProvider.overrideWithValue(repo)],
+          child: const MaterialApp(home: ExploreScreen()),
+        ),
+      );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
-      expect(find.text('9'), findsOneWidget);
+
+      // Someone else's reel: no delete anywhere, "Not interested" hides it.
+      expect(find.byIcon(Icons.delete_outline_rounded), findsNothing);
+      await tester.tap(find.bySemanticsLabel('More options'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Delete reel'), findsNothing);
+      expect(find.text('Copy link'), findsOneWidget);
+      await tester.tap(find.text('Not interested'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Maya'), findsNothing);
+      await tester.pump(const Duration(seconds: 3));
+    });
+
+    testWidgets('own reel offers Delete in the ⋯ menu, behind a confirmation', (tester) async {
+      final repo = _FeedTestRepository();
+      repo.forYouPosts[0] = repo.forYouPosts[0].copyWith(authorId: 'device_test');
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [postsRepositoryProvider.overrideWithValue(repo)],
+          child: const MaterialApp(home: ExploreScreen()),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(find.byIcon(Icons.delete_outline_rounded), findsNothing);
+      await tester.tap(find.bySemanticsLabel('More options'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Not interested'), findsNothing);
+      await tester.tap(find.text('Delete reel'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Delete this reel?'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Maya'), findsOneWidget);
     });
   });
 

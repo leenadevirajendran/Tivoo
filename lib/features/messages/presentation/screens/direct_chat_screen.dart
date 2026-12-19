@@ -5,6 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../../core/theme/luxe_theme.dart';
 import '../../../../core/widgets/custom_avatar.dart';
+import '../../../../core/widgets/tivoo_toast.dart';
+import '../../../explore/presentation/controllers/posts_controller.dart';
+import '../../../explore/presentation/screens/video_post_viewer_screen.dart';
 import '../../../profile/presentation/controllers/follow_controller.dart';
 import '../../domain/models/chat_message.dart';
 import '../controllers/messages_controller.dart';
@@ -475,9 +478,179 @@ class _DirectChatScreenState extends ConsumerState<DirectChatScreen> {
     );
   }
 
+  Future<void> _openSharedReel(SharedReel reel) async {
+    final navigator = Navigator.of(context);
+    try {
+      final post = await ref.read(postsControllerProvider.notifier).findVideo(reel.videoId);
+      if (!mounted) return;
+      navigator.push(
+        MaterialPageRoute<void>(builder: (_) => VideoPostViewerScreen(posts: [post])),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      TivooToast.show(
+        context,
+        title: 'Reel unavailable',
+        message: PostsController.formatError(e),
+        isError: true,
+      );
+    }
+  }
+
+  Widget _buildReelBubble(ChatMessage msg) {
+    final reel = msg.reel;
+    final time =
+        '${msg.timestamp.hour.toString().padLeft(2, '0')}:${msg.timestamp.minute.toString().padLeft(2, '0')}';
+    const radius = BorderRadius.all(Radius.circular(18));
+
+    final Widget card;
+    if (reel == null) {
+      card = Container(
+        width: 210,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+        decoration: BoxDecoration(
+          color: LuxeColors.panel.withValues(alpha: 0.85),
+          borderRadius: radius,
+          border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+        ),
+        child: const Row(
+          children: [
+            Icon(Icons.videocam_off_outlined, color: Colors.white54, size: 20),
+            SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                'Reel unavailable',
+                style: TextStyle(color: Colors.white70, fontSize: 13.5, fontWeight: FontWeight.w600),
+              ),
+            ),
+          ],
+        ),
+      );
+    } else {
+      final thumb = reel.thumbnailUrl;
+      card = GestureDetector(
+        onTap: () => _openSharedReel(reel),
+        child: Container(
+          width: 210,
+          height: 300,
+          decoration: BoxDecoration(
+            borderRadius: radius,
+            color: const Color(0xFF111116),
+            border: Border.all(color: const Color(0x66FFD600), width: 1),
+            boxShadow: const [BoxShadow(color: Color(0x33FFD600), blurRadius: 14, offset: Offset(0, 4))],
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              if (thumb != null)
+                Image.network(
+                  thumb,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                ),
+              const DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Color(0x99000000), Colors.transparent, Colors.transparent, Color(0xE6000000)],
+                    stops: [0, 0.25, 0.55, 1],
+                  ),
+                ),
+              ),
+              Positioned(
+                top: 10,
+                left: 10,
+                right: 10,
+                child: Row(
+                  children: [
+                    CustomAvatar(
+                      radius: 13,
+                      imageUrl: reel.authorAvatar.isEmpty ? null : reel.authorAvatar,
+                      fallbackText: reel.authorName,
+                    ),
+                    const SizedBox(width: 7),
+                    Expanded(
+                      child: Text(
+                        reel.authorUsername.isEmpty ? reel.authorName : '@${reel.authorUsername}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Center(
+                child: Container(
+                  width: 48,
+                  height: 48,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: Colors.black.withValues(alpha: 0.45),
+                    border: Border.all(color: Colors.white.withValues(alpha: 0.7), width: 1.4),
+                  ),
+                  child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 30),
+                ),
+              ),
+              Positioned(
+                left: 12,
+                right: 12,
+                bottom: 10,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (reel.caption.isNotEmpty)
+                      Text(
+                        reel.caption,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: Colors.white, fontSize: 12.5, height: 1.3),
+                      ),
+                    const SizedBox(height: 6),
+                    const Row(
+                      children: [
+                        Icon(Icons.movie_filter_rounded, color: Color(0xFFFFD600), size: 14),
+                        SizedBox(width: 5),
+                        Text(
+                          'Reel',
+                          style: TextStyle(color: Color(0xFFFFD600), fontSize: 11.5, fontWeight: FontWeight.w700),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Align(
+      alignment: msg.isMe ? Alignment.centerRight : Alignment.centerLeft,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Column(
+          crossAxisAlignment: msg.isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            card,
+            const SizedBox(height: 4),
+            Text(time, style: const TextStyle(color: LuxeColors.textDim, fontSize: 10.5, fontWeight: FontWeight.w600)),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildMessageBubble(ChatMessage msg) {
     final isMe = msg.isMe;
     final isHeart = msg.type == MessageType.heart;
+
+    if (msg.type == MessageType.reel) return _buildReelBubble(msg);
 
     if (isHeart) {
       return Align(

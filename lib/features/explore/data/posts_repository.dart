@@ -11,6 +11,7 @@ import 'package:tivoo/features/explore/data/remote_posts_repository.dart';
 /// [RemotePostsRepository] talks to the Tivoo backend so every user sees them.
 abstract class PostsRepository {
   /// Paginated Explore feed ('for_you' or 'following'), with optional [category] and search [query].
+  /// [seed] mixes the For You order: use a new one per refresh and the same one for its pages.
   Future<List<VideoPost>> fetchFeed({
     String feedType = 'for_you',
     int page = 1,
@@ -18,7 +19,11 @@ abstract class PostsRepository {
     String? category,
     String? query,
     String? token,
+    String? seed,
   });
+
+  /// One reel by id, if the signed-in user may watch it (used to open reels shared in messages).
+  Future<VideoPost> fetchVideo(String videoId, {String? token});
 
   /// Uploads [video] (with optional [thumbnail] and metadata) and returns the created post.
   /// [onProgress] gets 0.0 – 1.0.

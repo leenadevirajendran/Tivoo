@@ -58,6 +58,7 @@ class _FakePostsRepository implements PostsRepository {
     String? category,
     String? query,
     String? token,
+    String? seed,
   }) async => List.of(_feed);
 
   @override
@@ -119,6 +120,10 @@ class _FakePostsRepository implements PostsRepository {
       list.removeWhere((c) => c.id == commentId || c.parentCommentId == commentId);
     }
   }
+
+  @override
+  Future<VideoPost> fetchVideo(String videoId, {String? token}) async =>
+      _feed.firstWhere((p) => p.id == videoId);
 
   @override
   Future<Map<String, dynamic>> toggleLike(String videoId, {String? token}) async =>
@@ -226,7 +231,7 @@ void main() {
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
-    await tester.tap(find.byIcon(Icons.mode_comment_outlined));
+    await tester.tap(find.byIcon(Icons.chat_bubble_outline_rounded));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
 
