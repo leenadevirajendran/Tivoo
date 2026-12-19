@@ -25,7 +25,6 @@ class ExploreScreen extends ConsumerStatefulWidget {
 class _ExploreScreenState extends ConsumerState<ExploreScreen> with WidgetsBindingObserver {
   final PageController _pages = PageController();
   final Set<String> _recordedViewIds = <String>{};
-  Timer? _searchDebounce;
   Timer? _liveSyncTimer;
   int _currentPage = 0;
 
@@ -76,7 +75,6 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> with WidgetsBindi
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _liveSyncTimer?.cancel();
-    _searchDebounce?.cancel();
     _pages.dispose();
     ReelVideoManager.instance.pauseAll();
     super.dispose();
@@ -116,17 +114,6 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> with WidgetsBindi
     if (_pages.hasClients) {
       _pages.jumpToPage(0);
     }
-  }
-
-  void _onSearchChanged(String raw) {
-    ref.read(exploreSearchProvider.notifier).state = raw;
-    _searchDebounce?.cancel();
-    _searchDebounce = Timer(const Duration(milliseconds: 350), () {
-      if (!mounted) return;
-      final q = raw.trim();
-      _jumpToTop();
-      ref.read(postsControllerProvider.notifier).refresh(query: q.isEmpty ? null : q);
-    });
   }
 
   Future<void> _manualRefresh() async {
@@ -180,7 +167,6 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> with WidgetsBindi
 
     final postsState = ref.watch(postsControllerProvider);
     final feed = ref.watch(exploreStreamsProvider);
-    final searchQuery = ref.watch(exploreSearchProvider);
     final safeCurrent = feed.isEmpty ? 0 : _currentPage.clamp(0, feed.length - 1);
     final canPop = Navigator.of(context).canPop();
     final mq = MediaQuery.of(context);
@@ -193,16 +179,12 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> with WidgetsBindi
           child: Stack(
             fit: StackFit.expand,
             children: [
-              _buildBody(postsState, feed, searchQuery, safeCurrent, isVisibleTab),
+              _buildBody(postsState, feed, safeCurrent, isVisibleTab),
               Positioned(
                 top: mq.padding.top + 6,
                 left: 0,
                 right: 0,
-                child: ExploreHeader(
-                  onBack: canPop ? () => Navigator.of(context).pop() : null,
-                  searchQuery: searchQuery,
-                  onSearchChanged: _onSearchChanged,
-                ),
+                child: ExploreHeader(onBack: canPop ? () => Navigator.of(context).pop() : null),
               ),
               if (postsState.newReelsCount > 0 && feed.isNotEmpty)
                 Positioned(
@@ -221,7 +203,6 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> with WidgetsBindi
   Widget _buildBody(
     PostsState postsState,
     List<ExploreStreamModel> feed,
-    String searchQuery,
     int safeCurrent,
     bool isVisibleTab,
   ) {
@@ -252,15 +233,6 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> with WidgetsBindi
     }
 
     if (feed.isEmpty) {
-      if (searchQuery.trim().isNotEmpty) {
-        return _FeedMessageState(
-          icon: Icons.search_off_rounded,
-          title: 'No reels match "${searchQuery.trim()}"',
-          message: 'Try another keyword, creator name, or hashtag.',
-          actionLabel: 'Clear search',
-          onAction: () => _onSearchChanged(''),
-        );
-      }
       return _FeedMessageState(
         icon: Icons.video_library_outlined,
         title: 'No reels yet',
@@ -286,10 +258,13 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> with WidgetsBindi
         physics: const AlwaysScrollableScrollPhysics(parent: ClampingScrollPhysics()),
         itemCount: feed.length,
         onPageChanged: (index) => _onPageSettled(index, feed),
-        itemBuilder: (context, index) => ExploreReelCard(
-          key: ValueKey(feed[index].id),
-          stream: feed[index],
-          isActive: isVisibleTab && index == safeCurrent,
+        // Each reel paints on its own layer, so swiping doesn't repaint the neighbours.
+        itemBuilder: (context, index) => RepaintBoundary(
+          child: ExploreReelCard(
+            key: ValueKey(feed[index].id),
+            stream: feed[index],
+            isActive: isVisibleTab && index == safeCurrent,
+          ),
         ),
       ),
     );

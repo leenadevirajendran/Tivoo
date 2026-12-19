@@ -479,13 +479,11 @@ class _DirectChatScreenState extends ConsumerState<DirectChatScreen> {
   }
 
   Future<void> _openSharedReel(SharedReel reel) async {
-    final navigator = Navigator.of(context);
     try {
       final post = await ref.read(postsControllerProvider.notifier).findVideo(reel.videoId);
       if (!mounted) return;
-      navigator.push(
-        MaterialPageRoute<void>(builder: (_) => VideoPostViewerScreen(posts: [post])),
-      );
+      // Frees the Reels video decoder first; older phones can only run one at a time.
+      await VideoPostViewerScreen.open(context, [post]);
     } catch (e) {
       if (!mounted) return;
       TivooToast.show(

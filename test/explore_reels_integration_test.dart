@@ -16,6 +16,7 @@ import 'package:tivoo/features/explore/domain/models/video_post.dart';
 import 'package:tivoo/features/explore/presentation/controllers/explore_controller.dart';
 import 'package:tivoo/features/explore/presentation/controllers/posts_controller.dart';
 import 'package:tivoo/features/explore/presentation/screens/explore_screen.dart';
+import 'package:tivoo/features/explore/presentation/screens/video_post_viewer_screen.dart';
 import 'package:tivoo/features/video_creator/presentation/widgets/cover_picker_dialog.dart';
 
 class _FeedTestRepository implements PostsRepository {
@@ -381,7 +382,7 @@ void main() {
       expect(seedsBefore.contains(repo.seeds.last), isFalse);
     });
 
-    testWidgets('delete is only in the ⋯ menu of your own reel', (tester) async {
+    testWidgets('Explore has no ⋯ menu, follow button, search or delete', (tester) async {
       final repo = _FeedTestRepository();
       await tester.pumpWidget(
         ProviderScope(
@@ -392,27 +393,26 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
 
-      // Someone else's reel: no delete anywhere, "Not interested" hides it.
+      expect(find.text('Maya'), findsOneWidget);
+      expect(find.bySemanticsLabel('More options'), findsNothing);
+      expect(find.byIcon(Icons.more_horiz_rounded), findsNothing);
+      expect(find.byIcon(Icons.search_rounded), findsNothing);
       expect(find.byIcon(Icons.delete_outline_rounded), findsNothing);
-      await tester.tap(find.bySemanticsLabel('More options'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 300));
-      expect(find.text('Delete reel'), findsNothing);
-      expect(find.text('Copy link'), findsOneWidget);
-      await tester.tap(find.text('Not interested'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 300));
-      expect(find.text('Maya'), findsNothing);
-      await tester.pump(const Duration(seconds: 3));
+      expect(find.text('Follow'), findsNothing);
     });
 
-    testWidgets('own reel offers Delete in the ⋯ menu, behind a confirmation', (tester) async {
+    testWidgets('profile viewer: Delete is in the ⋯ menu of your own reel, behind a confirmation',
+        (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
       final repo = _FeedTestRepository();
-      repo.forYouPosts[0] = repo.forYouPosts[0].copyWith(authorId: 'device_test');
+      final mine = repo.forYouPosts[0].copyWith(authorId: 'device_test');
+      repo.forYouPosts[0] = mine;
       await tester.pumpWidget(
         ProviderScope(
           overrides: [postsRepositoryProvider.overrideWithValue(repo)],
-          child: const MaterialApp(home: ExploreScreen()),
+          child: MaterialApp(home: VideoPostViewerScreen(posts: [mine])),
         ),
       );
       await tester.pump();
@@ -420,9 +420,10 @@ void main() {
 
       expect(find.byIcon(Icons.delete_outline_rounded), findsNothing);
       await tester.tap(find.bySemanticsLabel('More options'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 300));
-      expect(find.text('Not interested'), findsNothing);
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.text('Copy link'), findsOneWidget);
       await tester.tap(find.text('Delete reel'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
@@ -430,7 +431,28 @@ void main() {
       await tester.tap(find.text('Cancel'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
-      expect(find.text('Maya'), findsOneWidget);
+      expect(find.text('Delete this reel?'), findsNothing);
+    });
+
+    testWidgets('profile viewer: someone else\'s reel has no Delete', (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final repo = _FeedTestRepository();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [postsRepositoryProvider.overrideWithValue(repo)],
+          child: MaterialApp(home: VideoPostViewerScreen(posts: [repo.forYouPosts[0]])),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      await tester.tap(find.bySemanticsLabel('More options'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Share to…'), findsOneWidget);
+      expect(find.text('Delete reel'), findsNothing);
     });
   });
 

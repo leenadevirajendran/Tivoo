@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../../../../core/widgets/tivoo_toast.dart';
+import '../widgets/reel_actions.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:video_player/video_player.dart';
 
@@ -7,7 +9,6 @@ import 'package:tivoo/core/services/session_storage.dart';
 import 'package:tivoo/core/theme/luxe_theme.dart';
 import 'package:tivoo/core/utils/video_source.dart';
 import 'package:tivoo/core/widgets/custom_avatar.dart';
-import 'package:tivoo/core/widgets/tivoo_share_sheet.dart';
 import 'package:tivoo/features/auth/presentation/controllers/auth_controller.dart';
 import 'package:tivoo/features/explore/domain/models/video_post.dart';
 import 'package:tivoo/features/explore/presentation/controllers/comments_controller.dart';
@@ -46,30 +47,11 @@ class _VideoPostViewerScreenState extends ConsumerState<VideoPostViewerScreen> {
   }
 
   Future<void> _delete(VideoPost post) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF141927),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Text('Delete video?', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-        content: const Text(
-          'This video will be removed from your profile and Explore.',
-          style: TextStyle(color: Colors.white70),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel', style: TextStyle(color: Colors.white60))),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Delete', style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold)),
-          ),
-        ],
-      ),
-    );
-    if (ok != true || !mounted) return;
-    final messenger = ScaffoldMessenger.of(context);
+    if (!await confirmDeleteReel(context) || !mounted) return;
+    final toastContext = Navigator.of(context).context;
     try {
       await ref.read(postsControllerProvider.notifier).delete(post);
-      messenger.showSnackBar(const SnackBar(content: Text('Video deleted')));
+      if (toastContext.mounted) TivooToast.show(toastContext, title: 'Reel deleted');
       if (!mounted) return;
       if (_posts.length == 1) {
         Navigator.of(context).pop();
@@ -80,7 +62,14 @@ class _VideoPostViewerScreenState extends ConsumerState<VideoPostViewerScreen> {
         });
       }
     } catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text('Could not delete: $e')));
+      if (toastContext.mounted) {
+        TivooToast.show(
+          toastContext,
+          title: 'Could not delete reel',
+          message: PostsController.formatError(e),
+          isError: true,
+        );
+      }
     }
   }
 
@@ -179,9 +168,7 @@ class _PostPageState extends ConsumerState<_PostPage> {
         })
         .catchError((err) {
           debugPrint('VideoPostViewer: playback init error for $source: $err');
-          final alt = (source == widget.post.videoUrl)
-              ? widget.post.hlsUrl
-              : widget.post.videoUrl;
+          final alt = (source == widget.post.videoUrl) ? widget.post.hlsUrl : widget.post.videoUrl;
           if (!_triedMp4Fallback && alt != null && alt.isNotEmpty && source != alt) {
             _triedMp4Fallback = true;
             _c.removeListener(_onTick);
@@ -213,9 +200,7 @@ class _PostPageState extends ConsumerState<_PostPage> {
   void _onTick() {
     if (!mounted) return;
     if (_c.value.hasError && !_triedMp4Fallback) {
-      final alt = (_c.dataSource == widget.post.videoUrl)
-          ? widget.post.hlsUrl
-          : widget.post.videoUrl;
+      final alt = (_c.dataSource == widget.post.videoUrl) ? widget.post.hlsUrl : widget.post.videoUrl;
       if (alt != null && alt.isNotEmpty && alt != _c.dataSource) {
         _triedMp4Fallback = true;
         _c.removeListener(_onTick);
@@ -263,8 +248,7 @@ class _PostPageState extends ConsumerState<_PostPage> {
     });
 
     try {
-      final token =
-          ref.read(authControllerProvider).accessToken ?? await SessionStorage.getAccessToken();
+      final token = ref.read(authControllerProvider).accessToken ?? await SessionStorage.getAccessToken();
       final res = await ref.read(postsRepositoryProvider).toggleLike(widget.post.id, token: token);
       final serverLiked = res['isLiked'] ?? res['liked'];
       final serverLikes = res['likesCount'] ?? res['likes'];
@@ -276,11 +260,9 @@ class _PostPageState extends ConsumerState<_PostPage> {
           _likes = resolvedLikes;
         });
       }
-      ref.read(postsControllerProvider.notifier).applyLikeUpdate(
-            widget.post.id,
-            likes: resolvedLikes,
-            isLiked: resolvedLiked,
-          );
+      ref
+          .read(postsControllerProvider.notifier)
+          .applyLikeUpdate(widget.post.id, likes: resolvedLikes, isLiked: resolvedLiked);
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -288,10 +270,40 @@ class _PostPageState extends ConsumerState<_PostPage> {
           _likes = prevLikes;
         });
         final msg = e.toString().replaceFirst('HttpException: ', '');
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(msg.isEmpty ? 'Could not update like' : msg)),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(msg.isEmpty ? 'Could not update like' : msg)));
       }
+    }
+  }
+
+  void _share() {
+    final post = widget.post;
+    showReelShareSheet(
+      context,
+      ref,
+      videoId: post.id,
+      authorName: post.authorName.isNotEmpty ? post.authorName : '@${post.authorUsername}',
+      allowShare: post.allowShare,
+      allowDownloads: post.allowDownloads,
+      isMine: widget.isMine,
+    );
+  }
+
+  Future<void> _showOptions() async {
+    final action = await ReelOptionsSheet.show(context, [
+      const ReelOption('share', Icons.send_outlined, 'Share to…'),
+      const ReelOption('copy', Icons.link_rounded, 'Copy link'),
+      if (widget.isMine) const ReelOption('delete', Icons.delete_outline_rounded, 'Delete reel', destructive: true),
+    ]);
+    if (!mounted) return;
+    switch (action) {
+      case 'share':
+        _share();
+      case 'copy':
+        await copyReelLink(context, widget.post);
+      case 'delete':
+        widget.onDelete();
     }
   }
 
@@ -299,9 +311,7 @@ class _PostPageState extends ConsumerState<_PostPage> {
   Widget build(BuildContext context) {
     final post = widget.post;
     final commentsState = ref.watch(commentsProvider((post.id, false)));
-    final commentsCount = commentsState.comments.isNotEmpty
-        ? commentsState.comments.length
-        : post.commentsCount;
+    final commentsCount = commentsState.comments.isNotEmpty ? commentsState.comments.length : post.commentsCount;
     final value = _c.value;
     final mq = MediaQuery.of(context);
     final isSmall = mq.size.width < 360;
@@ -420,30 +430,14 @@ class _PostPageState extends ConsumerState<_PostPage> {
                     canModerateComments: widget.isMine,
                   ),
                 ),
+                _SideButton(icon: Icons.send_outlined, label: 'Share', onTap: _share),
+                // Delete lives behind ⋯ with a confirmation, so it can't be hit by accident.
                 _SideButton(
-                  icon: Icons.share_rounded,
-                  label: 'Share',
-                  onTap: () {
-                    if (!post.allowShare) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Creator disabled sharing for this video')),
-                      );
-                      return;
-                    }
-                    TivooShareSheet.show(
-                      context,
-                      title: 'Share Video',
-                      subtitle: '@${post.authorUsername}',
-                      shareUrl: isNetworkVideo(post.videoUrl) ? post.videoUrl : 'https://tivoo.app/video/${post.id}',
-                      shareText: 'Watch @${post.authorUsername} on Tivoo!',
-                      canDownload: true,
-                      allowDownload: post.allowDownloads,
-                      videoAuthor: post.authorUsername,
-                    );
-                  },
+                  icon: Icons.more_horiz_rounded,
+                  label: 'More',
+                  semantics: 'More options',
+                  onTap: _showOptions,
                 ),
-                if (widget.isMine)
-                  _SideButton(icon: Icons.delete_outline_rounded, label: 'Delete', onTap: widget.onDelete),
               ],
             ),
           ),
@@ -469,29 +463,41 @@ class _SideButton extends StatelessWidget {
   final String label;
   final Color color;
   final VoidCallback onTap;
+  final String? semantics;
 
-  const _SideButton({required this.icon, required this.label, required this.onTap, this.color = Colors.white});
+  const _SideButton({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.color = Colors.white,
+    this.semantics,
+  });
 
   @override
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(top: 14),
-      child: GestureDetector(
-        onTap: onTap,
-        child: Column(
-          children: [
-            Icon(
-              icon,
-              color: color,
-              size: 30,
-              shadows: const [Shadow(color: Colors.black54, blurRadius: 6)],
-            ),
-            const SizedBox(height: 2),
-            Text(
-              label,
-              style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600),
-            ),
-          ],
+      child: Semantics(
+        button: true,
+        label: semantics ?? label,
+        excludeSemantics: true,
+        child: GestureDetector(
+          onTap: onTap,
+          child: Column(
+            children: [
+              Icon(
+                icon,
+                color: color,
+                size: 30,
+                shadows: const [Shadow(color: Colors.black54, blurRadius: 6)],
+              ),
+              const SizedBox(height: 2),
+              Text(
+                label,
+                style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600),
+              ),
+            ],
+          ),
         ),
       ),
     );

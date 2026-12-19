@@ -2,16 +2,20 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:visibility_detector/visibility_detector.dart';
+import 'core/services/device_profile.dart';
+import 'core/services/page_route_tracker.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/theme_provider.dart';
 import 'features/onboarding/presentation/screens/splash_screen.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await DeviceProfile.init();
 
-  // Optimize image cache limits to prevent memory bloat, GC pauses, and OOM
-  PaintingBinding.instance.imageCache.maximumSizeBytes = 100 * 1024 * 1024; // 100 MB
-  PaintingBinding.instance.imageCache.maximumSize = 150;
+  // Keep decoded images small so older phones don't stall on memory clean-ups.
+  final lowEnd = DeviceProfile.isLowEnd;
+  PaintingBinding.instance.imageCache.maximumSizeBytes = (lowEnd ? 48 : 100) * 1024 * 1024;
+  PaintingBinding.instance.imageCache.maximumSize = lowEnd ? 80 : 150;
 
   // Throttle visibility detection to 300ms during fast scrolling
   VisibilityDetectorController.instance.updateInterval = const Duration(
@@ -49,6 +53,15 @@ class TivooApp extends ConsumerWidget {
       themeMode: themeMode,
       theme: AppTheme.lightTheme,
       darkTheme: AppTheme.darkTheme,
+      navigatorObservers: [PageRouteTracker.instance],
+      // Respect the phone's font size setting, within a range the layouts are built for.
+      builder: (context, child) {
+        final mq = MediaQuery.of(context);
+        return MediaQuery(
+          data: mq.copyWith(textScaler: mq.textScaler.clamp(minScaleFactor: 0.85, maxScaleFactor: 1.15)),
+          child: child ?? const SizedBox.shrink(),
+        );
+      },
       home: const SplashScreen(),
     );
   }

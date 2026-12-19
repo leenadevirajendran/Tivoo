@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import '../../../../core/services/device_profile.dart';
 import 'package:flutter/material.dart';
 
 import '../../../../core/constants/app_strings.dart';
@@ -203,14 +204,20 @@ class _NavItem extends StatelessWidget {
                     children: [
                       ShaderMask(
                         blendMode: BlendMode.srcIn,
-                        shaderCallback: (selected
-                                ? const LinearGradient(
-                                    begin: Alignment.topCenter,
-                                    end: Alignment.bottomCenter,
-                                    colors: [Color(0xFFFFF7C2), LuxeColors.goldLight, LuxeColors.gold, LuxeColors.goldDeep],
-                                  )
-                                : const LinearGradient(colors: [_idle, _idle]))
-                            .createShader,
+                        shaderCallback:
+                            (selected
+                                    ? const LinearGradient(
+                                        begin: Alignment.topCenter,
+                                        end: Alignment.bottomCenter,
+                                        colors: [
+                                          Color(0xFFFFF7C2),
+                                          LuxeColors.goldLight,
+                                          LuxeColors.gold,
+                                          LuxeColors.goldDeep,
+                                        ],
+                                      )
+                                    : const LinearGradient(colors: [_idle, _idle]))
+                                .createShader,
                         child: Icon(
                           currentIcon,
                           size: iconSize,
@@ -249,9 +256,7 @@ class _NavItem extends StatelessWidget {
                     width: selected ? 28 : 0,
                     height: 3,
                     decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [Color(0xFFFFF1A8), LuxeColors.gold, Color(0xFFFF9D00)],
-                      ),
+                      gradient: const LinearGradient(colors: [Color(0xFFFFF1A8), LuxeColors.gold, Color(0xFFFF9D00)]),
                       borderRadius: BorderRadius.circular(2),
                       boxShadow: const [
                         BoxShadow(color: Color(0xCCFFC928), blurRadius: 8, spreadRadius: 0.5),
@@ -281,8 +286,18 @@ class _GoLiveOrb extends StatefulWidget {
 }
 
 class _GoLiveOrbState extends State<_GoLiveOrb> with SingleTickerProviderStateMixin {
-  late final AnimationController _spin = AnimationController(vsync: this, duration: const Duration(seconds: 4))
-    ..repeat();
+  late final AnimationController _spin = AnimationController(vsync: this, duration: const Duration(seconds: 4));
+
+  @override
+  void initState() {
+    super.initState();
+    // On older phones the ring stays still: a glow animating every frame competes with video.
+    if (DeviceProfile.isLowEnd) {
+      _spin.value = 0.15;
+    } else {
+      _spin.repeat();
+    }
+  }
 
   @override
   void dispose() {
@@ -298,41 +313,43 @@ class _GoLiveOrbState extends State<_GoLiveOrb> with SingleTickerProviderStateMi
       label: 'Go live',
       child: GestureDetector(
         onTap: widget.onTap,
-        child: AnimatedBuilder(
-          animation: _spin,
-          builder: (context, child) {
-            final pulse = 0.5 + 0.5 * sin(_spin.value * 4 * pi);
-            return Container(
-              width: size,
-              height: size,
-              padding: EdgeInsets.all(size * 0.065),
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: SweepGradient(
-                  transform: GradientRotation(_spin.value * 2 * pi),
-                  colors: const [
-                    LuxeColors.goldLight,
-                    LuxeColors.gold,
-                    LuxeColors.goldDeep,
-                    LuxeColors.gold,
-                    Color(0xFFFFF4C2),
-                    LuxeColors.goldLight,
+        child: RepaintBoundary(
+          child: AnimatedBuilder(
+            animation: _spin,
+            builder: (context, child) {
+              final pulse = 0.5 + 0.5 * sin(_spin.value * 4 * pi);
+              return Container(
+                width: size,
+                height: size,
+                padding: EdgeInsets.all(size * 0.065),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: SweepGradient(
+                    transform: GradientRotation(_spin.value * 2 * pi),
+                    colors: const [
+                      LuxeColors.goldLight,
+                      LuxeColors.gold,
+                      LuxeColors.goldDeep,
+                      LuxeColors.gold,
+                      Color(0xFFFFF4C2),
+                      LuxeColors.goldLight,
+                    ],
+                  ),
+                  boxShadow: [
+                    BoxShadow(color: LuxeColors.gold.withValues(alpha: 0.4 + 0.25 * pulse), blurRadius: 18),
+                    BoxShadow(color: LuxeColors.violet.withValues(alpha: 0.3 + 0.2 * pulse), blurRadius: 26),
                   ],
                 ),
-                boxShadow: [
-                  BoxShadow(color: LuxeColors.gold.withValues(alpha: 0.4 + 0.25 * pulse), blurRadius: 18),
-                  BoxShadow(color: LuxeColors.violet.withValues(alpha: 0.3 + 0.2 * pulse), blurRadius: 26),
-                ],
+                child: child,
+              );
+            },
+            child: Container(
+              decoration: const BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: RadialGradient(colors: [Color(0xFF221C55), Color(0xFF0C0A24)]),
               ),
-              child: child,
-            );
-          },
-          child: Container(
-            decoration: const BoxDecoration(
-              shape: BoxShape.circle,
-              gradient: RadialGradient(colors: [Color(0xFF221C55), Color(0xFF0C0A24)]),
+              child: Icon(Icons.add_rounded, color: Colors.white, size: size * 0.55),
             ),
-            child: Icon(Icons.add_rounded, color: Colors.white, size: size * 0.55),
           ),
         ),
       ),

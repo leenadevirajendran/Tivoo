@@ -1,10 +1,7 @@
-import 'dart:ui' show ImageFilter;
-
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:google_fonts/google_fonts.dart';
 
+import '../../../../core/services/device_profile.dart';
 import '../../../../core/services/reel_video_manager.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/custom_avatar.dart';
@@ -14,13 +11,12 @@ import '../../../../core/widgets/tivoo_toast.dart';
 import '../../../home/domain/models/live_stream_card_model.dart';
 import '../../../home/presentation/widgets/streamer_id_profile_sheet.dart';
 import '../../../live_stream/presentation/widgets/floating_hearts_overlay.dart';
-import '../../../messages/presentation/controllers/messages_controller.dart';
 import '../../../profile/presentation/controllers/follow_controller.dart';
-import '../../../profile/presentation/widgets/instagram_follow_button.dart';
 import '../../domain/models/explore_stream_model.dart';
 import '../controllers/comments_controller.dart';
 import '../controllers/posts_controller.dart';
 import 'comments_sheet.dart';
+import 'reel_actions.dart';
 
 /// One full-screen Explore video with the creator info and the action rail.
 class ExploreReelCard extends ConsumerStatefulWidget {
@@ -120,169 +116,37 @@ class _ExploreReelCardState extends ConsumerState<ExploreReelCard> with SingleTi
     }
   }
 
-  Future<void> _confirmDelete() async {
-    final post = _s.post;
-    if (post == null) return;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => Dialog(
-        backgroundColor: const Color(0xFF16161C),
-        insetPadding: const EdgeInsets.symmetric(horizontal: 36),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(22),
-          side: BorderSide(color: Colors.white.withValues(alpha: 0.08)),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(22, 24, 22, 18),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 52,
-                height: 52,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: const Color(0xFFFF4D4F).withValues(alpha: 0.14),
-                ),
-                child: const Icon(Icons.delete_outline_rounded, color: Color(0xFFFF6B6B), size: 26),
-              ),
-              const SizedBox(height: 14),
-              Text('Delete this reel?', style: _font(17, FontWeight.w700)),
-              const SizedBox(height: 6),
-              Text(
-                'It will be removed from Explore and your profile. This can\'t be undone.',
-                textAlign: TextAlign.center,
-                style: _font(13, FontWeight.w500, color: const Color(0xFFB0B0B8), height: 1.4),
-              ),
-              const SizedBox(height: 20),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: Colors.white,
-                        side: const BorderSide(color: Colors.white24),
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                      ),
-                      onPressed: () => Navigator.pop(ctx, false),
-                      child: Text('Cancel', style: _font(14, FontWeight.w600)),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: FilledButton(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: const Color(0xFFE5484D),
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                      ),
-                      onPressed: () => Navigator.pop(ctx, true),
-                      child: Text('Delete', style: _font(14, FontWeight.w700)),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-    if (ok != true || !mounted) return;
-    final toastContext = Navigator.of(context).context;
-    try {
-      await ref.read(postsControllerProvider.notifier).delete(post);
-      if (toastContext.mounted) TivooToast.show(toastContext, title: 'Reel deleted');
-    } catch (e) {
-      if (toastContext.mounted) {
-        TivooToast.show(
-          toastContext,
-          title: 'Could not delete reel',
-          message: PostsController.formatError(e),
-          isError: true,
-        );
-      }
-    }
-  }
-
-  String get _shareUrl => 'https://tivoo.app/video/${_s.id}';
-
   void _share() {
-    if (_s.post != null && !_s.post!.allowShare && !_isOwnPost) {
-      TivooToast.show(
+    final post = _s.post;
+    if (post == null) {
+      TivooShareSheet.show(
         context,
-        title: 'Sharing is turned off',
-        message: 'The creator turned off sharing for this reel.',
+        title: 'Share reel',
+        subtitle: _s.streamerName,
+        shareUrl: reelShareUrl(_s.id),
+        shareText: 'Watch ${_s.streamerName}\'s reel on Tivoo! ${reelShareUrl(_s.id)}',
       );
       return;
     }
-    final videoId = _s.post?.id;
-    final messages = ref.read(messagesControllerProvider.notifier);
-    TivooShareSheet.show(
+    showReelShareSheet(
       context,
-      title: 'Share reel',
-      subtitle: _s.streamerName,
-      shareUrl: _shareUrl,
-      shareText: 'Watch ${_s.streamerName}\'s reel on Tivoo! $_shareUrl',
-      canDownload: true,
-      allowDownload: _s.allowDownloads,
-      videoAuthor: _s.streamerName,
-      // Sends the reel itself, so it opens inside Tivoo messages.
-      onSendToUser: videoId == null ? null : (userId) => messages.sendReel(peerId: userId, videoId: videoId),
+      ref,
+      videoId: post.id,
+      authorName: _s.streamerName,
+      allowShare: post.allowShare,
+      allowDownloads: post.allowDownloads,
+      isMine: _isOwnPost,
     );
-  }
-
-  Future<void> _copyLink() async {
-    await Clipboard.setData(ClipboardData(text: _shareUrl));
-    if (mounted) TivooToast.show(context, title: 'Link copied', icon: Icons.link_rounded);
-  }
-
-  void _notInterested() {
-    ref.read(postsControllerProvider.notifier).hidePost(_s.id);
-    TivooToast.show(
-      context,
-      title: 'Reel hidden',
-      message: 'You won\'t see it again in this session.',
-      icon: Icons.visibility_off_rounded,
-    );
-  }
-
-  Future<void> _showMoreSheet() async {
-    final own = _isOwnPost;
-    final action = await showModalBottomSheet<String>(
-      context: context,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => _ReelOptionsSheet(
-        options: [
-          const _ReelOption('share', Icons.send_outlined, 'Share to…'),
-          const _ReelOption('copy', Icons.link_rounded, 'Copy link'),
-          if (!own && _s.post != null)
-            const _ReelOption('hide', Icons.visibility_off_outlined, 'Not interested'),
-          if (own && _s.post != null)
-            const _ReelOption('delete', Icons.delete_outline_rounded, 'Delete reel', destructive: true),
-        ],
-      ),
-    );
-    if (!mounted || action == null) return;
-    switch (action) {
-      case 'share':
-        _share();
-      case 'copy':
-        await _copyLink();
-      case 'hide':
-        _notInterested();
-      case 'delete':
-        await _confirmDelete();
-    }
   }
 
   @override
   Widget build(BuildContext context) {
     final mq = MediaQuery.of(context);
-    final compact = mq.size.height < 720;
-    final button = compact ? 42.0 : 48.0;
-    final gap = compact ? 12.0 : 16.0;
-    final bottom = (compact ? 78.0 : 92.0) + mq.padding.bottom * 0.5;
+    // Sizes follow the screen so small and large phones both look right.
+    final compact = mq.size.height < 720 || mq.size.width < 360;
+    final button = (mq.size.width * 0.12).clamp(40.0, 50.0);
+    final gap = (mq.size.height * 0.018).clamp(10.0, 16.0);
+    final bottom = (mq.size.height * 0.11).clamp(76.0, 100.0) + mq.padding.bottom * 0.5;
     final comments = _s.post != null
         ? _s.commentsCount
         : ref.watch(commentsProvider(_commentsKey)).comments.length;
@@ -522,13 +386,6 @@ class _ExploreReelCardState extends ConsumerState<ExploreReelCard> with SingleTi
                   iconTurn: -0.4,
                 ),
                 SizedBox(height: gap),
-                _GlassAction(
-                  size: button,
-                  semantics: 'More options',
-                  onTap: _showMoreSheet,
-                  icon: Icons.more_horiz_rounded,
-                ),
-                SizedBox(height: gap),
                 ValueListenableBuilder<bool>(
                   valueListenable: ReelVideoManager.instance.isMutedNotifier,
                   builder: (context, muted, _) => _GlassAction(
@@ -539,11 +396,14 @@ class _ExploreReelCardState extends ConsumerState<ExploreReelCard> with SingleTi
                   ),
                 ),
                 SizedBox(height: gap + 4),
-                _SpinningDisc(
-                  size: button * 0.78,
-                  spinning: widget.isActive,
-                  assetPath: _s.avatarAssetPath,
-                  imageUrl: _s.avatarUrl,
+                // Own layer: its rotation repaints only the disc, not the whole reel.
+                RepaintBoundary(
+                  child: _SpinningDisc(
+                    size: button * 0.78,
+                    spinning: widget.isActive && !DeviceProfile.isLowEnd,
+                    assetPath: _s.avatarAssetPath,
+                    imageUrl: _s.avatarUrl,
+                  ),
                 ),
               ],
             ),
@@ -575,7 +435,7 @@ class _ExploreReelCardState extends ConsumerState<ExploreReelCard> with SingleTi
                                   _s.streamerName,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: _font(compact ? 14.5 : 15.5, FontWeight.w700, shadow: true),
+                                  style: reelFont(compact ? 14.5 : 15.5, FontWeight.w700, shadow: true),
                                 ),
                               ),
                               if (_s.isVerified) ...[
@@ -589,22 +449,11 @@ class _ExploreReelCardState extends ConsumerState<ExploreReelCard> with SingleTi
                               '@$username',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: _font(12, FontWeight.w500, color: const Color(0xD9FFFFFF), shadow: true),
+                              style: reelFont(12, FontWeight.w500, color: const Color(0xD9FFFFFF), shadow: true),
                             ),
                         ],
                       ),
                     ),
-                    if (!_isOwnPost && _authorId.isNotEmpty) ...[
-                      const SizedBox(width: 10),
-                      InstagramFollowButton(
-                        userId: _authorId,
-                        userName: _s.streamerName,
-                        userAvatar: _s.avatarAssetPath ?? _s.avatarUrl ?? '',
-                        initialFollowing: _s.isFollowingAuthor,
-                        height: 30,
-                        fontSize: 11.5,
-                      ),
-                    ],
                   ],
                 ),
                 if (caption.isNotEmpty) ...[
@@ -613,7 +462,7 @@ class _ExploreReelCardState extends ConsumerState<ExploreReelCard> with SingleTi
                     caption,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: _font(13.5, FontWeight.w500, height: 1.35, shadow: true),
+                    style: reelFont(13.5, FontWeight.w500, height: 1.35, shadow: true),
                   ),
                 ],
                 if (post?.musicTitle != null && post!.musicTitle!.trim().isNotEmpty) ...[
@@ -627,7 +476,7 @@ class _ExploreReelCardState extends ConsumerState<ExploreReelCard> with SingleTi
                           post.musicTitle!.trim(),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: _font(12, FontWeight.w600, color: const Color(0xE6FFFFFF), shadow: true),
+                          style: reelFont(12, FontWeight.w600, color: const Color(0xE6FFFFFF), shadow: true),
                         ),
                       ),
                     ],
@@ -684,94 +533,6 @@ class _ExploreReelCardState extends ConsumerState<ExploreReelCard> with SingleTi
             assetPath: _s.avatarAssetPath,
             imageUrl: _s.avatarUrl,
             fallbackText: _s.streamerName,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-TextStyle _font(
-  double size,
-  FontWeight weight, {
-  Color color = Colors.white,
-  double? height,
-  bool shadow = false,
-}) => GoogleFonts.plusJakartaSans(
-  color: color,
-  fontSize: size,
-  fontWeight: weight,
-  height: height,
-  shadows: shadow ? const [Shadow(color: Color(0x99000000), blurRadius: 8)] : null,
-);
-
-class _ReelOption {
-  final String id;
-  final IconData icon;
-  final String label;
-  final bool destructive;
-
-  const _ReelOption(this.id, this.icon, this.label, {this.destructive = false});
-}
-
-/// Bottom sheet behind the ⋯ button. Delete lives here (with a confirmation) so it can't be
-/// tapped by accident while watching.
-class _ReelOptionsSheet extends StatelessWidget {
-  final List<_ReelOption> options;
-
-  const _ReelOptionsSheet({required this.options});
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
-      child: Material(
-        color: const Color(0xFF16161C),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(24),
-          side: BorderSide(color: Colors.white.withValues(alpha: 0.08)),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(8, 10, 8, 8),
-          child: SafeArea(
-            top: false,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 38,
-                  height: 4,
-                  margin: const EdgeInsets.only(bottom: 10),
-                  decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(2)),
-                ),
-                for (final option in options)
-                  ListTile(
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                    leading: Icon(
-                      option.icon,
-                      color: option.destructive ? const Color(0xFFFF6B6B) : AppColors.primaryYellow,
-                    ),
-                    title: Text(
-                      option.label,
-                      style: _font(
-                        15,
-                        FontWeight.w600,
-                        color: option.destructive ? const Color(0xFFFF6B6B) : Colors.white,
-                      ),
-                    ),
-                    onTap: () => Navigator.of(context).pop(option.id),
-                  ),
-                const Divider(color: Colors.white12, height: 12),
-                ListTile(
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                  title: Center(
-                    child: Text('Cancel', style: _font(15, FontWeight.w600, color: const Color(0xFFB0B0B8))),
-                  ),
-                  onTap: () => Navigator.of(context).pop(),
-                ),
-              ],
-            ),
           ),
         ),
       ),
@@ -840,32 +601,26 @@ class _GlassActionState extends State<_GlassAction> {
                     ),
                   ],
                 ),
-                child: ClipOval(
-                  child: BackdropFilter(
-                    filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 220),
-                      width: s,
-                      height: s,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: Colors.black.withValues(alpha: 0.28),
-                        border: Border.all(
-                          color: on
-                              ? _likeColor.withValues(alpha: 0.75)
-                              : AppColors.primaryYellow.withValues(alpha: 0.28),
-                          width: 1,
-                        ),
-                      ),
-                      child: Center(child: icon),
+                // Solid translucent fill instead of a blur: blurs cost a lot on older phones.
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 220),
+                  width: s,
+                  height: s,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: Colors.black.withValues(alpha: 0.38),
+                    border: Border.all(
+                      color: on ? _likeColor.withValues(alpha: 0.75) : AppColors.primaryYellow.withValues(alpha: 0.30),
+                      width: 1,
                     ),
                   ),
+                  child: Center(child: icon),
                 ),
               ),
             ),
             if (widget.count != null) ...[
               const SizedBox(height: 5),
-              Text(widget.count!, style: _font(12, FontWeight.w700, shadow: true)),
+              Text(widget.count!, style: reelFont(12, FontWeight.w700, shadow: true)),
             ],
           ],
         ),

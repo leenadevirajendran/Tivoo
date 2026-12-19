@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 
+import '../services/page_route_tracker.dart';
 import '../services/reel_video_manager.dart';
 import '../theme/app_colors.dart';
 
@@ -32,6 +33,7 @@ class ReelMediaView extends StatefulWidget {
 
 class _ReelMediaViewState extends State<ReelMediaView> {
   final _manager = ReelVideoManager.instance;
+  bool _covered = false;
 
   String? get _path => (widget.videoAssetPath?.isNotEmpty ?? false) ? widget.videoAssetPath : null;
 
@@ -68,6 +70,31 @@ class _ReelMediaViewState extends State<ReelMediaView> {
     final path = _path;
     if (path == null) return _cover();
 
+    // When another page opens on top, drop the video surface right away (it could otherwise keep
+    // drawing over that page on older Android) and pause; show the cover until we're back.
+    final route = ModalRoute.of(context);
+    return ValueListenableBuilder<Route<dynamic>?>(
+      valueListenable: PageRouteTracker.instance.topPage,
+      builder: (context, _, _) {
+        final covered = PageRouteTracker.instance.isCovered(route);
+        if (covered != _covered) {
+          _covered = covered;
+          // Pause when hidden, resume when uncovered; after this frame, not during build.
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted || !widget.isActive) return;
+            if (_covered) {
+              _manager.pause(path);
+            } else {
+              _sync();
+            }
+          });
+        }
+        return covered ? _cover() : _media(path);
+      },
+    );
+  }
+
+  Widget _media(String path) {
     return ValueListenableBuilder<int>(
       valueListenable: _manager.stateUpdates,
       builder: (context, _, _) {
@@ -140,6 +167,8 @@ class _ReelMediaViewState extends State<ReelMediaView> {
         return CachedNetworkImage(
           imageUrl: url,
           fit: BoxFit.cover,
+          // Decode at screen size, not the thumbnail's full size, to save memory and time.
+          memCacheWidth: (MediaQuery.of(context).size.width * MediaQuery.of(context).devicePixelRatio).round(),
           placeholder: (_, _) => placeholder,
           errorWidget: (_, _, _) => placeholder,
         );

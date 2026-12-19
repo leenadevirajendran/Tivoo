@@ -34,15 +34,27 @@ class MainNavigationScreen extends ConsumerWidget {
       backgroundColor: Colors.transparent,
       body: Stack(
         children: [
-          // Global Luxury Atmosphere Background (keep video off so hardware decoders stay free for Reels/Live)
-          const Positioned.fill(
-            child: LuxuryAtmosphereBackground(showBackgroundVideo: false),
+          // Global Luxury Atmosphere Background (keep video off so hardware decoders stay free for Reels/Live).
+          // Reels covers it completely, so its animations stop there instead of costing every frame.
+          Positioned.fill(
+            child: TickerMode(
+              enabled: selectedIndex != 0,
+              child: const RepaintBoundary(
+                child: LuxuryAtmosphereBackground(showBackgroundVideo: false),
+              ),
+            ),
           ),
 
-          // Current Page
+          // Current Page. Hidden tabs keep their state but stop their animations.
           IndexedStack(
             index: selectedIndex,
-            children: pages,
+            children: [
+              for (var i = 0; i < pages.length; i++)
+                TickerMode(
+                  enabled: i == selectedIndex,
+                  child: RepaintBoundary(child: pages[i]),
+                ),
+            ],
           ),
 
           // Floating Curved Bottom Navigation Bar
