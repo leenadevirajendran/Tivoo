@@ -20,6 +20,9 @@ class LiveComment {
   final bool isReported;
   final bool isBarrage;
 
+  /// Pinned to the top of the live by the host (backend `isPinned`).
+  final bool isPinned;
+
   const LiveComment({
     required this.id,
     this.senderId,
@@ -32,6 +35,7 @@ class LiveComment {
     this.starsCount,
     this.isReported = false,
     this.isBarrage = false,
+    this.isPinned = false,
   });
 
   factory LiveComment.fromJson(Map<String, dynamic> json, {String? baseUrl}) {
@@ -82,6 +86,7 @@ class LiveComment {
       starsCount: (json['starsCount'] as num?)?.toInt(),
       isReported: json['isReported'] == true,
       isBarrage: barrage,
+      isPinned: json['isPinned'] == true,
     );
   }
 
@@ -97,6 +102,7 @@ class LiveComment {
     int? starsCount,
     bool? isReported,
     bool? isBarrage,
+    bool? isPinned,
   }) {
     return LiveComment(
       id: id ?? this.id,
@@ -110,6 +116,7 @@ class LiveComment {
       starsCount: starsCount ?? this.starsCount,
       isReported: isReported ?? this.isReported,
       isBarrage: isBarrage ?? this.isBarrage,
+      isPinned: isPinned ?? this.isPinned,
     );
   }
 }

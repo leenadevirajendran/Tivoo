@@ -2,9 +2,11 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/config/api_config.dart';
 import '../../../../core/network/tivoo_http_client.dart';
+import '../../../../core/services/session_storage.dart';
 import '../../../auth/presentation/controllers/auth_controller.dart';
 import '../../../profile/presentation/controllers/profile_controller.dart';
 import '../../data/mock_live_data.dart';
+import '../../../broadcast/domain/models/live_filter.dart';
 import '../../domain/models/live_stream_card_model.dart';
 import '../../domain/models/streamer_story.dart';
 
@@ -57,7 +59,13 @@ class HomeController extends StateNotifier<HomeState> {
     state = state.copyWith(isLoading: true);
     try {
       final url = Uri.parse('${ApiConfig.baseUrl}/api/live/rooms?status_filter=live');
-      final res = await TivooHttpClient.instance.get(url).timeout(const Duration(seconds: 15));
+      // Signed in, the server lists people you follow first and hides blocked people.
+      final token = await SessionStorage.getAccessToken();
+      final res = await TivooHttpClient.instance
+          .get(url, headers: {
+            if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+          })
+          .timeout(const Duration(seconds: 15));
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
         if (data is Map<String, dynamic> && data['rooms'] is List) {
@@ -107,6 +115,7 @@ class HomeController extends StateNotifier<HomeState> {
               likesCount: '$likesCount',
               heatScore: likesCount,
               isLive: r['status'] == 'live',
+              activeFilter: LiveFilter.fromId(r['activeFilter']?.toString()),
               category: category.isNotEmpty ? category : 'Popular',
               tags: [
                 if (category.isNotEmpty) category else 'Live',

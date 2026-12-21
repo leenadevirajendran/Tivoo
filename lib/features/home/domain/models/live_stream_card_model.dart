@@ -1,5 +1,7 @@
 import 'dart:typed_data';
 
+import '../../../broadcast/domain/models/live_filter.dart';
+
 class LiveStreamCardModel {
   final String id;
   final String? userId;
@@ -29,6 +31,9 @@ class LiveStreamCardModel {
   /// Top-right card label: 'Top Host', 'Rising Star', 'Popular', 'New' or 'Trending'.
   final String? badge;
 
+  /// Filter the host has on (backend `activeFilter`); viewers apply the same one.
+  final LiveFilter activeFilter;
+
   const LiveStreamCardModel({
     required this.id,
     this.userId,
@@ -53,6 +58,7 @@ class LiveStreamCardModel {
     this.heatScore,
     this.tags = const [],
     this.badge,
+    this.activeFilter = LiveFilter.none,
   });
 
   String get displayUserId {
@@ -88,6 +94,7 @@ class LiveStreamCardModel {
     int? heatScore,
     List<String>? tags,
     String? badge,
+    LiveFilter? activeFilter,
   }) {
     return LiveStreamCardModel(
       id: id ?? this.id,
@@ -113,6 +120,7 @@ class LiveStreamCardModel {
       heatScore: heatScore ?? this.heatScore,
       tags: tags ?? this.tags,
       badge: badge ?? this.badge,
+      activeFilter: activeFilter ?? this.activeFilter,
     );
   }
 }
