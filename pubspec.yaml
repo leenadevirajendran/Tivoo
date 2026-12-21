@@ -53,6 +53,7 @@ dependencies:
   video_compress: ^3.1.4
   lottie: ^3.7.0
   shared_preferences: ^2.5.6
+  livekit_client: ^2.15.0
 
 dev_dependencies:
   flutter_test:

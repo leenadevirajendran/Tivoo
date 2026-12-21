@@ -19,6 +19,9 @@ class LiveChatListView extends StatefulWidget {
   final ValueChanged<String>? onReportComment;
   final ValueChanged<String>? onBlockUser;
 
+  /// Host only: long-press opens host actions (pin, remove viewer) instead of the viewer menu.
+  final ValueChanged<LiveComment>? onHostLongPress;
+
   const LiveChatListView({
     super.key,
     required this.comments,
@@ -28,6 +31,7 @@ class LiveChatListView extends StatefulWidget {
     this.onDeleteComment,
     this.onReportComment,
     this.onBlockUser,
+    this.onHostLongPress,
   });
 
   @override
@@ -135,6 +139,11 @@ class _LiveChatListViewState extends State<LiveChatListView> {
               );
             },
             onLongPress: () {
+              final hostAction = widget.onHostLongPress;
+              if (hostAction != null) {
+                hostAction(comment);
+                return;
+              }
               CommentActionSheet.show(
                 context,
                 comment: comment,

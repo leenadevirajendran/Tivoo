@@ -2,18 +2,17 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
+import 'package:livekit_client/livekit_client.dart' as lk;
 import 'package:permission_handler/permission_handler.dart';
 
 import '../../../../core/config/api_config.dart';
 import '../../../../core/constants/app_assets.dart';
 import '../../../../core/network/tivoo_http_client.dart';
 import '../../../../core/services/session_storage.dart';
-import '../../../../core/services/tivoo_websocket_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/theme/luxe_theme.dart';
@@ -21,14 +20,17 @@ import '../../../../core/widgets/custom_avatar.dart';
 import '../../../../core/widgets/glow_icon_button.dart';
 import '../../../../core/widgets/gradient_button.dart';
 import '../../../../core/widgets/live_badge.dart';
-import '../../domain/models/camera_filter_model.dart';
-import '../widgets/filter_overlay_widget.dart';
-import '../widgets/filter_selection_carousel.dart';
-import '../widgets/live_filter_bottom_sheet.dart';
+import '../../domain/models/live_filter.dart';
+import '../widgets/live_filter_layer.dart';
 import '../../../auth/presentation/controllers/auth_controller.dart';
 import '../../../home/domain/models/live_stream_card_model.dart';
 import '../../../home/presentation/controllers/home_controller.dart';
-import '../../../live_stream/presentation/widgets/creator_more_options_sheet.dart';
+import '../../../live_stream/data/live_api.dart';
+import '../../../live_stream/data/live_media_session.dart';
+import '../../../live_stream/domain/models/live_comment.dart';
+import '../../../live_stream/presentation/controllers/live_stream_controller.dart';
+import '../../../live_stream/presentation/widgets/host_live_controls.dart';
+import '../../../live_stream/presentation/widgets/live_chat_list_view.dart';
 import '../../../pk_battle/core/pk_models.dart';
 import '../../../pk_battle/sheets/pk_match_flow.dart';
 import '../../../profile/domain/models/user_profile_model.dart';
@@ -47,27 +49,30 @@ class GoLiveBroadcastScreen extends ConsumerStatefulWidget {
 
 class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
     with WidgetsBindingObserver {
-  CameraController? _cameraController;
-  List<CameraDescription> _cameras = [];
-  int _cameraIndex = 0;
+  /// Camera preview and, once live, the LiveKit connection that sends it to viewers.
+  final LiveHostMedia _media = LiveHostMedia();
 
   _BroadcastStatus _status = _BroadcastStatus.requesting;
   String? _errorMessage;
   bool _useFallbackFeed = false;
+  bool _showFilterRow = false;
   bool _isFlashOn = false;
 
   // Broadcast state
   bool _isLive = false;
   bool _isStartingLive = false;
   bool _hasEndedRoom = false;
+
+  /// The host tapped End Stream: the clock stops and the badge says ENDED behind the summary.
+  bool _liveFinished = false;
   String? _currentStreamId;
   String? _cachedAccessToken;
-  TivooWebSocketClient? _liveWsClient;
+  ProviderSubscription<int>? _liveSubscription;
   Uint8List? _coverBytes;
   late final TextEditingController _titleController;
   String _selectedCategory = 'Popular';
   final List<String> _categories = const ['Popular', 'Chat', 'Music', 'Dance', 'PK Battle', 'Gaming'];
-  CameraFilterModel _selectedFilter = MockFilterData.allFilters[1]; // Defaults to Butterfly
+  LiveFilter _filter = LiveFilter.none;
 
   // Live metrics
   Timer? _viewerTimer;
@@ -109,27 +114,12 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
     }
 
     try {
-      _cameras = await availableCameras();
-      if (_cameras.isEmpty) {
-        // Fallback to high quality mock camera feed so reviewers can test filters on simulator
-        setState(() {
-          _useFallbackFeed = true;
-          _status = _BroadcastStatus.ready;
-        });
-        return;
-      }
-
-      final frontIndex = _cameras.indexWhere(
-        (c) => c.lensDirection == CameraLensDirection.front,
-      );
-      _cameraIndex = frontIndex >= 0 ? frontIndex : 0;
-
-      await _startCamera(_cameras[_cameraIndex]);
+      await _media.startPreview();
       if (!mounted) return;
       setState(() => _status = _BroadcastStatus.ready);
     } catch (e) {
       if (!mounted) return;
-      // If camera controller initialization errors (e.g. on macOS desktop/simulator), fallback gracefully
+      // No usable camera (emulator, or the camera is busy in another app).
       setState(() {
         _useFallbackFeed = true;
         _status = _BroadcastStatus.ready;
@@ -137,44 +127,49 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
     }
   }
 
-  Future<void> _startCamera(CameraDescription description) async {
-    final previous = _cameraController;
-    final controller = CameraController(
-      description,
-      ResolutionPreset.high,
-      enableAudio: true,
-    );
-    _cameraController = controller;
-    await controller.initialize();
-    await previous?.dispose();
-    if (mounted) setState(() {});
-  }
-
   Future<void> _flipCamera() async {
-    if (_cameras.length < 2) {
-      // Toggle simulated front/back feed
-      setState(() => _cameraIndex = (_cameraIndex + 1) % 2);
-      return;
-    }
-    _cameraIndex = (_cameraIndex + 1) % _cameras.length;
-    await _startCamera(_cameras[_cameraIndex]);
+    try {
+      await _media.flipCamera();
+      if (mounted) setState(() => _isFlashOn = false);
+    } catch (_) {}
   }
 
   Future<void> _toggleFlash() async {
-    final controller = _cameraController;
-    if (controller == null || !controller.value.isInitialized) {
+    final ok = await _media.setTorch(!_isFlashOn);
+    if (!mounted) return;
+    if (ok) {
       setState(() => _isFlashOn = !_isFlashOn);
-      return;
+    } else if (!_isFlashOn) {
+      _showSnack(_media.isFrontCamera
+          ? 'Flash works with the back camera. Flip the camera first.'
+          : "This camera doesn't have a flash.");
     }
+  }
+
+  void _showSnack(String message, {bool error = false}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text(message),
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: error ? Colors.redAccent : const Color(0xFF1E1840),
+      ));
+  }
+
+  /// The host picks a filter. Once live, the server stores it and tells every viewer.
+  Future<void> _setFilter(LiveFilter filter) async {
+    if (filter == _filter) return;
+    final previous = _filter;
+    setState(() => _filter = filter);
+    final roomId = _currentStreamId;
+    if (!_isLive || roomId == null) return;
     try {
-      if (_isFlashOn) {
-        await controller.setFlashMode(FlashMode.off);
-      } else {
-        await controller.setFlashMode(FlashMode.torch);
-      }
-      setState(() => _isFlashOn = !_isFlashOn);
-    } catch (_) {
-      setState(() => _isFlashOn = !_isFlashOn);
+      await LiveApi.updateSettings(roomId, filter: filter);
+    } on LiveApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _filter = previous);
+      _showSnack(e.message, error: true);
     }
   }
 
@@ -210,7 +205,7 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
 
   Future<void> _startGoLive() async {
     if (_isStartingLive || _isLive) return;
-    _isStartingLive = true;
+    setState(() => _isStartingLive = true);
 
     try {
       final user = ref.read(authControllerProvider).currentUser;
@@ -266,26 +261,6 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
             streamId = data['id'].toString();
             _currentStreamId = streamId;
             _hasEndedRoom = false;
-
-            // Start room in MySQL
-            final startUrl = Uri.parse('${ApiConfig.baseUrl}/api/live/rooms/$streamId/start');
-            await TivooHttpClient.instance.post(
-              startUrl,
-              headers: {
-                'Content-Type': 'application/json',
-                'Authorization': 'Bearer $token',
-              },
-            ).timeout(const Duration(seconds: 10));
-
-            // Fetch host RTC publisher token
-            final hostTokenUrl = Uri.parse('${ApiConfig.baseUrl}/api/live/rooms/$streamId/host-token');
-            await TivooHttpClient.instance.post(
-              hostTokenUrl,
-              headers: {
-                'Content-Type': 'application/json',
-                'Authorization': 'Bearer $token',
-              },
-            ).timeout(const Duration(seconds: 10));
           }
         }
       } catch (_) {}
@@ -300,6 +275,46 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
           );
         }
         return;
+      }
+
+      // 2. Connect the camera and microphone to LiveKit before anyone is told we're live,
+      //    so followers never open a black screen.
+      String? videoError;
+      if (_useFallbackFeed) {
+        videoError = 'No camera is available on this device.';
+      } else {
+        try {
+          final info = await LiveApi.hostToken(streamId);
+          if (!info.canConnect) {
+            videoError = 'Live video is not available right now. Please try again later.';
+          } else {
+            await _media.goLive(url: info.serverUrl, token: info.token);
+          }
+        } on LiveApiException catch (e) {
+          videoError = e.message;
+        } catch (_) {
+          videoError = "Couldn't connect your video. Check your internet and try again.";
+        }
+      }
+      if (videoError != null) {
+        await _endLiveIfNeeded();
+        _currentStreamId = null;
+        _showSnack(videoError, error: true);
+        return;
+      }
+
+      // 3. Mark the room live (this notifies followers) and apply the chosen filter.
+      try {
+        await TivooHttpClient.instance.post(
+          Uri.parse('${ApiConfig.baseUrl}/api/live/rooms/$streamId/start'),
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer $token',
+          },
+        ).timeout(const Duration(seconds: 10));
+      } catch (_) {}
+      if (_filter != LiveFilter.none) {
+        unawaited(LiveApi.updateSettings(streamId, filter: _filter).then((_) {}, onError: (_) {}));
       }
 
       final resolvedAvatar = (user != null && user.avatarUrl.isNotEmpty)
@@ -330,18 +345,12 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
       // Register live stream so it appears in the main live screen!
       ref.read(homeControllerProvider.notifier).addLiveStream(stream);
 
-      // Connect to WebSocket /ws/live/{room_id} for real live viewers count & real comments
-      _liveWsClient?.dispose();
-      _liveWsClient = TivooWebSocketClient(
-        path: '/ws/live/$streamId',
-        token: token,
-        onEvent: (event, data) {
-          if (!mounted) return;
-          if (event == 'viewer_count_updated' &&
-              data is Map<String, dynamic>) {
-            final count = (data['viewerCount'] as num?)?.toInt() ?? _viewerCount;
-            setState(() => _viewerCount = count);
-          }
+      // One live socket (shared with the comments list) keeps the viewer count real.
+      _liveSubscription?.close();
+      _liveSubscription = ref.listenManual<int>(
+        liveStreamControllerProvider(streamId).select((s) => s.viewerCount),
+        (_, count) {
+          if (mounted) setState(() => _viewerCount = count);
         },
       );
 
@@ -374,7 +383,11 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
         unawaited(_sendLiveHeartbeat(activeRoomId));
       });
     } finally {
-      _isStartingLive = false;
+      if (mounted) {
+        setState(() => _isStartingLive = false);
+      } else {
+        _isStartingLive = false;
+      }
     }
   }
 
@@ -519,13 +532,7 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
   }
 
   void _openLiveFilterSheet() {
-    LiveFilterBottomSheet.show(
-      context,
-      selectedFilter: _selectedFilter,
-      onSelectFilter: (newFilter) {
-        setState(() => _selectedFilter = newFilter);
-      },
-    );
+    setState(() => _showFilterRow = !_showFilterRow);
   }
 
   void _openPkBattle() {
@@ -586,14 +593,21 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
             ),
             onPressed: () async {
               final roomId = _currentStreamId;
-              _liveWsClient?.dispose();
-              _liveWsClient = null;
+              _liveSubscription?.close();
+              _liveSubscription = null;
+              if (ctx.mounted) Navigator.of(ctx).pop();
+              // Stop the clock and the LIVE badge straight away, before the summary opens.
+              _elapsedTimer?.cancel();
+              _heartbeatTimer?.cancel();
+              if (mounted) setState(() => _liveFinished = true);
               await _endLiveIfNeeded();
+              await _media.dispose();
               if (roomId != null && mounted) {
                 ref.read(homeControllerProvider.notifier).removeLiveStream(roomId);
                 unawaited(ref.read(homeControllerProvider.notifier).fetchLiveRooms());
+                // Instagram-style wrap-up: duration, viewers, likes, comments, new followers.
+                await LiveSummarySheet.show(context, roomId: roomId);
               }
-              if (ctx.mounted) Navigator.of(ctx).pop();
               if (mounted) Navigator.of(context).pop();
             },
             child: const Text('End Stream', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
@@ -621,12 +635,12 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
     if (state == AppLifecycleState.detached && _isLive) {
       unawaited(_endLiveIfNeeded());
     }
-    final controller = _cameraController;
-    if (controller == null || !controller.value.isInitialized) return;
-    if (state == AppLifecycleState.inactive || state == AppLifecycleState.paused) {
-      controller.dispose();
+    // Android blocks the camera in the background: pause the video and resume on return.
+    // The live keeps running (and the microphone keeps sending) while the host is away.
+    if (state == AppLifecycleState.paused) {
+      unawaited(_media.pauseVideo());
     } else if (state == AppLifecycleState.resumed) {
-      _startCamera(controller.description);
+      unawaited(_media.resumeVideo());
     }
   }
 
@@ -688,10 +702,10 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
     if (_isLive && !_hasEndedRoom && _currentStreamId != null) {
       unawaited(_endLiveIfNeeded());
     }
-    _liveWsClient?.dispose();
+    _liveSubscription?.close();
     _viewerTimer?.cancel();
     _elapsedTimer?.cancel();
-    _cameraController?.dispose();
+    unawaited(_media.dispose());
     _titleController.dispose();
     super.dispose();
   }
@@ -740,11 +754,13 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
         return Stack(
           fit: StackFit.expand,
           children: [
-            // 1. Full-screen Camera / Stream Preview
-            _buildCameraPreview(),
+            // 1. Full-screen camera with the chosen filter (viewers see the same filter)
+            RepaintBoundary(
+              child: LiveFilterView(filter: _filter, child: _buildCameraPreview()),
+            ),
 
-            // 2. Animated AR / Visual Filter Overlay
-            FilterOverlayWidget(filter: _selectedFilter),
+            // 2. Connection banner while the live reconnects
+            if (_isLive) _buildConnectionBanner(),
 
             // 3. UI Chrome (Pre-Live Screen vs Active Live Screen)
             if (!_isLive)
@@ -757,21 +773,18 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
   }
 
   Widget _buildCameraPreview() {
-    final controller = _cameraController;
-    if (!_useFallbackFeed && controller != null && controller.value.isInitialized) {
-      final previewSize = controller.value.previewSize;
-      if (previewSize != null) {
-        return SizedBox.expand(
-          child: FittedBox(
-            fit: BoxFit.cover,
-            child: SizedBox(
-              width: previewSize.height,
-              height: previewSize.width,
-              child: CameraPreview(controller),
-            ),
-          ),
-        );
-      }
+    if (!_useFallbackFeed) {
+      return ValueListenableBuilder<lk.LocalVideoTrack?>(
+        valueListenable: _media.preview,
+        builder: (context, track, _) {
+          if (track == null) return const ColoredBox(color: Colors.black);
+          return lk.VideoTrackRenderer(
+            track,
+            fit: lk.VideoViewFit.cover,
+            mirrorMode: _media.isFrontCamera ? lk.VideoViewMirrorMode.mirror : lk.VideoViewMirrorMode.off,
+          );
+        },
+      );
     }
 
     // Camera unavailable fallback (e.g. simulator / testing)
@@ -789,6 +802,144 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
           size: 72,
           color: Colors.white.withValues(alpha: 0.14),
         ),
+      ),
+    );
+  }
+
+  Widget _buildConnectionBanner() {
+    return ValueListenableBuilder<LiveMediaStatus>(
+      valueListenable: _media.status,
+      builder: (context, status, _) {
+        final reconnecting = status == LiveMediaStatus.reconnecting;
+        final failed = status == LiveMediaStatus.failed;
+        if (!reconnecting && !failed) return const SizedBox.shrink();
+        return Positioned(
+          top: MediaQuery.paddingOf(context).top + 56,
+          left: 0,
+          right: 0,
+          child: Center(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              decoration: BoxDecoration(
+                color: failed ? const Color(0xE6B3261E) : const Color(0xCC000000),
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (reconnecting)
+                    const SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                    )
+                  else
+                    const Icon(Icons.wifi_off_rounded, color: Colors.white, size: 16),
+                  const SizedBox(width: 8),
+                  Text(
+                    reconnecting
+                        ? 'Reconnecting… viewers will see you again shortly'
+                        : 'Video disconnected. End the live and try again.',
+                    style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w600),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildPreLiveBottomPanel() {
+    final bottomPadding = MediaQuery.paddingOf(context).bottom;
+    return Container(
+      decoration: BoxDecoration(
+        color: const Color(0xF20E0A28),
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.10)),
+      ),
+      padding: EdgeInsets.fromLTRB(0, 14, 0, bottomPadding > 0 ? bottomPadding + 8 : 16),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(20, 0, 20, 10),
+            child: Row(
+              children: [
+                Icon(Icons.auto_awesome_rounded, color: LuxeColors.gold, size: 16),
+                SizedBox(width: 6),
+                Text(
+                  'Filters',
+                  style: TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w700),
+                ),
+                Spacer(),
+                Text(
+                  'Your viewers see this filter too',
+                  style: TextStyle(color: Colors.white54, fontSize: 11.5),
+                ),
+              ],
+            ),
+          ),
+          LiveFilterPicker(selected: _filter, onSelected: _setFilter),
+          const SizedBox(height: 12),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: SizedBox(
+              width: double.infinity,
+              height: 52,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    colors: [Color(0xFF8B2CFF), Color(0xFFFF2DC0), Color(0xFFFF5282)],
+                  ),
+                  borderRadius: BorderRadius.circular(26),
+                ),
+                child: Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(26),
+                    onTap: _isStartingLive ? null : _startGoLive,
+                    child: Center(
+                      child: _isStartingLive
+                          ? const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(strokeWidth: 2.2, color: Colors.white),
+                                ),
+                                SizedBox(width: 10),
+                                Text(
+                                  'Starting your live…',
+                                  style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700),
+                                ),
+                              ],
+                            )
+                          : const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.sensors_rounded, color: Colors.white, size: 22),
+                                SizedBox(width: 8),
+                                Text(
+                                  'Go Live',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: 0.5,
+                                  ),
+                                ),
+                              ],
+                            ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -844,13 +995,7 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
           left: 0,
           right: 0,
           bottom: 0,
-          child: FilterSelectionCarousel(
-            selectedFilter: _selectedFilter,
-            onSelectFilter: (newFilter) {
-              setState(() => _selectedFilter = newFilter);
-            },
-            onGoLiveTap: _startGoLive,
-          ),
+          child: _buildPreLiveBottomPanel(),
         ),
       ],
     );
@@ -1053,10 +1198,6 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
     final bottomPadding = MediaQuery.paddingOf(context).bottom;
     final user = ref.watch(authControllerProvider).currentUser;
     final streamerName = _resolveStreamerName(user);
-    final activeTitle = _titleController.text.trim().isNotEmpty
-        ? _titleController.text.trim()
-        : 'Live Broadcast';
-
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -1126,7 +1267,20 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
                       ),
                     ),
                     const SizedBox(width: 8),
-                    const LiveBadge(),
+                    if (_liveFinished)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                        decoration: BoxDecoration(
+                          color: Colors.white24,
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: const Text(
+                          'ENDED',
+                          style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800),
+                        ),
+                      )
+                    else
+                      const LiveBadge(),
                     const SizedBox(width: 6),
                     MetricBadge(
                       text: _formattedViewers,
@@ -1187,160 +1341,100 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
               ),
               const SizedBox(height: 12),
               _buildRightAction(
-                icon: Icons.more_horiz_rounded,
-                onTap: () => CreatorMoreOptionsSheet.show(
-                  context,
-                  streamTitle: activeTitle,
-                  onPkBattleTap: _openPkBattle,
-                ),
-                label: 'More',
+                icon: Icons.tune_rounded,
+                onTap: _openHostSettings,
+                label: 'Settings',
               ),
             ],
           ),
         ),
 
-        // Bottom: Quick Horizontal Filter Carousel (Screenshot 3)
+        // Bottom: pinned comment, viewers' comments and (when opened) the filter row
         Positioned(
           left: 0,
           right: 0,
-          bottom: bottomPadding > 0 ? bottomPadding + 12 : 20,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // Filter Carousel Label Bar
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      'Filter: ${_selectedFilter.name}',
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        shadows: [Shadow(color: Colors.black, blurRadius: 4)],
-                      ),
-                    ),
-                    GestureDetector(
-                      onTap: _openLiveFilterSheet,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: const Color(0x66000000),
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: Colors.white24, width: 0.8),
-                        ),
-                        child: const Row(
-                          children: [
-                            Text(
-                              'All Filters',
-                              style: TextStyle(color: LuxeColors.gold, fontSize: 11, fontWeight: FontWeight.bold),
-                            ),
-                            Icon(Icons.keyboard_arrow_up_rounded, color: LuxeColors.gold, size: 16),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 4),
-
-              // Horizontal Quick Filters Bar
-              SizedBox(
-                height: 94,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  physics: const BouncingScrollPhysics(),
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  itemCount: MockFilterData.allFilters.length,
-                  separatorBuilder: (context, index) => const SizedBox(width: 14),
-                  itemBuilder: (context, index) {
-                    final filter = MockFilterData.allFilters[index];
-                    final isSelected = filter.id == _selectedFilter.id;
-                    return GestureDetector(
-                      onTap: () => setState(() => _selectedFilter = filter),
-                      behavior: HitTestBehavior.opaque,
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          AnimatedContainer(
-                            duration: const Duration(milliseconds: 200),
-                            curve: Curves.easeOutCubic,
-                            width: isSelected ? 52 : 46,
-                            height: isSelected ? 52 : 46,
-                            padding: const EdgeInsets.all(2.5),
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              gradient: isSelected
-                                  ? LinearGradient(
-                                      colors: [filter.primaryColor, const Color(0xFFFFD600)],
-                                    )
-                                  : const LinearGradient(
-                                      colors: [Colors.white24, Colors.white12],
-                                    ),
-                              boxShadow: isSelected
-                                  ? [
-                                      BoxShadow(
-                                        color: filter.primaryColor.withValues(alpha: 0.7),
-                                        blurRadius: 12,
-                                        spreadRadius: 1,
-                                      ),
-                                    ]
-                                  : null,
-                            ),
-                            child: ClipOval(
-                              child: Container(
-                                color: const Color(0xFF140F30),
-                                child: filter.isNone
-                                    ? const Center(
-                                        child: Icon(Icons.block_flipped, color: Colors.white70, size: 22),
-                                      )
-                                    : filter.thumbnailAsset != null
-                                        ? Image.asset(
-                                            filter.thumbnailAsset!,
-                                            fit: BoxFit.cover,
-                                            errorBuilder: (context, error, stackTrace) => Icon(
-                                              filter.fallbackIcon ?? Icons.auto_awesome,
-                                              color: filter.primaryColor,
-                                              size: 20,
-                                            ),
-                                          )
-                                        : Icon(
-                                            filter.fallbackIcon ?? Icons.auto_awesome,
-                                            color: filter.primaryColor,
-                                            size: 20,
-                                          ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          SizedBox(
-                            width: 58,
-                            child: Text(
-                              filter.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                color: isSelected ? LuxeColors.gold : Colors.white70,
-                                fontSize: 10.5,
-                                fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-                                height: 1.2,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ],
-          ),
+          bottom: bottomPadding > 0 ? bottomPadding + 8 : 16,
+          child: _buildHostBottom(),
         ),
       ],
+    );
+  }
+
+  /// What the host sees at the bottom while live: the pinned comment, the comments
+  /// (long-press one to pin it or remove that person) and the filter row.
+  Widget _buildHostBottom() {
+    final roomId = _currentStreamId;
+    if (roomId == null) return const SizedBox.shrink();
+    final screen = MediaQuery.sizeOf(context);
+    final live = ref.watch(liveStreamControllerProvider(roomId));
+    final controller = ref.read(liveStreamControllerProvider(roomId).notifier);
+    final hostId = ref.read(authControllerProvider).currentUser?.id;
+    final pinned = live.pinned;
+
+    Future<void> onHostLongPress(LiveComment comment) => HostCommentActions.show(
+          context,
+          comment: comment,
+          isPinned: pinned?.id == comment.id,
+          onPin: controller.pinComment,
+          onRemove: controller.removeViewer,
+          hostId: hostId,
+        );
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (pinned != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 72, 6),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: LivePinnedBanner(comment: pinned, onUnpin: () => controller.pinComment(null)),
+            ),
+          ),
+        if (!live.allowChat)
+          const Padding(
+            padding: EdgeInsets.fromLTRB(16, 0, 16, 6),
+            child: Text(
+              'Commenting is off',
+              style: TextStyle(color: Colors.white70, fontSize: 12.5, shadows: [Shadow(blurRadius: 4)]),
+            ),
+          ),
+        SizedBox(
+          height: (screen.height * 0.26).clamp(140.0, 240.0),
+          child: Padding(
+            padding: const EdgeInsets.only(right: 72),
+            child: LiveChatListView(
+              comments: live.comments,
+              isCreator: true,
+              onHostLongPress: onHostLongPress,
+            ),
+          ),
+        ),
+        AnimatedSize(
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOutCubic,
+          child: _showFilterRow
+              ? Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: LiveFilterPicker(selected: _filter, onSelected: _setFilter),
+                )
+              : const SizedBox(width: double.infinity),
+        ),
+      ],
+    );
+  }
+
+  void _openHostSettings() {
+    final roomId = _currentStreamId;
+    if (roomId == null) return;
+    final controller = ref.read(liveStreamControllerProvider(roomId).notifier);
+    HostLiveSettingsSheet.show(
+      context,
+      roomId: roomId,
+      allowChat: ref.read(liveStreamControllerProvider(roomId)).allowChat,
+      onCommentsChanged: controller.setCommentsEnabled,
+      onRemoveViewer: controller.removeViewer,
     );
   }
 

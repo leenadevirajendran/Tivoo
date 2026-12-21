@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:livekit_client/livekit_client.dart' as lk;
 import '../../../../core/config/api_config.dart';
 import '../../../../core/network/tivoo_http_client.dart';
 import '../../../../core/constants/app_assets.dart';
@@ -11,7 +14,11 @@ import '../../../../core/widgets/custom_avatar.dart';
 import '../../../auth/presentation/controllers/auth_controller.dart';
 import '../../../home/domain/models/live_stream_card_model.dart';
 import '../../../../core/widgets/live_video_player.dart';
+import '../../../broadcast/presentation/widgets/live_filter_layer.dart';
+import '../../data/live_api.dart';
+import '../../data/live_media_session.dart';
 import '../../domain/models/gift_item.dart';
+import '../widgets/host_live_controls.dart';
 import '../controllers/live_stream_controller.dart';
 import '../widgets/active_gift_animation_overlay.dart';
 import '../widgets/floating_hearts_overlay.dart';
@@ -108,24 +115,41 @@ class _LiveStreamPageState extends ConsumerState<_LiveStreamPage> {
   String? _recentGiftSender;
   int _recentGiftQuantity = 1;
 
+  /// Watch-only LiveKit connection for this page's live (null for your own live).
+  LiveViewerMedia? _media;
+
+  /// Why the video can't be shown (e.g. removed by the host), or null.
+  String? _joinError;
+
   @override
   void initState() {
     super.initState();
     _joinRoomBackend();
   }
 
+  bool get _isOwnLive {
+    final me = ref.read(authControllerProvider).currentUser?.id;
+    return me != null && me.isNotEmpty && me == widget.stream.userId;
+  }
+
   Future<void> _joinRoomBackend() async {
+    // Your own live is already being sent from the Go Live screen; joining again with the same
+    // identity would disconnect it.
+    if (_isOwnLive) return;
     try {
-      final token = await SessionStorage.getAccessToken();
-      final url = Uri.parse('${ApiConfig.baseUrl}/api/live/rooms/${widget.stream.id}/join');
-      await TivooHttpClient.instance.post(
-        url,
-        headers: {
-          'Content-Type': 'application/json',
-          if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
-        },
-      ).timeout(const Duration(seconds: 10));
-    } catch (_) {}
+      final info = await LiveApi.join(widget.stream.id);
+      if (!mounted) return;
+      if (!info.canConnect) return; // Older rooms without LiveKit keep showing the cover.
+      final media = LiveViewerMedia(hostIdentity: widget.stream.userId ?? '');
+      setState(() => _media = media);
+      await media.connect(url: info.serverUrl, token: info.token);
+    } on LiveApiException catch (e) {
+      if (!mounted) return;
+      // 400: the live already ended (the ended view handles it). 403: removed or blocked.
+      if (e.statusCode == 403) setState(() => _joinError = e.message);
+    } catch (_) {
+      // Network trouble: LiveViewerMedia.status shows "Couldn't load the video".
+    }
   }
 
   Future<void> _leaveRoomBackend() async {
@@ -144,7 +168,8 @@ class _LiveStreamPageState extends ConsumerState<_LiveStreamPage> {
 
   @override
   void dispose() {
-    _leaveRoomBackend();
+    unawaited(_media?.dispose());
+    if (!_isOwnLive) _leaveRoomBackend();
     _commentFocusNode.dispose();
     super.dispose();
   }
@@ -258,6 +283,34 @@ class _LiveStreamPageState extends ConsumerState<_LiveStreamPage> {
     );
     final isRoomEnded = ref.watch(
       liveStreamControllerProvider(widget.stream.id).select((s) => s.isRoomEnded),
+    );
+    final removedFromLive = ref.watch(
+      liveStreamControllerProvider(widget.stream.id).select((s) => s.removedFromLive),
+    );
+
+    // Removed by the host: stop the video at once.
+    ref.listen<bool>(
+      liveStreamControllerProvider(widget.stream.id).select((s) => s.removedFromLive),
+      (_, removed) {
+        if (removed) unawaited(_media?.dispose());
+      },
+    );
+
+    // One-off messages from the server, e.g. "The host turned off commenting".
+    ref.listen<int>(
+      liveStreamControllerProvider(widget.stream.id).select((s) => s.noticeId),
+      (_, _) {
+        final notice = ref.read(liveStreamControllerProvider(widget.stream.id)).notice;
+        if (notice == null || !mounted) return;
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(
+            content: Text(notice),
+            behavior: SnackBarBehavior.floating,
+            backgroundColor: const Color(0xFF1E1840),
+            duration: const Duration(seconds: 2),
+          ));
+      },
     );
 
     // Play incoming gifts from other viewers via server `gift_sent` event
@@ -520,17 +573,50 @@ class _LiveStreamPageState extends ConsumerState<_LiveStreamPage> {
                                           liveStreamControllerProvider(widget.stream.id)
                                               .select((s) => s.comments),
                                         );
+                                        final pinned = ref.watch(
+                                          liveStreamControllerProvider(widget.stream.id)
+                                              .select((s) => s.pinned),
+                                        );
+                                        final allowChat = ref.watch(
+                                          liveStreamControllerProvider(widget.stream.id)
+                                              .select((s) => s.allowChat),
+                                        );
                                         final controller = ref.read(
                                           liveStreamControllerProvider(widget.stream.id).notifier,
                                         );
-                                        return LiveChatListView(
-                                          comments: comments,
-                                          isCreator: widget.isCreator,
-                                          onPauseComments: controller.pauseIncomingComments,
-                                          onResumeComments: controller.resumeIncomingComments,
-                                          onDeleteComment: controller.deleteComment,
-                                          onReportComment: controller.reportComment,
-                                          onBlockUser: controller.blockUser,
+                                        return Column(
+                                          mainAxisSize: MainAxisSize.min,
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            if (pinned != null)
+                                              Padding(
+                                                padding: const EdgeInsets.fromLTRB(12, 0, 0, 6),
+                                                child: LivePinnedBanner(comment: pinned),
+                                              ),
+                                            if (!allowChat)
+                                              const Padding(
+                                                padding: EdgeInsets.fromLTRB(14, 0, 0, 4),
+                                                child: Text(
+                                                  'Commenting is off',
+                                                  style: TextStyle(
+                                                    color: Colors.white70,
+                                                    fontSize: 12.5,
+                                                    shadows: [Shadow(blurRadius: 4)],
+                                                  ),
+                                                ),
+                                              ),
+                                            Flexible(
+                                              child: LiveChatListView(
+                                                comments: comments,
+                                                isCreator: widget.isCreator,
+                                                onPauseComments: controller.pauseIncomingComments,
+                                                onResumeComments: controller.resumeIncomingComments,
+                                                onDeleteComment: controller.deleteComment,
+                                                onReportComment: controller.reportComment,
+                                                onBlockUser: controller.blockUser,
+                                              ),
+                                            ),
+                                          ],
                                         );
                                       },
                                     ),
@@ -605,9 +691,21 @@ class _LiveStreamPageState extends ConsumerState<_LiveStreamPage> {
                 ),
               ),
 
+              // Video status: connecting / host reconnecting / couldn't load
+              if (!isRoomEnded) _buildVideoStatusChip(),
+
               if (isRoomEnded && !widget.isCreator)
                 Positioned.fill(
                   child: _buildLiveEndedOverlay(),
+                )
+              else if (removedFromLive || _joinError != null)
+                Positioned.fill(
+                  child: _buildLiveEndedOverlay(
+                    title: removedFromLive ? 'You left this live' : "Can't watch this live",
+                    message: removedFromLive
+                        ? "The host removed you from this live. You can't rejoin it."
+                        : _joinError!,
+                  ),
                 ),
             ],
           ),
@@ -617,7 +715,76 @@ class _LiveStreamPageState extends ConsumerState<_LiveStreamPage> {
     );
   }
 
-  Widget _buildLiveEndedOverlay() {
+  Widget _buildVideoStatusChip() {
+    final media = _media;
+    if (media == null) return const SizedBox.shrink();
+    return Consumer(
+      builder: (context, ref, _) {
+        final hostConnected = ref.watch(
+          liveStreamControllerProvider(widget.stream.id).select((s) => s.hostConnected),
+        );
+        return ValueListenableBuilder<LiveMediaStatus>(
+          valueListenable: media.status,
+          builder: (context, status, _) {
+            return ValueListenableBuilder<lk.VideoTrack?>(
+              valueListenable: media.hostVideo,
+              builder: (context, track, _) {
+                String? text;
+                var spinner = true;
+                if (status == LiveMediaStatus.failed) {
+                  text = "Couldn't load the video. Check your internet.";
+                  spinner = false;
+                } else if (status == LiveMediaStatus.reconnecting) {
+                  text = 'Reconnecting…';
+                } else if (!hostConnected) {
+                  text = '${widget.stream.streamerName} is reconnecting…';
+                } else if (status == LiveMediaStatus.connecting || track == null) {
+                  text = 'Connecting to the live…';
+                }
+                if (text == null) return const SizedBox.shrink();
+                return Positioned(
+                  left: 0,
+                  right: 0,
+                  top: MediaQuery.sizeOf(context).height * 0.4,
+                  child: IgnorePointer(
+                    child: Center(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                        decoration: BoxDecoration(
+                          color: const Color(0xB3000000),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (spinner)
+                              const SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                              )
+                            else
+                              const Icon(Icons.wifi_off_rounded, color: Colors.white, size: 16),
+                            const SizedBox(width: 8),
+                            Text(
+                              text,
+                              style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _buildLiveEndedOverlay({String title = 'Live ended', String? message}) {
     return Container(
       color: Colors.black.withValues(alpha: 0.88),
       padding: const EdgeInsets.symmetric(horizontal: 28),
@@ -640,9 +807,9 @@ class _LiveStreamPageState extends ConsumerState<_LiveStreamPage> {
                 ),
               ),
               const SizedBox(height: 18),
-              const Text(
-                'Live ended',
-                style: TextStyle(
+              Text(
+                title,
+                style: const TextStyle(
                   color: Colors.white,
                   fontSize: 24,
                   fontWeight: FontWeight.w800,
@@ -650,7 +817,7 @@ class _LiveStreamPageState extends ConsumerState<_LiveStreamPage> {
               ),
               const SizedBox(height: 8),
               Text(
-                '${widget.stream.streamerName} has finished this live stream.',
+                message ?? '${widget.stream.streamerName} has finished this live stream.',
                 textAlign: TextAlign.center,
                 style: const TextStyle(
                   color: Colors.white70,
@@ -687,6 +854,31 @@ class _LiveStreamPageState extends ConsumerState<_LiveStreamPage> {
   }
 
   Widget _buildVideoContent() {
+    final media = _media;
+    if (media != null) {
+      return ValueListenableBuilder<lk.VideoTrack?>(
+        valueListenable: media.hostVideo,
+        builder: (context, track, _) {
+          if (track == null) return _buildCoverContent();
+          return Consumer(
+            builder: (context, ref, _) {
+              final filter = ref.watch(
+                liveStreamControllerProvider(widget.stream.id).select((s) => s.activeFilter),
+              );
+              return LiveFilterView(
+                filter: filter,
+                child: lk.VideoTrackRenderer(track, fit: lk.VideoViewFit.cover),
+              );
+            },
+          );
+        },
+      );
+    }
+    return _buildCoverContent();
+  }
+
+  /// Cover picture shown before the video arrives, for older rooms, and for your own live.
+  Widget _buildCoverContent() {
     if (widget.stream.videoAssetPath != null &&
         widget.stream.videoAssetPath!.isNotEmpty) {
       return LiveVideoPlayer(

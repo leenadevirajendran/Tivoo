@@ -5,8 +5,11 @@ import '../../../../core/network/tivoo_http_client.dart';
 import '../../../../core/services/session_storage.dart';
 import '../../../../core/services/tivoo_websocket_service.dart';
 import '../../../auth/presentation/controllers/auth_controller.dart';
+import '../../../broadcast/domain/models/live_filter.dart';
 import '../../../gift/gift_options.dart';
+import '../../data/live_api.dart';
 import '../../domain/models/live_comment.dart';
+import '../../domain/models/live_room_models.dart';
 
 class LiveGiftEvent {
   final String transactionId;
@@ -37,6 +40,26 @@ class LiveStreamState {
   final bool isRoomEnded;
   final LiveGiftEvent? latestGiftEvent;
 
+  /// Host switch: false when the host turned commenting off.
+  final bool allowChat;
+
+  /// Filter the host has on; every viewer draws the same one.
+  final LiveFilter activeFilter;
+
+  /// Comment the host pinned to the top, or null.
+  final LiveComment? pinned;
+
+  /// False while the host's video connection has dropped (viewers see "reconnecting").
+  final bool hostConnected;
+
+  /// True when the host removed the signed-in user from this live.
+  final bool removedFromLive;
+
+  /// A short message to show once (e.g. "The host has turned off comments"), with a counter so
+  /// the same text shows again if it happens again.
+  final String? notice;
+  final int noticeId;
+
   const LiveStreamState({
     required this.comments,
     this.likesCount = 0,
@@ -47,6 +70,13 @@ class LiveStreamState {
     this.isWsConnected = false,
     this.isRoomEnded = false,
     this.latestGiftEvent,
+    this.allowChat = true,
+    this.activeFilter = LiveFilter.none,
+    this.pinned,
+    this.hostConnected = true,
+    this.removedFromLive = false,
+    this.notice,
+    this.noticeId = 0,
   });
 
   String get formattedLikes {
@@ -75,6 +105,14 @@ class LiveStreamState {
     bool? isWsConnected,
     bool? isRoomEnded,
     LiveGiftEvent? latestGiftEvent,
+    bool? allowChat,
+    LiveFilter? activeFilter,
+    LiveComment? pinned,
+    bool clearPinned = false,
+    bool? hostConnected,
+    bool? removedFromLive,
+    String? notice,
+    int? noticeId,
   }) {
     return LiveStreamState(
       comments: comments ?? this.comments,
@@ -86,6 +124,13 @@ class LiveStreamState {
       isWsConnected: isWsConnected ?? this.isWsConnected,
       isRoomEnded: isRoomEnded ?? this.isRoomEnded,
       latestGiftEvent: latestGiftEvent ?? this.latestGiftEvent,
+      allowChat: allowChat ?? this.allowChat,
+      activeFilter: activeFilter ?? this.activeFilter,
+      pinned: clearPinned ? null : (pinned ?? this.pinned),
+      hostConnected: hostConnected ?? this.hostConnected,
+      removedFromLive: removedFromLive ?? this.removedFromLive,
+      notice: notice ?? this.notice,
+      noticeId: noticeId ?? this.noticeId,
     );
   }
 }
@@ -138,7 +183,13 @@ class LiveStreamController extends StateNotifier<LiveStreamState> {
             viewerCount: (roomData['viewerCount'] as num?)?.toInt() ?? state.viewerCount,
             likesCount: (roomData['likesCount'] as num?)?.toInt() ?? state.likesCount,
             isRoomEnded: roomData['status']?.toString() == 'ended',
+            allowChat: roomData['allowChat'] != false,
+            activeFilter: LiveFilter.fromId(roomData['activeFilter']?.toString()),
           );
+          final pinned = roomData['pinnedMessage'];
+          if (pinned is Map<String, dynamic>) {
+            state = state.copyWith(pinned: LiveComment.fromJson(pinned, baseUrl: ApiConfig.baseUrl));
+          }
         }
       }
     } catch (_) {}
@@ -275,6 +326,102 @@ class LiveStreamController extends StateNotifier<LiveStreamState> {
       case 'room_ended':
         state = state.copyWith(isRoomEnded: true, viewerCount: 0);
         break;
+
+      case 'room_settings_updated':
+        if (data is Map<String, dynamic>) {
+          final settings = LiveRoomSettings.fromJson(data);
+          final turnedOff = state.allowChat && !settings.allowChat;
+          state = state.copyWith(allowChat: settings.allowChat, activeFilter: settings.activeFilter);
+          if (turnedOff) _notify('The host turned off commenting');
+        }
+        break;
+
+      case 'live_pinned':
+        if (data is Map<String, dynamic>) {
+          final pinned = LivePinnedMessage.fromJson(data).pinned;
+          state = pinned == null ? state.copyWith(clearPinned: true) : state.copyWith(pinned: pinned);
+        }
+        break;
+
+      case 'host_connection':
+        if (data is Map<String, dynamic>) {
+          state = state.copyWith(hostConnected: data['connected'] != false);
+        }
+        break;
+
+      case 'viewer_removed':
+        if (data is Map<String, dynamic>) {
+          final removedId = data['userId']?.toString();
+          final me = _ref?.read(authControllerProvider).currentUser?.id;
+          if (removedId != null && removedId == me) {
+            state = state.copyWith(removedFromLive: true);
+          }
+        }
+        break;
+
+      case 'error':
+        if (data is Map<String, dynamic>) {
+          final message = data['message']?.toString();
+          if (message != null && message.isNotEmpty) _notify(message);
+        }
+        break;
+    }
+  }
+
+  void _notify(String message) {
+    state = state.copyWith(notice: message, noticeId: state.noticeId + 1);
+  }
+
+  // ── Host controls ─────────────────────────────────────────────────────────
+
+  /// Host: turn commenting on or off for everyone.
+  Future<bool> setCommentsEnabled(bool enabled) async {
+    final roomId = streamId;
+    if (roomId == null) return false;
+    final previous = state.allowChat;
+    state = state.copyWith(allowChat: enabled);
+    try {
+      final settings = await LiveApi.updateSettings(roomId, allowChat: enabled);
+      if (mounted) state = state.copyWith(allowChat: settings.allowChat);
+      return true;
+    } on LiveApiException catch (e) {
+      if (mounted) {
+        state = state.copyWith(allowChat: previous);
+        _notify(e.message);
+      }
+      return false;
+    }
+  }
+
+  /// Host: pin [comment] for everyone, or unpin with null.
+  Future<void> pinComment(LiveComment? comment) async {
+    final roomId = streamId;
+    if (roomId == null) return;
+    try {
+      final result = await LiveApi.pin(roomId, comment?.id);
+      if (!mounted) return;
+      state = result.pinned == null
+          ? state.copyWith(clearPinned: true)
+          : state.copyWith(pinned: result.pinned);
+    } on LiveApiException catch (e) {
+      if (mounted) _notify(e.message);
+    }
+  }
+
+  /// Host: remove a viewer from this live. Their comments disappear from the host's list too.
+  Future<bool> removeViewer(String userId) async {
+    final roomId = streamId;
+    if (roomId == null || userId.isEmpty) return false;
+    try {
+      await LiveApi.removeViewer(roomId, userId);
+      if (!mounted) return true;
+      state = state.copyWith(
+        comments: state.comments.where((c) => c.senderId != userId).toList(),
+      );
+      return true;
+    } on LiveApiException catch (e) {
+      if (mounted) _notify(e.message);
+      return false;
     }
   }
 
@@ -317,6 +464,10 @@ class LiveStreamController extends StateNotifier<LiveStreamState> {
   Future<void> addUserComment(String text) async {
     final trimmed = text.trim();
     if (trimmed.isEmpty) return;
+    if (!state.allowChat) {
+      _notify('The host turned off commenting');
+      return;
+    }
 
     // 1. Try WebSocket `{ "type": "chat", "content": ..., "colorHex": "#FFFFFF" }`
     final sentViaWs = _wsClient?.send({
@@ -350,6 +501,10 @@ class LiveStreamController extends StateNotifier<LiveStreamState> {
               LiveComment.fromJson(decoded, baseUrl: ApiConfig.baseUrl),
             );
           }
+        } else if (res.statusCode == 403 && mounted) {
+          final decoded = jsonDecode(res.body);
+          final detail = decoded is Map<String, dynamic> ? decoded['detail']?.toString() : null;
+          _notify(detail ?? "You can't comment on this live");
         }
       } catch (_) {}
     }
