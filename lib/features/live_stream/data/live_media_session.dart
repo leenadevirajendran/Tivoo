@@ -151,7 +151,11 @@ class LiveViewerMedia {
     final room = lk.Room(roomOptions: _roomOptions());
     _room = room;
     _listener = room.createListener()
-      ..on<lk.TrackSubscribedEvent>((event) => _pickHostVideo())
+      ..on<lk.TrackSubscribedEvent>((event) {
+        _pickHostVideo();
+        // The host's sound arrived: make sure the phone is allowed to play it.
+        if (event.track is lk.AudioTrack) unawaited(room.startAudio().catchError((_) {}));
+      })
       ..on<lk.TrackUnsubscribedEvent>((event) => _pickHostVideo())
       ..on<lk.TrackMutedEvent>((event) => _pickHostVideo())
       ..on<lk.TrackUnmutedEvent>((event) => _pickHostVideo())
@@ -166,6 +170,10 @@ class LiveViewerMedia {
         if (status.value != LiveMediaStatus.ended) status.value = LiveMediaStatus.failed;
       });
     try {
+      // Play the host's sound on the loudspeaker (headphones still win when plugged in).
+      try {
+        await lk.AudioManager.instance.setSpeakerOutputPreferred(true);
+      } catch (_) {}
       await room.connect(url, token);
       status.value = LiveMediaStatus.live;
       _pickHostVideo();

@@ -8,6 +8,7 @@ import '../../../../core/services/session_storage.dart';
 import '../../auth/presentation/controllers/auth_controller.dart';
 import '../../gift/gift_options.dart';
 import '../models/wallet_models.dart';
+import '../../../core/utils/server_time.dart';
 
 String _generateUuidV4() {
   final rng = Random.secure();
@@ -134,9 +135,9 @@ class WalletController extends StateNotifier<WalletState> {
             final rawDate = item['createdAt']?.toString();
             String dateText = 'Recent';
             if (rawDate != null) {
-              final parsedDate = DateTime.tryParse(rawDate);
+              final parsedDate = parseServerTime(rawDate);
               if (parsedDate != null) {
-                dateText = DateFormat('dd MMM yyyy, hh:mm a').format(parsedDate.toLocal());
+                dateText = DateFormat('dd MMM yyyy, hh:mm a').format(parsedDate);
               }
             }
 

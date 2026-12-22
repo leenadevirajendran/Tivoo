@@ -1,4 +1,5 @@
 import '../../../../core/config/api_config.dart';
+import '../../../../core/utils/server_time.dart';
 
 enum LiveCommentType {
   chat,
@@ -80,7 +81,7 @@ class LiveComment {
       userAvatarUrl: avatar.isNotEmpty ? avatar : null,
       message: json['content']?.toString() ?? json['message']?.toString() ?? '',
       timestamp: json['createdAt'] != null
-          ? (DateTime.tryParse(json['createdAt'].toString())?.toLocal() ?? DateTime.now())
+          ? (parseServerTime(json['createdAt']) ?? DateTime.now())
           : DateTime.now(),
       type: type,
       starsCount: (json['starsCount'] as num?)?.toInt(),

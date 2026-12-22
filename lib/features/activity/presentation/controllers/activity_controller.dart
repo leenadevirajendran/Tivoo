@@ -8,6 +8,7 @@ import '../../../../core/network/tivoo_http_client.dart';
 import '../../../../core/services/session_storage.dart';
 import '../../../auth/presentation/controllers/auth_controller.dart';
 import '../../domain/models/activity_item_model.dart';
+import '../../../../core/utils/server_time.dart';
 
 class ActivityState {
   final int selectedCategoryIndex;
@@ -339,9 +340,9 @@ class ActivityController extends StateNotifier<ActivityState> {
 
   String _formatTimeAgo(String? iso) {
     if (iso == null || iso.isEmpty) return 'Just now';
-    final dt = DateTime.tryParse(iso);
+    final dt = parseServerTime(iso);
     if (dt == null) return 'Just now';
-    final diff = DateTime.now().difference(dt.toLocal());
+    final diff = DateTime.now().difference(dt);
     if (diff.inMinutes < 1) return 'Just now';
     if (diff.inMinutes < 60) return '${diff.inMinutes}m ago';
     if (diff.inHours < 24) return '${diff.inHours}h ago';

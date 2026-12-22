@@ -14,6 +14,7 @@ import '../../../chat_room/chat_room_party_screen.dart';
 import '../../../profile/presentation/controllers/follow_requests_controller.dart';
 import '../../../profile/presentation/screens/find_people_screen.dart';
 import '../../../wallet/presentation/screens/wallet_screen.dart';
+import '../../../../core/theme/app_colors.dart';
 
 /// Home: header, hero banner, category pills (Live / PK Battle / Chat Room / Popular)
 /// and the 2-column grid of live cards. PK Battle and Chat Room open full screen.
@@ -38,7 +39,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     if (index == _chat) {
       Navigator.of(context).push(
         MaterialPageRoute(
-          builder: (context) => ChatRoomPartyScreen(initialStage: 1, onBack: () => Navigator.of(context).pop()),
+          builder: (context) => ChatRoomPartyScreen(
+            initialStage: 1,
+            onBack: () => Navigator.of(context).pop(),
+          ),
         ),
       );
       return;
@@ -47,16 +51,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }
 
   void _openGoLive() {
-    Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => const GoLiveBroadcastScreen()),
-    );
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => const GoLiveBroadcastScreen()));
   }
 
   @override
   Widget build(BuildContext context) {
     final streams = ref.watch(homeControllerProvider).allStreams;
     final shown = _tab == _popular
-        ? ([...streams]..sort((a, b) => (b.heatScore ?? 0).compareTo(a.heatScore ?? 0)))
+        ? ([...streams]
+            ..sort((a, b) => (b.heatScore ?? 0).compareTo(a.heatScore ?? 0)))
         : streams;
 
     final notifCount = ref.watch(activityControllerProvider).unreadCount;
@@ -66,49 +71,67 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       body: Stack(
         children: [
           const Positioned.fill(child: LuxeBackdrop()),
-          CustomScrollView(
-            physics: const BouncingScrollPhysics(),
-            slivers: [
-              SliverSafeArea(
-                bottom: false,
-                sliver: SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(14, 18, 14, 14),
-                    child: HomeHeader(
-                      notificationCount: notifCount +
-                          ref.watch(pendingFollowRequestsCountProvider),
-                      onSearchTap: () {
-                        Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) => const FindPeopleScreen(),
-                          ),
-                        );
-                      },
-                      onWalletTap: () => WalletScreen.push(context),
-                      onNotificationsTap: () {
-                        Navigator.of(context).push(
-                          MaterialPageRoute(builder: (_) => const ActivityScreen()),
-                        );
-                      },
-                      onGoLiveTap: _openGoLive,
+          RefreshIndicator(
+            color: AppColors.primaryPink,
+            onRefresh: () =>
+                ref.read(homeControllerProvider.notifier).fetchLiveRooms(),
+            child: CustomScrollView(
+              physics: const AlwaysScrollableScrollPhysics(
+                parent: BouncingScrollPhysics(),
+              ),
+              slivers: [
+                SliverSafeArea(
+                  bottom: false,
+                  sliver: SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 18, 14, 14),
+                      child: HomeHeader(
+                        notificationCount:
+                            notifCount +
+                            ref.watch(pendingFollowRequestsCountProvider),
+                        onSearchTap: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => const FindPeopleScreen(),
+                            ),
+                          );
+                        },
+                        onWalletTap: () => WalletScreen.push(context),
+                        onNotificationsTap: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => const ActivityScreen(),
+                            ),
+                          );
+                        },
+                        onGoLiveTap: _openGoLive,
+                      ),
                     ),
                   ),
                 ),
-              ),
-              const SliverToBoxAdapter(
-                child: Padding(padding: EdgeInsets.symmetric(horizontal: 14), child: HomeHeroBanner()),
-              ),
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  child: HomeCategoryTabs(selectedIndex: _tab, onSelected: _onTab),
+                const SliverToBoxAdapter(
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 14),
+                    child: HomeHeroBanner(),
+                  ),
                 ),
-              ),
-              PopularTaalmilView(
-                streams: shown,
-                onFollowTap: (s) => ref.read(homeControllerProvider.notifier).toggleFollow(s.id),
-              ),
-            ],
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    child: HomeCategoryTabs(
+                      selectedIndex: _tab,
+                      onSelected: _onTab,
+                    ),
+                  ),
+                ),
+                PopularTaalmilView(
+                  streams: shown,
+                  onFollowTap: (s) => ref
+                      .read(homeControllerProvider.notifier)
+                      .toggleFollow(s.id),
+                ),
+              ],
+            ),
           ),
         ],
       ),

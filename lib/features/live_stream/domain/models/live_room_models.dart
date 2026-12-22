@@ -1,9 +1,10 @@
 import '../../../../core/config/api_config.dart';
 import '../../../broadcast/domain/models/live_filter.dart';
 import 'live_comment.dart';
+import '../../../../core/utils/server_time.dart';
 
 DateTime? _date(Object? raw) =>
-    raw == null ? null : DateTime.tryParse(raw.toString())?.toLocal();
+    parseServerTime(raw);
 
 int _int(Object? raw) => (raw as num?)?.toInt() ?? 0;
 

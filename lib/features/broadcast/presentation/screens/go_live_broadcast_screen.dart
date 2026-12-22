@@ -29,6 +29,7 @@ import '../../../live_stream/data/live_api.dart';
 import '../../../live_stream/data/live_media_session.dart';
 import '../../../live_stream/domain/models/live_comment.dart';
 import '../../../live_stream/presentation/controllers/live_stream_controller.dart';
+import '../../../live_stream/presentation/widgets/active_gift_animation_overlay.dart';
 import '../../../live_stream/presentation/widgets/host_live_controls.dart';
 import '../../../live_stream/presentation/widgets/live_chat_list_view.dart';
 import '../../../pk_battle/core/pk_models.dart';
@@ -68,6 +69,8 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
   String? _currentStreamId;
   String? _cachedAccessToken;
   ProviderSubscription<int>? _liveSubscription;
+  ProviderSubscription<LiveGiftEvent?>? _giftSubscription;
+  final GlobalKey<ActiveGiftAnimationOverlayState> _giftOverlayKey = GlobalKey();
   Uint8List? _coverBytes;
   late final TextEditingController _titleController;
   String _selectedCategory = 'Popular';
@@ -354,6 +357,21 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
         },
       );
 
+      // Gifts viewers send arrive on the same socket: play them for the host too.
+      _giftSubscription?.close();
+      _giftSubscription = ref.listenManual<LiveGiftEvent?>(
+        liveStreamControllerProvider(streamId).select((s) => s.latestGiftEvent),
+        (prev, next) {
+          if (!mounted || next == null || next.transactionId == prev?.transactionId) return;
+          _giftOverlayKey.currentState?.playGift(
+            next.gift,
+            senderName: next.senderName,
+            count: next.quantity,
+            recipient: 'you',
+          );
+        },
+      );
+
       if (!mounted) {
         unawaited(_endLiveIfNeeded());
         return;
@@ -595,6 +613,8 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
               final roomId = _currentStreamId;
               _liveSubscription?.close();
               _liveSubscription = null;
+              _giftSubscription?.close();
+              _giftSubscription = null;
               if (ctx.mounted) Navigator.of(ctx).pop();
               // Stop the clock and the LIVE badge straight away, before the summary opens.
               _elapsedTimer?.cancel();
@@ -703,6 +723,7 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
       unawaited(_endLiveIfNeeded());
     }
     _liveSubscription?.close();
+    _giftSubscription?.close();
     _viewerTimer?.cancel();
     _elapsedTimer?.cancel();
     unawaited(_media.dispose());
@@ -721,7 +742,10 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
       child: Scaffold(
         backgroundColor: const Color(0xFF070514),
         resizeToAvoidBottomInset: false,
-        body: _buildBody(),
+        body: ActiveGiftAnimationOverlay(
+          key: _giftOverlayKey,
+          child: _buildBody(),
+        ),
       ),
     );
   }

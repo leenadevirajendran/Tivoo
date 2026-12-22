@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import '../../../../core/config/api_config.dart';
+import '../../../../core/utils/server_time.dart';
 
 /// Status of the follow relationship resembling Instagram.
 enum FollowStatus {
@@ -138,8 +139,8 @@ class FollowRelationship {
       followerCount: (json['followerCount'] as num?)?.toInt() ?? 0,
       isCloseFriend: json['isCloseFriend'] == true,
       isMuted: json['isMuted'] == true,
-      requestedAt: json['requestedAt'] != null ? DateTime.tryParse(json['requestedAt'].toString()) : null,
-      followedAt: json['followedAt'] != null ? DateTime.tryParse(json['followedAt'].toString()) : null,
+      requestedAt: parseServerTime(json['requestedAt']),
+      followedAt: parseServerTime(json['followedAt']),
     );
   }
 

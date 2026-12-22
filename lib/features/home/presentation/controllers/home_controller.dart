@@ -1,8 +1,10 @@
 import 'dart:convert';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/config/api_config.dart';
 import '../../../../core/network/tivoo_http_client.dart';
 import '../../../../core/services/session_storage.dart';
+import '../../../../core/services/tivoo_websocket_service.dart';
 import '../../../auth/presentation/controllers/auth_controller.dart';
 import '../../../profile/presentation/controllers/profile_controller.dart';
 import '../../data/mock_live_data.dart';
@@ -49,18 +51,61 @@ class HomeState {
   }
 }
 
-class HomeController extends StateNotifier<HomeState> {
+class HomeController extends StateNotifier<HomeState> with WidgetsBindingObserver {
   final Ref? _ref;
+
+  /// The signed-in user's socket: the server says `live_rooms_changed` whenever someone
+  /// goes live or ends, so the Live list updates on every phone without a pull.
+  TivooWebSocketClient? _userSocket;
+  String? _userSocketToken;
+
   HomeController([this._ref]) : super(const HomeState()) {
+    if (_ref != null) WidgetsBinding.instance.addObserver(this);
     fetchLiveRooms();
   }
 
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Back from the background: lives may have started or ended meanwhile.
+    if (state == AppLifecycleState.resumed) fetchLiveRooms();
+  }
+
+  /// Opens (or reopens after a new sign-in) the socket that announces live list changes.
+  void _ensureUserSocket(String? token) {
+    if (_ref == null || token == null || token.isEmpty) return;
+    if (_userSocket != null && _userSocketToken == token) return;
+    _userSocket?.dispose();
+    _userSocketToken = token;
+    var connectedBefore = false;
+    _userSocket = TivooWebSocketClient(
+      path: '/ws/dm',
+      token: token,
+      onEvent: (event, _) {
+        if (event == 'live_rooms_changed') fetchLiveRooms();
+      },
+      onConnectionChanged: (connected) {
+        // After a dropped connection, catch up on anything missed while offline.
+        if (connected && connectedBefore) fetchLiveRooms();
+        if (connected) connectedBefore = true;
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    if (_ref != null) WidgetsBinding.instance.removeObserver(this);
+    _userSocket?.dispose();
+    super.dispose();
+  }
+
   Future<void> fetchLiveRooms() async {
+    if (!mounted) return;
     state = state.copyWith(isLoading: true);
     try {
       final url = Uri.parse('${ApiConfig.baseUrl}/api/live/rooms?status_filter=live');
       // Signed in, the server lists people you follow first and hides blocked people.
       final token = await SessionStorage.getAccessToken();
+      _ensureUserSocket(token);
       final res = await TivooHttpClient.instance
           .get(url, headers: {
             if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
@@ -123,12 +168,12 @@ class HomeController extends StateNotifier<HomeState> {
               ],
             );
           }).toList();
-          state = state.copyWith(allStreams: rooms, isLoading: false);
+          if (mounted) state = state.copyWith(allStreams: rooms, isLoading: false);
           return;
         }
       }
     } catch (_) {}
-    state = state.copyWith(isLoading: false);
+    if (mounted) state = state.copyWith(isLoading: false);
   }
 
   void selectCategory(int index) {

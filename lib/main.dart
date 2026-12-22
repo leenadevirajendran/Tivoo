@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:livekit_client/livekit_client.dart' as lk;
 import 'package:visibility_detector/visibility_detector.dart';
 import 'core/services/device_profile.dart';
 import 'core/services/page_route_tracker.dart';
@@ -11,6 +12,16 @@ import 'features/onboarding/presentation/screens/splash_screen.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await DeviceProfile.init();
+
+  // Live streams are one-way, so their sound plays like a video (loudspeaker, media volume)
+  // instead of like a phone call, which can come out of the earpiece or stay silent.
+  // Android reads this once, before the first live connection.
+  try {
+    await lk.LiveKitClient.initialize(
+      // ignore: experimental_member_use
+      initialAudioSessionOptions: const lk.AudioSessionOptions.mediaPlayback(),
+    );
+  } catch (_) {}
 
   // Keep decoded images small so older phones don't stall on memory clean-ups.
   final lowEnd = DeviceProfile.isLowEnd;

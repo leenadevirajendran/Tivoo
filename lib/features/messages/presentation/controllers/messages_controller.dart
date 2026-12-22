@@ -8,6 +8,7 @@ import '../../../../core/services/tivoo_websocket_service.dart';
 import '../../../auth/presentation/controllers/auth_controller.dart';
 import '../../domain/models/chat_message.dart';
 import '../../domain/models/message_privacy_settings.dart';
+import '../../../../core/utils/server_time.dart';
 
 /// State of the Messages feature.
 class MessagesState {
@@ -137,7 +138,7 @@ class MessagesController extends StateNotifier<MessagesState> {
               isVerified: c['peerVerified'] == true,
               isOnline: c['peerOnline'] == true,
               lastMessage: c['lastMessage']?.toString() ?? '',
-              lastMessageTime: DateTime.tryParse(c['lastMessageTime']?.toString() ?? '') ?? DateTime.now(),
+              lastMessageTime: parseServerTime(c['lastMessageTime']) ?? DateTime.now(),
               unreadCount: (c['unreadCount'] as num?)?.toInt() ?? 0,
             );
           }).toList();
@@ -210,7 +211,7 @@ class MessagesController extends StateNotifier<MessagesState> {
       senderName: m['senderName']?.toString() ?? (isMe ? 'You' : 'User'),
       senderAvatar: avatar,
       text: m['content']?.toString() ?? '',
-      timestamp: DateTime.tryParse(m['createdAt']?.toString() ?? '') ?? DateTime.now(),
+      timestamp: parseServerTime(m['createdAt']) ?? DateTime.now(),
       isMe: isMe,
       status: m['isRead'] == true ? MessageStatus.read : MessageStatus.delivered,
       type: type,

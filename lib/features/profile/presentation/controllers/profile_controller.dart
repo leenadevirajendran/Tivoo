@@ -11,6 +11,7 @@ import '../../../auth/presentation/controllers/auth_controller.dart';
 import '../../../explore/domain/models/video_post.dart';
 import '../../domain/models/follow_relationship.dart';
 import '../../domain/models/user_profile_model.dart';
+import '../../../../core/utils/server_time.dart';
 
 class UsernameCheckResult {
   final bool available;
@@ -216,7 +217,7 @@ class ProfileController extends StateNotifier<ProfileState> {
               viewsCount: '${v['views'] ?? 0}',
               likesCount: '${v['likes'] ?? 0}',
               createdAt:
-                  DateTime.tryParse(v['createdAt']?.toString() ?? '') ??
+                  parseServerTime(v['createdAt']) ??
                   DateTime.now(),
             );
           }).toList();
