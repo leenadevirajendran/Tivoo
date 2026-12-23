@@ -1444,10 +1444,11 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
           ),
         ),
 
-        // Right Floating Action Column: PK Battle, Flip, Flash, Filter Wand, More Options
+        // Right Floating Action Column: PK Battle, Flip, Flash, Filter Wand, More Options.
+        // During a PK battle it moves below the split screen and score bar, without labels.
         Positioned(
           right: 16,
-          top: topPadding + 64,
+          top: _pkActionsTop() ?? topPadding + 64,
           child: Column(
             children: [
               _buildRightAction(
@@ -1457,20 +1458,20 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
                 label: 'PK',
                 hasGlow: true,
               ),
-              const SizedBox(height: 12),
+              SizedBox(height: _pkActionsTop() == null ? 12 : 8),
               _buildRightAction(
                 icon: Icons.cameraswitch_rounded,
                 onTap: _flipCamera,
                 label: 'Flip',
               ),
-              const SizedBox(height: 12),
+              SizedBox(height: _pkActionsTop() == null ? 12 : 8),
               _buildRightAction(
                 icon: _isFlashOn ? Icons.flash_on_rounded : Icons.flash_off_rounded,
                 color: _isFlashOn ? const Color(0xFFFFD600) : Colors.white,
                 onTap: _toggleFlash,
                 label: 'Flash',
               ),
-              const SizedBox(height: 12),
+              SizedBox(height: _pkActionsTop() == null ? 12 : 8),
               _buildRightAction(
                 icon: Icons.auto_awesome_rounded,
                 color: const Color(0xFFFF2DC0),
@@ -1478,7 +1479,7 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
                 label: 'Filters',
                 hasGlow: true,
               ),
-              const SizedBox(height: 12),
+              SizedBox(height: _pkActionsTop() == null ? 12 : 8),
               _buildRightAction(
                 icon: Icons.tune_rounded,
                 onTap: _openHostSettings,
@@ -1577,6 +1578,19 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
     );
   }
 
+  /// During a PK battle: where the right-hand buttons start, just below the score bar
+  /// (and top gifters), so they never cover the videos. Null when not in a battle.
+  double? _pkActionsTop() {
+    final roomId = _currentStreamId;
+    if (!_isLive || roomId == null) return null;
+    final battle = ref.watch(liveStreamControllerProvider(roomId).select((s) => s.pkBattle));
+    if (battle == null) return null;
+    final hasGifters = battle.hostA.topGifters.isNotEmpty || battle.hostB.topGifters.isNotEmpty;
+    return PkLiveStage.splitTop(context) +
+        PkLiveStage.splitHeight(MediaQuery.sizeOf(context).width) +
+        (hasGifters ? 104 : 64);
+  }
+
   Widget _buildRightAction({
     required IconData icon,
     required VoidCallback onTap,
@@ -1584,6 +1598,7 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
     Color color = Colors.white,
     bool hasGlow = false,
   }) {
+    final showLabel = _pkActionsTop() == null;
     return GestureDetector(
       onTap: onTap,
       behavior: HitTestBehavior.opaque,
@@ -1612,16 +1627,18 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
             ),
             child: Icon(icon, color: color, size: 22),
           ),
-          const SizedBox(height: 3),
-          Text(
-            label,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              shadows: [Shadow(color: Colors.black54, blurRadius: 4)],
+          if (showLabel) ...[
+            const SizedBox(height: 3),
+            Text(
+              label,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                shadows: [Shadow(color: Colors.black54, blurRadius: 4)],
+              ),
             ),
-          ),
+          ],
         ],
       ),
     );
