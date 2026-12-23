@@ -34,6 +34,9 @@ class LiveStreamCardModel {
   /// Filter the host has on (backend `activeFilter`); viewers apply the same one.
   final LiveFilter activeFilter;
 
+  /// Set while this host is in a PK battle (backend `pkBattleId`).
+  final String? pkBattleId;
+
   const LiveStreamCardModel({
     required this.id,
     this.userId,
@@ -59,6 +62,7 @@ class LiveStreamCardModel {
     this.tags = const [],
     this.badge,
     this.activeFilter = LiveFilter.none,
+    this.pkBattleId,
   });
 
   String get displayUserId {
@@ -95,6 +99,8 @@ class LiveStreamCardModel {
     List<String>? tags,
     String? badge,
     LiveFilter? activeFilter,
+    String? pkBattleId,
+    bool clearPkBattle = false,
   }) {
     return LiveStreamCardModel(
       id: id ?? this.id,
@@ -121,6 +127,7 @@ class LiveStreamCardModel {
       tags: tags ?? this.tags,
       badge: badge ?? this.badge,
       activeFilter: activeFilter ?? this.activeFilter,
+      pkBattleId: clearPkBattle ? null : (pkBattleId ?? this.pkBattleId),
     );
   }
 }

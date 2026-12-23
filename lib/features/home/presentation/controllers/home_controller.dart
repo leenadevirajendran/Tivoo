@@ -161,6 +161,8 @@ class HomeController extends StateNotifier<HomeState> with WidgetsBindingObserve
               heatScore: likesCount,
               isLive: r['status'] == 'live',
               activeFilter: LiveFilter.fromId(r['activeFilter']?.toString()),
+              pkBattleId: (r['pkBattleId']?.toString() ?? '').isEmpty ? null : r['pkBattleId'].toString(),
+              isPk: (r['pkBattleId']?.toString() ?? '').isNotEmpty,
               category: category.isNotEmpty ? category : 'Popular',
               tags: [
                 if (category.isNotEmpty) category else 'Live',
