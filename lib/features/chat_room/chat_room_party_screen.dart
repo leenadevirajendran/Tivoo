@@ -28,6 +28,7 @@ import 'widgets/room_ended_view.dart';
 import 'widgets/room_list_view.dart';
 import 'widgets/room_stage_view.dart';
 import '../../core/widgets/tivoo_share_sheet.dart';
+import '../../core/services/screen_awake.dart';
 
 /// Chat room flow:
 /// 1 room list → 2 join preview → 3 inside the room → 4 "End room?" → 5 room ended summary.
@@ -124,6 +125,7 @@ class _ChatRoomPartyScreenState extends ConsumerState<ChatRoomPartyScreen> {
   @override
   void initState() {
     super.initState();
+    ScreenAwake.acquire();
     _fetchLivePartyRooms();
     _ambientHearts = Timer.periodic(const Duration(seconds: 6), (_) {
       if (mounted && _stage == 3) _heartsKey.currentState?.addHeart();
@@ -186,6 +188,7 @@ class _ChatRoomPartyScreenState extends ConsumerState<ChatRoomPartyScreen> {
 
   @override
   void dispose() {
+    ScreenAwake.release();
     _ambientHearts?.cancel();
     _commentSimulationTimer?.cancel();
     _hostResponseTimer?.cancel();

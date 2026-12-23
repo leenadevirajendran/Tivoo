@@ -37,6 +37,7 @@ import '../../../profile/presentation/controllers/follow_controller.dart';
 import '../../../profile/presentation/widgets/instagram_follow_actions_sheet.dart';
 import '../widgets/viewer_more_options_sheet.dart';
 import '../widgets/creator_more_options_sheet.dart';
+import '../../../../core/services/screen_awake.dart';
 
 /// Full-screen live viewer, vertically swipeable between [streams] the way
 /// TikTok/Bigo Live feeds work — each page plays its own video only while
@@ -65,10 +66,13 @@ class _LiveStreamScreenState extends State<LiveStreamScreen> {
   void initState() {
     super.initState();
     _pageController = PageController(initialPage: widget.initialIndex);
+    // Watching a live: don't let the screen time out.
+    ScreenAwake.acquire();
   }
 
   @override
   void dispose() {
+    ScreenAwake.release();
     _pageController.dispose();
     super.dispose();
   }

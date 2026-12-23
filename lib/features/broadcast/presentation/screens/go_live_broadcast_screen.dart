@@ -35,6 +35,7 @@ import '../../../live_stream/presentation/widgets/live_chat_list_view.dart';
 import '../../../pk_battle/core/pk_models.dart';
 import '../../../pk_battle/sheets/pk_match_flow.dart';
 import '../../../profile/domain/models/user_profile_model.dart';
+import '../../../../core/services/screen_awake.dart';
 
 enum _BroadcastStatus { requesting, denied, error, ready }
 
@@ -95,6 +96,8 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
   @override
   void initState() {
     super.initState();
+    // Preview and live: the host is often not touching the phone, so keep the screen on.
+    ScreenAwake.acquire();
     final user = ref.read(authControllerProvider).currentUser;
     final streamerName = _resolveStreamerName(user);
     _titleController = TextEditingController(
@@ -716,6 +719,7 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
 
   @override
   void dispose() {
+    ScreenAwake.release();
     WidgetsBinding.instance.removeObserver(this);
     _heartbeatTimer?.cancel();
     _heartbeatTimer = null;

@@ -41,6 +41,7 @@ import '../stage/pk_score_bar.dart';
 import '../stage/pk_stage.dart';
 import '../stage/pk_top_gifters.dart';
 import '../stage/pk_video_arena.dart';
+import '../../../core/services/screen_awake.dart';
 
 /// One PK battle page inside the vertical feed.
 abstract class PkBattleView extends ConsumerStatefulWidget {
@@ -239,6 +240,7 @@ abstract class PkBattleViewState<T extends PkBattleView> extends ConsumerState<T
   @override
   void initState() {
     super.initState();
+    ScreenAwake.acquire();
     GiftVideoPool.instance.warmUp();
     final match = widget.feedItem.match;
     left = match.left;
@@ -286,6 +288,7 @@ abstract class PkBattleViewState<T extends PkBattleView> extends ConsumerState<T
 
   @override
   void dispose() {
+    ScreenAwake.release();
     _stopBattleTimers();
     chat.dispose();
     secondsRemaining.dispose();
