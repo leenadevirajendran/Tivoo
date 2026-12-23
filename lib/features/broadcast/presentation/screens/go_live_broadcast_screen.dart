@@ -10,7 +10,6 @@ import 'package:livekit_client/livekit_client.dart' as lk;
 import 'package:permission_handler/permission_handler.dart';
 
 import '../../../../core/config/api_config.dart';
-import '../../../../core/constants/app_assets.dart';
 import '../../../../core/network/tivoo_http_client.dart';
 import '../../../../core/services/session_storage.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -32,8 +31,13 @@ import '../../../live_stream/presentation/controllers/live_stream_controller.dar
 import '../../../live_stream/presentation/widgets/active_gift_animation_overlay.dart';
 import '../../../live_stream/presentation/widgets/host_live_controls.dart';
 import '../../../live_stream/presentation/widgets/live_chat_list_view.dart';
-import '../../../pk_battle/core/pk_models.dart';
-import '../../../pk_battle/sheets/pk_match_flow.dart';
+import '../../../pk_battle/data/pk_api.dart';
+import '../../../pk_battle/domain/pk_battle_models.dart';
+import '../../../pk_battle/live/pk_host_link.dart';
+import '../../../pk_battle/live/pk_invite_dialog.dart';
+import '../../../pk_battle/live/pk_live_stage.dart';
+import '../../../pk_battle/live/pk_opponent_video.dart';
+import '../../../pk_battle/live/pk_start_sheet.dart';
 import '../../../profile/domain/models/user_profile_model.dart';
 import '../../../../core/services/screen_awake.dart';
 
@@ -71,6 +75,10 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
   String? _cachedAccessToken;
   ProviderSubscription<int>? _liveSubscription;
   ProviderSubscription<LiveGiftEvent?>? _giftSubscription;
+
+  /// PK invites and answers for this host, while live.
+  PkHostLink? _pkLink;
+  bool _pkInviteOpen = false;
   final GlobalKey<ActiveGiftAnimationOverlayState> _giftOverlayKey = GlobalKey();
   Uint8List? _coverBytes;
   late final TextEditingController _titleController;
@@ -360,6 +368,9 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
         },
       );
 
+      _pkLink?.dispose();
+      _pkLink = PkHostLink(onChallenge: _onPkChallenge)..connect();
+
       // Gifts viewers send arrive on the same socket: play them for the host too.
       _giftSubscription?.close();
       _giftSubscription = ref.listenManual<LiveGiftEvent?>(
@@ -556,25 +567,123 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
     setState(() => _showFilterRow = !_showFilterRow);
   }
 
-  void _openPkBattle() {
-    final user = ref.read(authControllerProvider).currentUser;
-    final streamerName = _resolveStreamerName(user);
+  PkBattle? get _pkBattle {
+    final roomId = _currentStreamId;
+    if (!_isLive || roomId == null) return null;
+    return ref.read(liveStreamControllerProvider(roomId)).pkBattle;
+  }
 
-    PkMatchFlow(
+  /// PK button: choose a length, then a random match or invite someone who is live.
+  void _openPkBattle({PkOpponentChoice? rematchWith, int? duration}) {
+    final roomId = _currentStreamId;
+    final link = _pkLink;
+    final me = ref.read(authControllerProvider).currentUser?.id ?? '';
+    if (!_isLive || roomId == null || link == null || _liveFinished) {
+      _showSnack('Go live first to start a PK battle');
+      return;
+    }
+    if (_pkBattle?.isActive ?? false) {
+      _showSnack("You're already in a PK battle");
+      return;
+    }
+    PkStartSheet.show(
+      context,
+      myRoomId: roomId,
+      myUserId: me,
+      link: link,
+      rematchWith: rematchWith,
+      initialDuration: duration ?? kPkDefaultDuration,
+    );
+  }
+
+  /// Another host invited us. Busy (in a battle, or another invite open): decline for us.
+  Future<void> _onPkChallenge(PkBattle invite) async {
+    final roomId = _currentStreamId;
+    final link = _pkLink;
+    if (!mounted || roomId == null || link == null || !_isLive || _liveFinished) return;
+    if (_pkInviteOpen || (_pkBattle?.isActive ?? false)) {
+      unawaited(PkApi.decline(invite.id).then((_) {}, onError: (_) {}));
+      return;
+    }
+    _pkInviteOpen = true;
+    final battle = await PkInviteDialog.show(context, invite: invite, myRoomId: roomId, link: link);
+    _pkInviteOpen = false;
+    if (battle != null && mounted) {
+      unawaited(ref.read(liveStreamControllerProvider(roomId).notifier).refreshPkBattle(battle.id));
+    }
+  }
+
+  Future<void> _confirmEndPk(PkBattle battle) async {
+    final ok = await showDialog<bool>(
       context: context,
-      host: PkHost(
-        id: user?.id ?? '',
-        roomId: _currentStreamId,
-        name: streamerName,
-        avatarAsset: (user?.avatarUrl.isNotEmpty == true)
-            ? ApiConfig.resolveMediaUrl(user!.avatarUrl)
-            : '',
-        videoAsset: AppAssets.video1,
-        likes: '0',
-        viewers: _formattedViewers,
-        coverBytes: _coverBytes,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF16113A),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text('End the PK battle?', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+        content: Text(
+          'The battle ends now and the higher score wins.',
+          style: TextStyle(color: Colors.white.withValues(alpha: 0.7)),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Keep going')),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('End PK', style: TextStyle(color: AppColors.liveRed, fontWeight: FontWeight.w800)),
+          ),
+        ],
       ),
-    ).start();
+    );
+    if (ok != true) return;
+    try {
+      await PkApi.end(battle.id);
+    } on LiveApiException catch (e) {
+      _showSnack(e.message);
+    }
+  }
+
+  void _pkRematch(PkBattle battle) {
+    final roomId = _currentStreamId;
+    if (roomId == null) return;
+    final opponent = battle.opponentOfRoom(roomId);
+    ref.read(liveStreamControllerProvider(roomId).notifier).closePkResult();
+    if (opponent == null) return;
+    _openPkBattle(
+      rematchWith: PkOpponentChoice(
+        userId: opponent.id,
+        name: opponent.displayName,
+        avatarUrl: opponent.avatarUrl.isNotEmpty ? opponent.avatarUrl : null,
+        roomId: opponent.roomId,
+      ),
+      duration: battle.durationSeconds,
+    );
+  }
+
+  /// Split screen while in a PK battle; otherwise the normal full-screen camera.
+  Widget _buildVideoLayer() {
+    final camera = RepaintBoundary(
+      child: LiveFilterView(filter: _filter, child: _buildCameraPreview()),
+    );
+    final roomId = _currentStreamId;
+    if (!_isLive || roomId == null) return camera;
+    final battle = ref.watch(liveStreamControllerProvider(roomId).select((s) => s.pkBattle));
+    if (battle == null) return camera;
+    final opponent = battle.opponentOfRoom(roomId);
+    return PkLiveStage(
+      battle: battle,
+      myRoomId: roomId,
+      leftVideo: camera,
+      rightVideo: opponent == null
+          ? const ColoredBox(color: Colors.black)
+          : PkOpponentVideo(
+              key: ValueKey('pk_${battle.id}'),
+              battleId: battle.id,
+              myRoomId: roomId,
+              opponent: opponent,
+            ),
+      onEndEarly: () => _confirmEndPk(battle),
+      onRematch: _liveFinished ? null : () => _pkRematch(battle),
+      onCloseResult: () => ref.read(liveStreamControllerProvider(roomId).notifier).closePkResult(),
+    );
   }
 
   void _endLiveConfirm() {
@@ -618,6 +727,8 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
               _liveSubscription = null;
               _giftSubscription?.close();
               _giftSubscription = null;
+              _pkLink?.dispose();
+              _pkLink = null;
               if (ctx.mounted) Navigator.of(ctx).pop();
               // Stop the clock and the LIVE badge straight away, before the summary opens.
               _elapsedTimer?.cancel();
@@ -728,6 +839,7 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
     }
     _liveSubscription?.close();
     _giftSubscription?.close();
+    _pkLink?.dispose();
     _viewerTimer?.cancel();
     _elapsedTimer?.cancel();
     unawaited(_media.dispose());
@@ -782,10 +894,9 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
         return Stack(
           fit: StackFit.expand,
           children: [
-            // 1. Full-screen camera with the chosen filter (viewers see the same filter)
-            RepaintBoundary(
-              child: LiveFilterView(filter: _filter, child: _buildCameraPreview()),
-            ),
+            // 1. Full-screen camera with the chosen filter (viewers see the same filter),
+            //    or the PK split screen during a battle.
+            _buildVideoLayer(),
 
             // 2. Connection banner while the live reconnects
             if (_isLive) _buildConnectionBanner(),

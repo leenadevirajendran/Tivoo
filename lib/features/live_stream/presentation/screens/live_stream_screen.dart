@@ -6,7 +6,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:livekit_client/livekit_client.dart' as lk;
 import '../../../../core/config/api_config.dart';
 import '../../../../core/network/tivoo_http_client.dart';
-import '../../../../core/constants/app_assets.dart';
 import '../../../../core/services/session_storage.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/responsive.dart';
@@ -30,8 +29,9 @@ import '../widgets/live_chat_list_view.dart';
 import '../widgets/live_stream_top_bar.dart';
 import '../../../home/presentation/widgets/streamer_id_profile_sheet.dart';
 import '../../../gift/gift_balance_details_dialog.dart';
-import '../../../pk_battle/core/pk_models.dart';
-import '../../../pk_battle/sheets/pk_match_flow.dart';
+import '../../../pk_battle/domain/pk_battle_models.dart';
+import '../../../pk_battle/live/pk_live_stage.dart';
+import '../../../pk_battle/live/pk_opponent_video.dart';
 import '../../../../core/widgets/tivoo_share_sheet.dart';
 import '../../../profile/presentation/controllers/follow_controller.dart';
 import '../../../profile/presentation/widgets/instagram_follow_actions_sheet.dart';
@@ -210,7 +210,17 @@ class _LiveStreamPageState extends ConsumerState<_LiveStreamPage> {
     });
   }
 
-  void _handleGiftTap(LiveStreamController controller) {
+  /// Gift button, or a tap on one side of a PK battle. During a battle the sheet lets you pick
+  /// either host, and the gift counts as PK points for that host.
+  void _handleGiftTap(LiveStreamController controller, {PkSide? side}) {
+    final battle = ref.read(liveStreamControllerProvider(widget.stream.id)).pkBattle;
+    final inPk = battle != null && battle.isActive;
+    final pkSides = inPk
+        ? [
+            battle.sideForRoom(widget.stream.id) ?? battle.hostA,
+            battle.opponentOfRoom(widget.stream.id) ?? battle.hostB,
+          ]
+        : const <PkSide>[];
     final currentUser = ref.read(authControllerProvider).currentUser;
     final senderName = (currentUser?.username.trim().isNotEmpty == true)
         ? currentUser!.username.trim()
@@ -222,6 +232,11 @@ class _LiveStreamPageState extends ConsumerState<_LiveStreamPage> {
       context,
       receiverId: widget.stream.userId,
       liveRoomId: widget.stream.id,
+      recipients: inPk ? [for (final s in pkSides) s.displayName] : null,
+      initialRecipient: inPk ? (side ?? pkSides.first).displayName : null,
+      recipientIds: inPk ? {for (final s in pkSides) s.displayName: s.id} : null,
+      recipientRoomIds: inPk ? {for (final s in pkSides) s.displayName: s.roomId ?? widget.stream.id} : null,
+      pkBattleId: inPk ? battle.id : null,
       (gift) {
         final isStar = gift.id.startsWith('star_') || gift.name.toLowerCase().contains('star');
         if (isStar) {
@@ -263,21 +278,6 @@ class _LiveStreamPageState extends ConsumerState<_LiveStreamPage> {
         _showGiftBanner(gift: gift, senderName: senderName, quantity: 1);
       },
     );
-  }
-
-  void _openPkBattle() {
-    PkMatchFlow(
-      context: context,
-      host: PkHost(
-        name: widget.stream.streamerName,
-        avatarAsset: widget.stream.streamerAssetPath ?? widget.stream.streamerAvatarUrl ?? '',
-        videoAsset: widget.stream.videoUrl ?? AppAssets.video2,
-        likes: widget.stream.likesCount ?? '12.4K',
-        viewers: widget.stream.viewersCount,
-        coverBytes: widget.stream.coverBytes,
-        coverUrl: widget.stream.coverImageUrl,
-      ),
-    ).start();
   }
 
   @override
@@ -669,7 +669,6 @@ class _LiveStreamPageState extends ConsumerState<_LiveStreamPage> {
                                             );
                                           },
                                           onShareTap: _showShareModal,
-                                          onPkTap: _openPkBattle,
                                           onMoreTap: _showViewerMoreOptions,
                                         );
                                       },
@@ -852,8 +851,27 @@ class _LiveStreamPageState extends ConsumerState<_LiveStreamPage> {
   }
 
   Widget _buildVideoBackground() {
-    return RepaintBoundary(
-      child: _buildVideoContent(),
+    final video = RepaintBoundary(child: _buildVideoContent());
+    final battle = ref.watch(liveStreamControllerProvider(widget.stream.id).select((s) => s.pkBattle));
+    if (battle == null) return video;
+    // PK battle: this host on the left, the opponent on the right. Tap a side to gift them.
+    final opponent = battle.opponentOfRoom(widget.stream.id);
+    return PkLiveStage(
+      battle: battle,
+      myRoomId: widget.stream.id,
+      leftVideo: video,
+      rightVideo: opponent == null
+          ? const ColoredBox(color: Colors.black)
+          : PkOpponentVideo(
+              key: ValueKey('pk_${battle.id}'),
+              battleId: battle.id,
+              myRoomId: widget.stream.id,
+              opponent: opponent,
+            ),
+      onSideTap: (side) => _handleGiftTap(
+        ref.read(liveStreamControllerProvider(widget.stream.id).notifier),
+        side: side,
+      ),
     );
   }
 
@@ -1130,7 +1148,6 @@ class _LiveStreamPageState extends ConsumerState<_LiveStreamPage> {
         streamTitle: widget.stream.streamerBio.isNotEmpty
             ? widget.stream.streamerBio
             : 'My Live Stream',
-        onPkBattleTap: _openPkBattle,
       );
       return;
     }

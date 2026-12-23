@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/config/api_config.dart';
@@ -7,6 +8,8 @@ import '../../../../core/services/tivoo_websocket_service.dart';
 import '../../../auth/presentation/controllers/auth_controller.dart';
 import '../../../broadcast/domain/models/live_filter.dart';
 import '../../../gift/gift_options.dart';
+import '../../../pk_battle/data/pk_api.dart';
+import '../../../pk_battle/domain/pk_battle_models.dart';
 import '../../data/live_api.dart';
 import '../../domain/models/live_comment.dart';
 import '../../domain/models/live_room_models.dart';
@@ -60,6 +63,9 @@ class LiveStreamState {
   final String? notice;
   final int noticeId;
 
+  /// The PK battle this live is in (active, or ended and showing the result), else null.
+  final PkBattle? pkBattle;
+
   const LiveStreamState({
     required this.comments,
     this.likesCount = 0,
@@ -77,6 +83,7 @@ class LiveStreamState {
     this.removedFromLive = false,
     this.notice,
     this.noticeId = 0,
+    this.pkBattle,
   });
 
   String get formattedLikes {
@@ -113,6 +120,8 @@ class LiveStreamState {
     bool? removedFromLive,
     String? notice,
     int? noticeId,
+    PkBattle? pkBattle,
+    bool clearPkBattle = false,
   }) {
     return LiveStreamState(
       comments: comments ?? this.comments,
@@ -131,6 +140,7 @@ class LiveStreamState {
       removedFromLive: removedFromLive ?? this.removedFromLive,
       notice: notice ?? this.notice,
       noticeId: noticeId ?? this.noticeId,
+      pkBattle: clearPkBattle ? null : (pkBattle ?? this.pkBattle),
     );
   }
 }
@@ -190,6 +200,9 @@ class LiveStreamController extends StateNotifier<LiveStreamState> {
           if (pinned is Map<String, dynamic>) {
             state = state.copyWith(pinned: LiveComment.fromJson(pinned, baseUrl: ApiConfig.baseUrl));
           }
+          // Opened in the middle of a PK battle: show it straight away.
+          final pkBattleId = roomData['pkBattleId']?.toString() ?? '';
+          if (pkBattleId.isNotEmpty) unawaited(refreshPkBattle(pkBattleId));
         }
       }
     } catch (_) {}
@@ -365,7 +378,52 @@ class LiveStreamController extends StateNotifier<LiveStreamState> {
           if (message != null && message.isNotEmpty) _notify(message);
         }
         break;
+
+      case 'pk_started':
+      case 'pk_score_updated':
+      case 'pk_ended':
+        if (data is Map<String, dynamic>) _applyPkBattle(PkBattle.fromJson(data));
+        break;
     }
+  }
+
+  // ── PK battle ─────────────────────────────────────────────────────────────
+
+  Timer? _pkResultTimer;
+
+  /// Takes a battle update from the server, if it's about this live. Ignores late copies
+  /// (a score update arriving after the result), and clears the battle when the result closes.
+  void _applyPkBattle(PkBattle battle) {
+    final roomId = streamId;
+    if (!mounted || roomId == null || battle.sideForRoom(roomId) == null) return;
+    final current = state.pkBattle;
+    if (current != null && current.id == battle.id && current.isEnded && !battle.isEnded) return;
+    if (!battle.isActive && !battle.isEnded) return;
+    state = state.copyWith(pkBattle: battle);
+
+    _pkResultTimer?.cancel();
+    if (battle.isEnded) {
+      final closesAt = battle.resultEndsAt ?? DateTime.now().add(const Duration(seconds: 15));
+      var wait = closesAt.difference(DateTime.now());
+      if (wait.isNegative) wait = Duration.zero;
+      if (wait > const Duration(seconds: 15)) wait = const Duration(seconds: 15);
+      _pkResultTimer = Timer(wait, () {
+        if (mounted && state.pkBattle?.id == battle.id) state = state.copyWith(clearPkBattle: true);
+      });
+    }
+  }
+
+  /// Loads a battle by id (when opening a live mid-battle, or after reconnecting).
+  Future<void> refreshPkBattle(String battleId) async {
+    try {
+      _applyPkBattle(await PkApi.battle(battleId));
+    } catch (_) {}
+  }
+
+  /// Host: the result screen's "Back to solo" closes it right away.
+  void closePkResult() {
+    _pkResultTimer?.cancel();
+    if (mounted && (state.pkBattle?.isEnded ?? false)) state = state.copyWith(clearPkBattle: true);
   }
 
   void _notify(String message) {
@@ -553,6 +611,7 @@ class LiveStreamController extends StateNotifier<LiveStreamState> {
 
   @override
   void dispose() {
+    _pkResultTimer?.cancel();
     _wsClient?.dispose();
     super.dispose();
   }

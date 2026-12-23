@@ -4,9 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tivoo/features/gift/gift.dart';
 import 'package:tivoo/features/gift/realistic_3d_coin.dart';
 import 'package:tivoo/features/live_stream/domain/models/gift_item.dart' as domain;
-import 'package:tivoo/features/live_stream/domain/models/live_comment.dart';
 import 'package:tivoo/features/live_stream/presentation/widgets/active_gift_animation_overlay.dart';
-import 'package:tivoo/features/pk_battle/commands/pk_command_section.dart';
 import 'package:tivoo/features/wallet/controllers/wallet_controller.dart';
 import 'package:tivoo/features/wallet/models/wallet_models.dart';
 import 'package:tivoo/features/wallet/presentation/screens/wallet_screen.dart';
@@ -375,43 +373,6 @@ void main() {
       await tester.pump(const Duration(milliseconds: 8000));
 
       expect(completed, isTrue);
-    });
-
-    testWidgets('PkCommandList triggers onUserTap when commenter avatar or username is tapped',
-        (WidgetTester tester) async {
-      LiveComment? tappedComment;
-      final comment = LiveComment(
-        id: 'c1',
-        userName: 'Vikram',
-        message: 'Let us go team! 🔥',
-        timestamp: DateTime.now(),
-      );
-
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: SizedBox(
-              width: 300,
-              height: 300,
-              child: PkCommandList(
-                comments: [comment],
-                controller: ScrollController(),
-                onLiveTap: () {},
-                onUserTap: (c) {
-                  tappedComment = c;
-                },
-              ),
-            ),
-          ),
-        ),
-      );
-      await tester.pump();
-
-      expect(find.text('Vikram'), findsOneWidget);
-      await tester.tap(find.text('Vikram'));
-      await tester.pump();
-
-      expect(tappedComment?.userName, 'Vikram');
     });
 
     testWidgets('Tapping Top Up navigates to WalletScreen', (WidgetTester tester) async {

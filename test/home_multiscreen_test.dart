@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tivoo/features/home/presentation/screens/home_screen.dart';
-import 'package:tivoo/features/pk_battle/pk_battle_live_screen.dart';
+import 'package:tivoo/features/pk_battle/lobby/pk_home_screen.dart';
 import 'package:tivoo/features/chat_room/chat_room_party_screen.dart';
 import 'package:tivoo/features/home/presentation/widgets/home_grid_stream_card.dart';
 import 'package:tivoo/features/home/presentation/widgets/popular_taalmil_view.dart';
@@ -55,15 +55,14 @@ void main() {
     // 4. Switch to PK Battle Tab (Index 1)
     await tester.tap(find.text('PK Battle').first);
     await advanceAnimation(tester);
-    expect(find.byType(PkBattleLiveScreen), findsOneWidget);
+    expect(find.byType(PkHomeScreen), findsOneWidget);
 
-    // Verify PK Screen: Battle Time, Comment List, Type a message input bar
-    expect(find.text('Battle Time'), findsOneWidget);
-    expect(find.text('Comment List'), findsOneWidget);
-    expect(find.text('Type a message...'), findsOneWidget);
+    // PK screen lists real battles from the server and offers to start one.
+    expect(find.text('PK Battles'), findsOneWidget);
+    expect(find.text('Start a PK battle'), findsOneWidget);
 
     // 5. Switch to Chat Room Tab (Index 2)
-    Navigator.of(tester.element(find.byType(PkBattleLiveScreen))).pop();
+    Navigator.of(tester.element(find.byType(PkHomeScreen))).pop();
     for (int i = 0; i < 10; i++) {
       await tester.pump(const Duration(milliseconds: 80));
     }

@@ -146,7 +146,13 @@ class _GifterAvatar extends StatelessWidget {
                 child: Container(
                   padding: const EdgeInsets.all(1),
                   decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFF0B0E3A)),
-                  child: CustomAvatar(radius: radius, assetPath: gifter.avatar),
+                  child: CustomAvatar(
+                    radius: radius,
+                    // Real gifters have photo URLs; the old demo used bundled images.
+                    imageUrl: gifter.avatar.startsWith('http') ? gifter.avatar : null,
+                    assetPath: gifter.avatar.isEmpty || gifter.avatar.startsWith('http') ? null : gifter.avatar,
+                    fallbackText: gifter.name,
+                  ),
                 ),
               ),
               if (isTop) Positioned(top: 0, child: PkGoldCrown(size: crown)),

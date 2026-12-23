@@ -7,7 +7,6 @@ import 'package:tivoo/core/widgets/animated_gradient_background.dart';
 import 'package:tivoo/core/widgets/luxury_atmosphere_background.dart';
 import 'package:tivoo/features/gift/gift_options.dart';
 import 'package:tivoo/features/pk_battle/core/pk_common_widgets.dart';
-import 'package:tivoo/features/pk_battle/core/pk_models.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -103,7 +102,7 @@ void main() {
       expect(GiftVideoPool.normalizeKey('assets/gifts/video4_target.mp4'), AppAssets.giftVideoTarget);
     });
 
-    test('PKBattleGiftData and PkDemoData map video gifts with scores and thumbnails', () {
+    test('PKBattleGiftData maps video gifts with scores and thumbnails', () {
       expect(PKBattleGiftData.quickGiftNames.contains('Kitsune Fox'), isTrue);
       expect(PKBattleGiftData.quickGiftNames.contains('Celestial Dragon'), isTrue);
       expect(PKBattleGiftData.giftImages['Kitsune Fox'], AppAssets.giftThumbFox);
@@ -111,10 +110,6 @@ void main() {
       expect(PKBattleGiftData.giftImages['Love Bunny'], AppAssets.giftThumbBunny);
       expect(PKBattleGiftData.giftImages['Cupid Target'], AppAssets.giftThumbTarget);
 
-      expect(PkDemoData.giftValues['Kitsune Fox'], 8000);
-      expect(PkDemoData.giftValues['Celestial Dragon'], 12000);
-      expect(PkDemoData.giftValues['Love Bunny'], 1500);
-      expect(PkDemoData.giftValues['Cupid Target'], 800);
     });
 
     test('Video files can be loaded from rootBundle', () async {
