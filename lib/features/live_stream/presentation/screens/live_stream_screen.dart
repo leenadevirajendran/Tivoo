@@ -349,9 +349,12 @@ class _LiveStreamPageState extends ConsumerState<_LiveStreamPage> {
               // 1. Full Screen Video Player Background (Video or Image)
               Positioned.fill(child: _buildVideoBackground()),
 
-              // 2. Vertical Gradient Shadows for contrast & readability
+              // 2. Vertical Gradient Shadows for contrast & readability.
+              // IgnorePointer: the shade must not swallow taps meant for the video
+              // (the PK split screen needs them to gift and to switch sides).
               Positioned.fill(
-                child: Container(
+                child: IgnorePointer(
+                  child: Container(
                   decoration: const BoxDecoration(
                     gradient: LinearGradient(
                       colors: [
@@ -365,6 +368,7 @@ class _LiveStreamPageState extends ConsumerState<_LiveStreamPage> {
                       stops: [0.0, 0.20, 0.55, 1.0],
                     ),
                   ),
+                ),
                 ),
               ),
 
@@ -512,9 +516,9 @@ class _LiveStreamPageState extends ConsumerState<_LiveStreamPage> {
                               .select((s) => s.formattedViewers),
                         );
                         final followMap = ref.watch(followControllerProvider);
-                        final relationship = followMap[widget.stream.id] ??
+                        final relationship = followMap[_hostUserId] ??
                             ref.read(followControllerProvider.notifier).getRelationship(
-                                  widget.stream.id,
+                                  _hostUserId,
                                   defaultName: widget.stream.streamerName,
                                   defaultAvatar: widget.stream.streamerAssetPath ??
                                       widget.stream.streamerAvatarUrl ??
@@ -537,6 +541,7 @@ class _LiveStreamPageState extends ConsumerState<_LiveStreamPage> {
                             );
                           },
                           viewersCount: formattedViewers,
+                          roomId: widget.stream.id,
                           onCloseTap: () => Navigator.of(context).pop(),
                         );
                       },
@@ -632,9 +637,9 @@ class _LiveStreamPageState extends ConsumerState<_LiveStreamPage> {
                                           liveStreamControllerProvider(widget.stream.id),
                                         );
                                         final followMap = ref.watch(followControllerProvider);
-                                        final relationship = followMap[widget.stream.id] ??
+                                        final relationship = followMap[_hostUserId] ??
                                             ref.read(followControllerProvider.notifier).getRelationship(
-                                                  widget.stream.id,
+                                                  _hostUserId,
                                                   defaultName: widget.stream.streamerName,
                                                   defaultAvatar: widget.stream.streamerAssetPath ??
                                                       widget.stream.streamerAvatarUrl ??
@@ -859,15 +864,73 @@ class _LiveStreamPageState extends ConsumerState<_LiveStreamPage> {
               opponent: opponent,
             ),
       onSideTap: (_) => _handleGiftTap(ref.read(liveStreamControllerProvider(widget.stream.id).notifier)),
-      onSwitchSide: (side) => _switchToPkSide(battle, side),
+      onSwitchSide: (side) => unawaited(_switchToPkSide(battle, side)),
     );
   }
 
-  /// Tap the opponent's side: watch their live instead, so they become the left side and
-  /// gifts, likes and comments go to them.
-  void _switchToPkSide(PkBattle battle, PkSide side) {
+
+  bool _switchingSide = false;
+
+  Future<bool?> _confirmSwitch(String name) => showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: const Color(0xFF1B1638),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(22),
+            side: const BorderSide(color: Color(0xFF7B2FF7), width: 1.2),
+          ),
+          title: const Row(
+            children: [
+              Icon(Icons.swap_horiz_rounded, color: Color(0xFFFFD700), size: 24),
+              SizedBox(width: 10),
+              Flexible(
+                child: Text(
+                  'Switch active profile?',
+                  style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w800),
+                ),
+              ),
+            ],
+          ),
+          content: Text(
+            'Make $name the active host? Gifts, stars and comments will go to $name.',
+            style: const TextStyle(color: Colors.white70, fontSize: 13.5, height: 1.4),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Cancel', style: TextStyle(color: Colors.white60, fontWeight: FontWeight.bold)),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFFFD700),
+                foregroundColor: Colors.black,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              ),
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Confirm', style: TextStyle(fontWeight: FontWeight.w900)),
+            ),
+          ],
+        ),
+      );
+
+  /// Tap the opponent's (right) side: after a confirm, watch their live instead, so they
+  /// become the left side and gifts, stars, likes, follow and comments go to them.
+  Future<void> _switchToPkSide(PkBattle battle, PkSide side) async {
     final roomId = side.roomId;
-    if (roomId == null) return;
+    if (roomId == null || _switchingSide) return;
+    _switchingSide = true;
+    final ok = await _confirmSwitch(side.displayName);
+    _switchingSide = false;
+    if (ok != true || !mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text('${side.displayName} is now your active host'),
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: const Color(0xFF1B1638),
+        duration: const Duration(seconds: 2),
+      ));
     final card = LiveStreamCardModel(
       id: roomId,
       userId: side.id,
@@ -1161,6 +1224,7 @@ class _LiveStreamPageState extends ConsumerState<_LiveStreamPage> {
     if (widget.isCreator || widget.stream.streamerName == 'Me') {
       CreatorMoreOptionsSheet.show(
         context,
+        roomId: widget.stream.id,
         streamTitle: widget.stream.streamerBio.isNotEmpty
             ? widget.stream.streamerBio
             : 'My Live Stream',
@@ -1180,12 +1244,19 @@ class _LiveStreamPageState extends ConsumerState<_LiveStreamPage> {
     );
   }
 
+  /// The host's user id (follow, unfollow and block act on the person, not the room).
+  String get _hostUserId {
+    final id = widget.stream.userId;
+    return (id != null && id.isNotEmpty) ? id : widget.stream.id;
+  }
+
   void _handleFollowStreamer() {
     final stream = widget.stream;
+    final hostId = _hostUserId;
     final followMap = ref.read(followControllerProvider);
-    final rel = followMap[stream.id] ??
+    final rel = followMap[hostId] ??
         ref.read(followControllerProvider.notifier).getRelationship(
-              stream.id,
+              hostId,
               defaultName: stream.streamerName,
               defaultAvatar: stream.streamerAssetPath ?? stream.streamerAvatarUrl ?? '',
               initialFollowing: stream.isFollowing,
@@ -1193,7 +1264,7 @@ class _LiveStreamPageState extends ConsumerState<_LiveStreamPage> {
 
     if (rel.isNotFollowing) {
       ref.read(followControllerProvider.notifier).sendFollowRequest(
-            stream.id,
+            hostId,
             targetName: stream.streamerName,
             targetAvatar: stream.streamerAssetPath ?? stream.streamerAvatarUrl ?? '',
             onStatusNotify: (msg) {
@@ -1211,10 +1282,10 @@ class _LiveStreamPageState extends ConsumerState<_LiveStreamPage> {
       InstagramFollowActionsSheet.showRequestedSheet(
         context,
         relationship: rel,
-        streamerId: stream.id,
+        streamerId: hostId,
         onCancelRequest: () {
           ref.read(followControllerProvider.notifier).cancelFollowRequest(
-                stream.id,
+                hostId,
                 onStatusNotify: (msg) {
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
@@ -1232,11 +1303,11 @@ class _LiveStreamPageState extends ConsumerState<_LiveStreamPage> {
       InstagramFollowActionsSheet.show(
         context,
         relationship: rel,
-        streamerId: stream.id,
+        streamerId: hostId,
       );
     } else if (rel.isBlocked) {
       ref.read(followControllerProvider.notifier).unblockUser(
-            stream.id,
+            hostId,
             onStatusNotify: (msg) {
               if (!context.mounted) return;
               ScaffoldMessenger.of(context).showSnackBar(

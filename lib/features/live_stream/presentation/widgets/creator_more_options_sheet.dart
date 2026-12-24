@@ -6,12 +6,14 @@ import 'live_stream_viewers_sheet.dart';
 /// matching Tivoo's luxury glassmorphic style.
 class CreatorMoreOptionsSheet extends StatelessWidget {
   final String streamTitle;
+  final String? roomId;
   final VoidCallback? onSettingsChanged;
   final VoidCallback? onPkBattleTap;
 
   const CreatorMoreOptionsSheet({
     super.key,
     this.streamTitle = 'My Live Stream',
+    this.roomId,
     this.onSettingsChanged,
     this.onPkBattleTap,
   });
@@ -19,6 +21,7 @@ class CreatorMoreOptionsSheet extends StatelessWidget {
   static Future<void> show(
     BuildContext context, {
     String streamTitle = 'My Live Stream',
+    String? roomId,
     VoidCallback? onSettingsChanged,
     VoidCallback? onPkBattleTap,
   }) {
@@ -28,6 +31,7 @@ class CreatorMoreOptionsSheet extends StatelessWidget {
       backgroundColor: Colors.transparent,
       builder: (_) => CreatorMoreOptionsSheet(
         streamTitle: streamTitle,
+        roomId: roomId,
         onSettingsChanged: onSettingsChanged,
         onPkBattleTap: onPkBattleTap,
       ),
@@ -233,7 +237,8 @@ class CreatorMoreOptionsSheet extends StatelessWidget {
                   glowColor: const Color(0x55FFD700),
                   onTap: () {
                     Navigator.of(context).pop();
-                    LiveStreamViewersSheet.show(context, totalViewersCount: '85,432');
+                    final id = roomId;
+                    if (id != null) LiveStreamViewersSheet.show(context, roomId: id);
                   },
                 ),
                 _OptionItem(

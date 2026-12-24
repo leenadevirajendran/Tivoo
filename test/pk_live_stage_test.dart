@@ -39,6 +39,49 @@ void main() {
     await tester.tap(find.text('Alpha'));
     expect(switched?.id, 'u_a');
     expect(find.textContaining('700'), findsWidgets);
+    // No hint labels on the video.
+    expect(find.textContaining('Tap to gift'), findsNothing);
+    expect(find.textContaining('Watch'), findsNothing);
+  });
+
+  testWidgets('taps reach both sides under the live screen layers (shade + double-tap hearts)', (tester) async {
+    PkSide? gifted;
+    PkSide? switched;
+    var hearts = 0;
+    // Same layering as LiveStreamScreen: double-tap detector, video, then the dark shade on top.
+    await tester.pumpWidget(_wrap(GestureDetector(
+      onDoubleTap: () => hearts++,
+      onTap: () {},
+      behavior: HitTestBehavior.opaque,
+      child: Stack(children: [
+        Positioned.fill(
+          child: PkLiveStage(
+            battle: _battle(),
+            myRoomId: 'ra',
+            leftVideo: const ColoredBox(color: Colors.red),
+            rightVideo: const ColoredBox(color: Colors.blue),
+            onSideTap: (side) => gifted = side,
+            onSwitchSide: (side) => switched = side,
+          ),
+        ),
+        Positioned.fill(
+          child: IgnorePointer(
+            child: Container(
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(colors: [Color(0x90000000), Colors.transparent]),
+              ),
+            ),
+          ),
+        ),
+      ]),
+    )));
+    await tester.tap(find.text('Bravo'));
+    await tester.pump(const Duration(milliseconds: 400)); // past the double-tap window
+    expect(switched?.id, 'u_b');
+    await tester.tap(find.text('Alpha'));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(gifted?.id, 'u_a');
+    expect(hearts, 0);
   });
 
   testWidgets('result shows WIN and LOSE, and host buttons', (tester) async {

@@ -10,6 +10,9 @@ import 'live_stream_viewers_sheet.dart';
 /// - Close [✕] circular button on the top right
 class LiveStreamTopBar extends StatelessWidget {
   final String viewersCount;
+
+  /// The live room, for the real viewer list.
+  final String? roomId;
   final VoidCallback onCloseTap;
   final String? streamerName;
   final String? streamerId;
@@ -23,7 +26,8 @@ class LiveStreamTopBar extends StatelessWidget {
 
   const LiveStreamTopBar({
     super.key,
-    this.viewersCount = '85.4K',
+    this.viewersCount = '0',
+    this.roomId,
     required this.onCloseTap,
     this.streamerName,
     this.streamerId,
@@ -37,8 +41,11 @@ class LiveStreamTopBar extends StatelessWidget {
   });
 
   void _openViewerList(BuildContext context) {
+    final id = roomId;
+    if (id == null || id.isEmpty) return;
     LiveStreamViewersSheet.show(
       context,
+      roomId: id,
       totalViewersCount: viewersCount,
     );
   }

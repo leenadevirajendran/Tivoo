@@ -204,18 +204,6 @@ class _PkLiveStageState extends State<PkLiveStage> {
               ),
             ),
           ),
-          if (battle.isActive && isLeft && widget.onSideTap != null)
-            Positioned(
-              left: 8,
-              top: 8,
-              child: _chip('🎁 Tap to gift', Colors.black.withValues(alpha: 0.45)),
-            ),
-          if (battle.isActive && !isLeft && widget.onSwitchSide != null)
-            Positioned(
-              right: 8,
-              top: 8,
-              child: _chip('⇄ Watch', Colors.black.withValues(alpha: 0.45)),
-            ),
           if (badge != null)
             Positioned.fill(
               child: ColoredBox(
