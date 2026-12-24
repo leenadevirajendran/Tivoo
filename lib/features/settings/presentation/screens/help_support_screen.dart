@@ -206,7 +206,6 @@ class _HelpSupportScreenState extends State<HelpSupportScreen> {
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(
                       content: Text('Report submitted! Our team will review within 24 hours.'),
-                      backgroundColor: AppColors.primaryYellow,
                     ),
                   );
                 },
@@ -396,7 +395,6 @@ class _HelpSupportScreenState extends State<HelpSupportScreen> {
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(
                       content: Text('Support email copied: support@tivoo.live'),
-                      backgroundColor: AppColors.primaryYellow,
                     ),
                   );
                 },

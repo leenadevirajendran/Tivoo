@@ -6,6 +6,29 @@ import 'app_colors.dart';
 class AppTheme {
   AppTheme._();
 
+  /// One readable look for every pop-up message (SnackBar), in light and dark mode:
+  /// white text on a brand-purple panel with a gold edge, so it stands out over
+  /// dark screens and videos. Screens that pick their own dark background still get
+  /// the white text and the gold edge.
+  static final SnackBarThemeData _snackBarTheme = SnackBarThemeData(
+    backgroundColor: const Color(0xFF2A1F4D),
+    contentTextStyle: const TextStyle(
+      color: Colors.white,
+      fontSize: 14,
+      fontWeight: FontWeight.w600,
+      height: 1.3,
+    ),
+    actionTextColor: AppColors.primaryYellow,
+    closeIconColor: Colors.white70,
+    behavior: SnackBarBehavior.floating,
+    elevation: 10,
+    insetPadding: const EdgeInsets.fromLTRB(14, 6, 14, 14),
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(14),
+      side: BorderSide(color: AppColors.primaryYellow.withValues(alpha: 0.55), width: 1),
+    ),
+  );
+
   static ThemeData get darkTheme {
     return ThemeData(
       useMaterial3: true,
@@ -29,6 +52,7 @@ class AppTheme {
           statusBarBrightness: Brightness.dark,
         ),
       ),
+      snackBarTheme: _snackBarTheme,
       splashColor: Colors.transparent,
       highlightColor: Colors.transparent,
       pageTransitionsTheme: const PageTransitionsTheme(
@@ -63,6 +87,7 @@ class AppTheme {
           statusBarBrightness: Brightness.light,
         ),
       ),
+      snackBarTheme: _snackBarTheme,
       splashColor: Colors.transparent,
       highlightColor: Colors.transparent,
       pageTransitionsTheme: const PageTransitionsTheme(

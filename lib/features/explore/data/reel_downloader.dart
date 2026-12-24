@@ -1,0 +1,70 @@
+import 'dart:io';
+
+import 'package:gal/gal.dart';
+import 'package:http/http.dart' as http;
+import 'package:path_provider/path_provider.dart';
+
+import '../../../core/config/api_config.dart';
+
+/// Saves a reel's MP4 into the phone's gallery (album "Tivoo").
+class ReelDownloader {
+  ReelDownloader._();
+
+  /// Downloads [videoUrl] and saves it. Throws [ReelDownloadException] with a
+  /// message for the user when it can't.
+  static Future<void> saveToGallery(
+    String videoUrl, {
+    required String videoId,
+    void Function(double progress)? onProgress,
+  }) async {
+    final url = ApiConfig.resolveMediaUrl(videoUrl);
+    if (url.isEmpty || url.endsWith('.m3u8')) {
+      throw const ReelDownloadException('This reel is still processing. Try again in a minute.');
+    }
+
+    if (!await Gal.hasPermission(toAlbum: true) && !await Gal.requestPermission(toAlbum: true)) {
+      throw const ReelDownloadException('Allow Tivoo to save to your gallery in Settings.');
+    }
+
+    final dir = await getTemporaryDirectory();
+    final file = File('${dir.path}/tivoo_reel_$videoId.mp4');
+    final client = http.Client();
+    try {
+      final response = await client.send(http.Request('GET', Uri.parse(url)));
+      if (response.statusCode != 200) {
+        throw ReelDownloadException('Download failed (${response.statusCode}).');
+      }
+      final total = response.contentLength ?? 0;
+      var received = 0;
+      final sink = file.openWrite();
+      try {
+        await for (final chunk in response.stream) {
+          sink.add(chunk);
+          received += chunk.length;
+          if (total > 0) onProgress?.call(received / total);
+        }
+      } finally {
+        await sink.close();
+      }
+      await Gal.putVideo(file.path, album: 'Tivoo');
+    } on GalException catch (e) {
+      throw ReelDownloadException(e.type == GalExceptionType.permissionDenied
+          ? 'Allow Tivoo to save to your gallery in Settings.'
+          : (e.type == GalExceptionType.notEnoughSpace
+              ? 'Not enough storage space on this phone.'
+              : 'Could not save the video to your gallery.'));
+    } on SocketException {
+      throw const ReelDownloadException('No internet connection.');
+    } finally {
+      client.close();
+      if (await file.exists()) await file.delete();
+    }
+  }
+}
+
+class ReelDownloadException implements Exception {
+  final String message;
+  const ReelDownloadException(this.message);
+  @override
+  String toString() => message;
+}

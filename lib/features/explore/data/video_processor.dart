@@ -127,14 +127,15 @@ class VideoProcessor {
   }) async {
     if (kIsWeb) return File(path);
     final original = File(path);
+    var originalBytes = 0;
     try {
       final lower = path.toLowerCase();
-      final bytes = await original.length();
-      // Standard MP4 files under 80 MB upload directly so device encoders cannot
-      // corrupt frames; the backend FFmpeg worker produces universal H.264 + HLS.
-      if ((lower.endsWith('.mp4') || lower.endsWith('.m4v')) &&
-          bytes > 0 &&
-          bytes <= 80 * 1024 * 1024) {
+      originalBytes = await original.length();
+      final isMp4 = lower.endsWith('.mp4') || lower.endsWith('.m4v');
+      // Already light enough: upload as-is (no re-encode, no quality loss).
+      // Phone cameras record ~15-20 Mbps; sending that raw makes posting take minutes
+      // on mobile data, so heavier files are compressed to 1080p (~5-6 Mbps) first.
+      if (isMp4 && originalBytes > 0 && await _isLight(path, originalBytes)) {
         onProgress?.call(1.0);
         return original;
       }
@@ -158,7 +159,7 @@ class VideoProcessor {
           out != null &&
           File(out).existsSync()) {
         final outMeta = await getMediaInfo(out);
-        if ((outMeta?.width ?? 0) > 0 && (outMeta?.height ?? 0) > 0) {
+        if ((outMeta?.width ?? 0) > 0 && (outMeta?.height ?? 0) > 0 && _smaller(out, originalBytes)) {
           return File(out);
         }
       }
@@ -178,7 +179,7 @@ class VideoProcessor {
             out != null &&
             File(out).existsSync()) {
           final outMeta = await getMediaInfo(out);
-          if ((outMeta?.width ?? 0) > 0 && (outMeta?.height ?? 0) > 0) {
+          if ((outMeta?.width ?? 0) > 0 && (outMeta?.height ?? 0) > 0 && _smaller(out, originalBytes)) {
             return File(out);
           }
         }
@@ -191,5 +192,26 @@ class VideoProcessor {
 
     // Keep original file so video frames are never corrupted or discarded
     return original;
+  }
+
+  /// Small files, or files already at a modest bitrate and at most 1080p.
+  static Future<bool> _isLight(String path, int bytes) async {
+    if (bytes <= 12 * 1024 * 1024) return true;
+    final info = await getMediaInfo(path);
+    final ms = info?.duration ?? 0;
+    final w = info?.width ?? 0, h = info?.height ?? 0;
+    if (ms <= 0 || w <= 0 || h <= 0) return false;
+    final longSide = w > h ? w : h;
+    final mbps = bytes * 8 / (ms / 1000) / 1000000;
+    return longSide <= 1920 && mbps <= 8;
+  }
+
+  static bool _smaller(String out, int originalBytes) {
+    if (originalBytes <= 0) return true;
+    try {
+      return File(out).lengthSync() < originalBytes;
+    } catch (_) {
+      return false;
+    }
   }
 }

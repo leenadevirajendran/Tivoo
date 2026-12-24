@@ -68,6 +68,8 @@
 	</array>
 	<key>NSCameraUsageDescription</key>
 	<string>Tivoo needs access to your camera to take photos and record videos for uploading posts.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Tivoo saves reels you download to your photo library.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Tivoo needs access to your photo library to select photos and videos to upload.</string>
 	<key>NSMicrophoneUsageDescription</key>

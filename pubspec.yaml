@@ -55,6 +55,7 @@ dependencies:
   shared_preferences: ^2.5.6
   livekit_client: ^2.15.0
   wakelock_plus: ^1.8.2
+  gal: ^3.0.2
 
 dev_dependencies:
   flutter_test:

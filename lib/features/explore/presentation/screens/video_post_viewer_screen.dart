@@ -299,6 +299,7 @@ class _PostPageState extends ConsumerState<_PostPage> {
       authorName: post.authorName.isNotEmpty ? post.authorName : '@${post.authorUsername}',
       allowShare: post.allowShare,
       allowDownloads: post.allowDownloads,
+      videoUrl: post.videoUrl,
       isMine: widget.isMine,
     );
   }

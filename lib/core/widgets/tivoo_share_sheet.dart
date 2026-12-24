@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -5,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
 import '../../features/auth/presentation/controllers/auth_controller.dart';
+import '../../features/explore/data/reel_downloader.dart';
 import '../config/api_config.dart';
 import '../constants/app_assets.dart';
 import '../services/session_storage.dart';
@@ -32,6 +34,10 @@ class TivooShareSheet extends StatefulWidget {
   final bool allowDownload;
   final String? videoAuthor;
 
+  /// The reel's MP4 and id, for Download.
+  final String? downloadUrl;
+  final String? downloadId;
+
   /// Sends the item to a person from the list. Without it, [shareText] is sent as a message.
   final ShareToUser? onSendToUser;
 
@@ -44,6 +50,8 @@ class TivooShareSheet extends StatefulWidget {
     this.canDownload = false,
     this.allowDownload = true,
     this.videoAuthor,
+    this.downloadUrl,
+    this.downloadId,
     this.onSendToUser,
   });
 
@@ -56,6 +64,8 @@ class TivooShareSheet extends StatefulWidget {
     bool canDownload = false,
     bool allowDownload = true,
     String? videoAuthor,
+    String? downloadUrl,
+    String? downloadId,
     ShareToUser? onSendToUser,
   }) {
     HapticFeedback.lightImpact();
@@ -71,6 +81,8 @@ class TivooShareSheet extends StatefulWidget {
         canDownload: canDownload,
         allowDownload: allowDownload,
         videoAuthor: videoAuthor,
+        downloadUrl: downloadUrl,
+        downloadId: downloadId,
         onSendToUser: onSendToUser,
       ),
     );
@@ -777,10 +789,11 @@ class _TivooShareSheetState extends State<TivooShareSheet> {
     );
   }
 
-  void _handleDownload(BuildContext context) {
+  Future<void> _handleDownload(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
     Navigator.of(context).pop();
     if (!widget.allowDownload) {
-      ScaffoldMessenger.of(context).showSnackBar(
+      messenger.showSnackBar(
         const SnackBar(
           content: Row(
             children: [
@@ -799,55 +812,75 @@ class _TivooShareSheetState extends State<TivooShareSheet> {
       return;
     }
 
+    final url = widget.downloadUrl ?? '';
+    if (url.isEmpty) {
+      messenger.showSnackBar(const SnackBar(
+        content: Text('This video can\'t be downloaded.'),
+        behavior: SnackBarBehavior.floating,
+      ));
+      return;
+    }
+
     HapticFeedback.mediumImpact();
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
+    final progress = ValueNotifier<double?>(null);
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
         content: Row(
           children: [
             SizedBox(
               width: 16,
               height: 16,
-              child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFFFFD700)),
+              child: ValueListenableBuilder<double?>(
+                valueListenable: progress,
+                builder: (_, p, _) =>
+                    CircularProgressIndicator(strokeWidth: 2, value: p, color: const Color(0xFFFFD700)),
+              ),
             ),
-            SizedBox(width: 10),
-            Expanded(
-              child: Text('Downloading video with TiVOO watermark... 🎬'),
-            ),
+            const SizedBox(width: 10),
+            const Expanded(child: Text('Downloading video...')),
           ],
         ),
-        backgroundColor: Color(0xFF1B1638),
+        backgroundColor: const Color(0xFF1B1638),
         behavior: SnackBarBehavior.floating,
-        duration: Duration(milliseconds: 1400),
-      ),
-    );
+        duration: const Duration(minutes: 5),
+      ));
 
-    Future.delayed(const Duration(milliseconds: 1500), () {
-      if (context.mounted) {
-        HapticFeedback.heavyImpact();
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Row(
-              children: [
-                const Icon(Icons.check_circle_rounded, color: Color(0xFF00E676), size: 18),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text('Saved to Gallery with TiVOO watermark! ✨ (@${widget.videoAuthor ?? "tivoo_creator"})'),
-                ),
-              ],
-            ),
-            backgroundColor: const Color(0xFF10281E),
-            behavior: SnackBarBehavior.floating,
-            duration: const Duration(seconds: 3),
-          ),
-        );
-      }
-    });
+    String? error;
+    try {
+      await ReelDownloader.saveToGallery(
+        url,
+        videoId: widget.downloadId ?? DateTime.now().millisecondsSinceEpoch.toString(),
+        onProgress: (p) => progress.value = p,
+      );
+    } on ReelDownloadException catch (e) {
+      error = e.message;
+    } catch (_) {
+      error = 'Could not download the video.';
+    }
+    progress.dispose();
+    HapticFeedback.heavyImpact();
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Row(
+          children: [
+            Icon(error == null ? Icons.check_circle_rounded : Icons.error_outline_rounded,
+                color: error == null ? const Color(0xFF00E676) : const Color(0xFFFF5252), size: 18),
+            const SizedBox(width: 8),
+            Expanded(child: Text(error ?? 'Saved to your gallery (Tivoo album)')),
+          ],
+        ),
+        backgroundColor: error == null ? const Color(0xFF10281E) : const Color(0xFF2E1A29),
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 3),
+      ));
   }
 
   Widget _buildDownloadOption(BuildContext context) {
     final enabled = widget.allowDownload;
     return GestureDetector(
-      onTap: () => _handleDownload(context),
+      onTap: () => unawaited(_handleDownload(context)),
       behavior: HitTestBehavior.opaque,
       child: Column(
         mainAxisSize: MainAxisSize.min,

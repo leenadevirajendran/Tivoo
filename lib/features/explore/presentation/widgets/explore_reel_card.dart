@@ -135,6 +135,7 @@ class _ExploreReelCardState extends ConsumerState<ExploreReelCard> with SingleTi
       authorName: _s.streamerName,
       allowShare: post.allowShare,
       allowDownloads: post.allowDownloads,
+      videoUrl: post.videoUrl,
       isMine: _isOwnPost,
     );
   }

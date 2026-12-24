@@ -38,6 +38,7 @@ void showReelShareSheet(
   required bool allowShare,
   required bool allowDownloads,
   required bool isMine,
+  String? videoUrl,
 }) {
   if (!allowShare && !isMine) {
     TivooToast.show(context, title: 'Sharing is turned off', message: 'The creator turned off sharing for this reel.');
@@ -54,6 +55,8 @@ void showReelShareSheet(
     canDownload: true,
     allowDownload: allowDownloads,
     videoAuthor: authorName,
+    downloadUrl: videoUrl,
+    downloadId: videoId,
     onSendToUser: (userId) => messages.sendReel(peerId: userId, videoId: videoId),
   );
 }
