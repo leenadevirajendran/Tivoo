@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:video_player/video_player.dart';
 
 import '../utils/video_source.dart';
+import 'screen_awake.dart';
 
 /// Centralized manager for Reels video controllers with Android single-decoder
 /// hardware safety, concurrent init protection, and automatic MP4 <-> HLS fallback.
@@ -150,7 +151,7 @@ class ReelVideoManager {
       if (_activePrimaryPath == videoPath) {
         await controller.setLooping(true);
         await controller.setVolume(isMuted ? 0.0 : 1.0);
-        await controller.play();
+        await _playUnlessLive(controller);
         _pool[resolved] = controller;
         _attachErrorListener(resolved, videoPath, controller);
         _isLoading = false;
@@ -180,6 +181,13 @@ class ReelVideoManager {
   }
 
   /// Plays [videoPath], automatically falling back to [fallbackPath] if HLS/primary fails.
+  /// Reels stay silent while a live, PK battle or chat room is open, so their sound never
+  /// plays over the live (a reel can finish loading after the live opened).
+  Future<void> _playUnlessLive(VideoPlayerController controller) async {
+    if (ScreenAwake.liveOpen.value) return;
+    await controller.play();
+  }
+
   Future<void> play(String videoPath, {String? fallbackPath}) async {
     if (videoPath.isEmpty) return;
     _activePrimaryPath = videoPath;
@@ -203,7 +211,7 @@ class ReelVideoManager {
       }
       try {
         await existing.setVolume(isMuted ? 0.0 : 1.0);
-        await existing.play();
+        await _playUnlessLive(existing);
         _attachErrorListener(resolved, videoPath, existing);
         _isLoading = false;
         _hasError = false;
@@ -255,7 +263,7 @@ class ReelVideoManager {
         }
       }
 
-      await controller.play();
+      await _playUnlessLive(controller);
       _pool[resolved] = controller;
       _attachErrorListener(resolved, videoPath, controller);
       _isLoading = false;
@@ -292,7 +300,7 @@ class ReelVideoManager {
           }
           await retryController.setLooping(true);
           await retryController.setVolume(isMuted ? 0.0 : 1.0);
-          await retryController.play();
+          await _playUnlessLive(retryController);
           _pool[target] = retryController;
           _attachErrorListener(target, videoPath, retryController);
           _isLoading = false;

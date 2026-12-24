@@ -210,17 +210,11 @@ class _LiveStreamPageState extends ConsumerState<_LiveStreamPage> {
     });
   }
 
-  /// Gift button, or a tap on one side of a PK battle. During a battle the sheet lets you pick
-  /// either host, and the gift counts as PK points for that host.
-  void _handleGiftTap(LiveStreamController controller, {PkSide? side}) {
+  /// Gift button, or a tap on the left side of a PK battle. Gifts always go to the host of this
+  /// live (the left side); during a battle they also count as that host's PK points.
+  void _handleGiftTap(LiveStreamController controller) {
     final battle = ref.read(liveStreamControllerProvider(widget.stream.id)).pkBattle;
-    final inPk = battle != null && battle.isActive;
-    final pkSides = inPk
-        ? [
-            battle.sideForRoom(widget.stream.id) ?? battle.hostA,
-            battle.opponentOfRoom(widget.stream.id) ?? battle.hostB,
-          ]
-        : const <PkSide>[];
+    final inPk = battle != null && battle.isActive && battle.sideForRoom(widget.stream.id) != null;
     final currentUser = ref.read(authControllerProvider).currentUser;
     final senderName = (currentUser?.username.trim().isNotEmpty == true)
         ? currentUser!.username.trim()
@@ -232,10 +226,6 @@ class _LiveStreamPageState extends ConsumerState<_LiveStreamPage> {
       context,
       receiverId: widget.stream.userId,
       liveRoomId: widget.stream.id,
-      recipients: inPk ? [for (final s in pkSides) s.displayName] : null,
-      initialRecipient: inPk ? (side ?? pkSides.first).displayName : null,
-      recipientIds: inPk ? {for (final s in pkSides) s.displayName: s.id} : null,
-      recipientRoomIds: inPk ? {for (final s in pkSides) s.displayName: s.roomId ?? widget.stream.id} : null,
       pkBattleId: inPk ? battle.id : null,
       (gift) {
         final isStar = gift.id.startsWith('star_') || gift.name.toLowerCase().contains('star');
@@ -868,9 +858,35 @@ class _LiveStreamPageState extends ConsumerState<_LiveStreamPage> {
               myRoomId: widget.stream.id,
               opponent: opponent,
             ),
-      onSideTap: (side) => _handleGiftTap(
-        ref.read(liveStreamControllerProvider(widget.stream.id).notifier),
-        side: side,
+      onSideTap: (_) => _handleGiftTap(ref.read(liveStreamControllerProvider(widget.stream.id).notifier)),
+      onSwitchSide: (side) => _switchToPkSide(battle, side),
+    );
+  }
+
+  /// Tap the opponent's side: watch their live instead, so they become the left side and
+  /// gifts, likes and comments go to them.
+  void _switchToPkSide(PkBattle battle, PkSide side) {
+    final roomId = side.roomId;
+    if (roomId == null) return;
+    final card = LiveStreamCardModel(
+      id: roomId,
+      userId: side.id,
+      streamerName: side.displayName,
+      streamerBio: '${side.displayName} · PK Battle',
+      streamTitle: 'PK Battle',
+      streamerAvatarUrl: side.avatarUrl.isNotEmpty ? side.avatarUrl : null,
+      coverImageUrl: side.coverUrl.isNotEmpty ? side.coverUrl : null,
+      isLive: true,
+      isPk: true,
+      pkBattleId: battle.id,
+      viewersCount: '0',
+      diamondsCount: '0',
+    );
+    Navigator.of(context).pushReplacement(
+      PageRouteBuilder<void>(
+        transitionDuration: const Duration(milliseconds: 220),
+        pageBuilder: (_, _, _) => LiveStreamScreen(streams: [card], initialIndex: 0),
+        transitionsBuilder: (_, animation, _, child) => FadeTransition(opacity: animation, child: child),
       ),
     );
   }

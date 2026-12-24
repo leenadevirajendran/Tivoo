@@ -7,6 +7,7 @@ import 'package:video_player/video_player.dart';
 
 import '../services/page_route_tracker.dart';
 import '../services/reel_video_manager.dart';
+import '../services/screen_awake.dart';
 import '../theme/app_colors.dart';
 
 /// Full-screen reel media: renders cover thumbnail until video playback is ready,
@@ -40,9 +41,21 @@ class _ReelMediaViewState extends State<ReelMediaView> {
   @override
   void initState() {
     super.initState();
+    ScreenAwake.liveOpen.addListener(_onLiveOpenChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _sync();
     });
+  }
+
+  @override
+  void dispose() {
+    ScreenAwake.liveOpen.removeListener(_onLiveOpenChanged);
+    super.dispose();
+  }
+
+  /// Reels stay paused while a live is open; once it closes, the reel on screen plays again.
+  void _onLiveOpenChanged() {
+    if (mounted && !ScreenAwake.liveOpen.value && !_covered && widget.isActive) _sync();
   }
 
   @override

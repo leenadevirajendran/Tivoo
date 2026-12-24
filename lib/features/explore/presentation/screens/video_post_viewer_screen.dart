@@ -14,6 +14,7 @@ import 'package:tivoo/features/explore/domain/models/video_post.dart';
 import 'package:tivoo/features/explore/presentation/controllers/comments_controller.dart';
 import 'package:tivoo/features/explore/presentation/controllers/posts_controller.dart';
 import 'package:tivoo/features/explore/presentation/widgets/comments_sheet.dart';
+import '../../../../core/services/screen_awake.dart';
 
 /// Full-screen vertical player for uploaded video posts with 4K clarity and mobile responsiveness.
 class VideoPostViewerScreen extends ConsumerStatefulWidget {
@@ -146,6 +147,17 @@ class _PostPageState extends ConsumerState<_PostPage> {
   void initState() {
     super.initState();
     _initController();
+    ScreenAwake.liveOpen.addListener(_onLiveOpenChanged);
+  }
+
+  /// A live opened on top: pause this reel. Back from the live: play again if it's on screen.
+  void _onLiveOpenChanged() {
+    if (!mounted || !_ready) return;
+    if (ScreenAwake.liveOpen.value) {
+      _c.pause();
+    } else if (widget.isActive) {
+      _c.play();
+    }
   }
 
   void _initController({String? overrideSource}) {
@@ -157,7 +169,7 @@ class _PostPageState extends ConsumerState<_PostPage> {
         .then((_) {
           if (!mounted) return;
           _c.setLooping(true);
-          if (widget.isActive) {
+          if (widget.isActive && !ScreenAwake.liveOpen.value) {
             _c.play();
             _markView();
           }
@@ -222,7 +234,7 @@ class _PostPageState extends ConsumerState<_PostPage> {
       _likes = widget.post.likes;
     }
     if (!_ready || old.isActive == widget.isActive) return;
-    if (widget.isActive) {
+    if (widget.isActive && !ScreenAwake.liveOpen.value) {
       _c.play();
       _markView();
     } else {
@@ -232,6 +244,7 @@ class _PostPageState extends ConsumerState<_PostPage> {
 
   @override
   void dispose() {
+    ScreenAwake.liveOpen.removeListener(_onLiveOpenChanged);
     _c.removeListener(_onTick);
     _c.dispose();
     super.dispose();

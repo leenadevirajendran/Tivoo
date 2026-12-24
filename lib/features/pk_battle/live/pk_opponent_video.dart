@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:livekit_client/livekit_client.dart' as lk;
 
 import '../../../core/widgets/custom_avatar.dart';
+import '../../live_stream/data/live_api.dart' show LiveApiException;
 import '../../live_stream/data/live_media_session.dart';
 import '../data/pk_api.dart';
 import '../domain/pk_battle_models.dart';
@@ -35,6 +36,9 @@ class _PkOpponentVideoState extends State<PkOpponentVideo> {
   LiveViewerMedia? _media;
   bool _failed = false;
 
+  /// The other host's account is private and you don't follow them.
+  bool _private = false;
+
   @override
   void initState() {
     super.initState();
@@ -52,6 +56,13 @@ class _PkOpponentVideoState extends State<PkOpponentVideo> {
       _media = media;
       setState(() {});
       await media.connect(url: pass.serverUrl, token: pass.token);
+    } on LiveApiException catch (e) {
+      if (mounted) {
+        setState(() {
+          _failed = true;
+          _private = e.statusCode == 403;
+        });
+      }
     } catch (_) {
       if (mounted) setState(() => _failed = true);
     }
@@ -99,7 +110,7 @@ class _PkOpponentVideoState extends State<PkOpponentVideo> {
             ),
             const SizedBox(height: 10),
             Text(
-              connecting ? 'Connecting…' : 'Video unavailable',
+              connecting ? 'Connecting…' : (_private ? 'Private account' : 'Video unavailable'),
               style: TextStyle(color: Colors.white.withValues(alpha: 0.7), fontSize: 12, fontWeight: FontWeight.w600),
             ),
           ],

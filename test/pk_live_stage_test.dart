@@ -19,19 +19,25 @@ PkBattle _battle({String status = 'active', String? winner}) => PkBattle.fromJso
 Widget _wrap(Widget child) => MaterialApp(home: Scaffold(body: SizedBox(width: 400, height: 800, child: child)));
 
 void main() {
-  testWidgets('viewer of room B sees Bravo on the left, the clock, and can tap a side to gift', (tester) async {
-    PkSide? tapped;
+  testWidgets('viewer of room B sees Bravo on the left, the clock, and gifts the left side and switches to the right', (tester) async {
+    PkSide? gifted;
+    PkSide? switched;
     await tester.pumpWidget(_wrap(PkLiveStage(
       battle: _battle(),
       myRoomId: 'rb',
       leftVideo: const ColoredBox(color: Colors.red),
       rightVideo: const ColoredBox(color: Colors.blue),
-      onSideTap: (side) => tapped = side,
+      onSideTap: (side) => gifted = side,
+      onSwitchSide: (side) => switched = side,
     )));
     expect(find.text('PK  02:05'), findsOneWidget);
     expect(find.text('End PK'), findsNothing); // viewers can't end it
+    // Left = the host you're watching (Bravo): tap to gift them.
+    await tester.tap(find.text('Bravo'));
+    expect(gifted?.id, 'u_b');
+    // Right = the opponent: tap to switch to their live.
     await tester.tap(find.text('Alpha'));
-    expect(tapped?.id, 'u_a');
+    expect(switched?.id, 'u_a');
     expect(find.textContaining('700'), findsWidgets);
   });
 

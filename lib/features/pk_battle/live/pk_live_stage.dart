@@ -20,6 +20,7 @@ class PkLiveStage extends StatefulWidget {
     required this.leftVideo,
     required this.rightVideo,
     this.onSideTap,
+    this.onSwitchSide,
     this.onEndEarly,
     this.onRematch,
     this.onCloseResult,
@@ -32,8 +33,12 @@ class PkLiveStage extends StatefulWidget {
   final Widget leftVideo;
   final Widget rightVideo;
 
-  /// Viewers: tap a side to send that host a gift.
+  /// Viewers: tap the left side (the host you're watching) to send them a gift.
   final ValueChanged<PkSide>? onSideTap;
+
+  /// Viewers: tap the right side to switch to the opponent's live, so they become the left side
+  /// and your gifts and comments go to them.
+  final ValueChanged<PkSide>? onSwitchSide;
 
   /// Host only: end the battle before the timer runs out.
   final VoidCallback? onEndEarly;
@@ -170,7 +175,11 @@ class _PkLiveStageState extends State<PkLiveStage> {
     }
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: widget.onSideTap == null || !battle.isActive ? null : () => widget.onSideTap!(side),
+      onTap: !battle.isActive
+          ? null
+          : isLeft
+              ? (widget.onSideTap == null ? null : () => widget.onSideTap!(side))
+              : (widget.onSwitchSide == null ? null : () => widget.onSwitchSide!(side)),
       child: Stack(
         fit: StackFit.expand,
         children: [
@@ -195,12 +204,17 @@ class _PkLiveStageState extends State<PkLiveStage> {
               ),
             ),
           ),
-          if (widget.onSideTap != null && battle.isActive)
+          if (battle.isActive && isLeft && widget.onSideTap != null)
             Positioned(
-              left: isLeft ? 8 : null,
-              right: isLeft ? null : 8,
+              left: 8,
               top: 8,
               child: _chip('🎁 Tap to gift', Colors.black.withValues(alpha: 0.45)),
+            ),
+          if (battle.isActive && !isLeft && widget.onSwitchSide != null)
+            Positioned(
+              right: 8,
+              top: 8,
+              child: _chip('⇄ Watch', Colors.black.withValues(alpha: 0.45)),
             ),
           if (badge != null)
             Positioned.fill(
