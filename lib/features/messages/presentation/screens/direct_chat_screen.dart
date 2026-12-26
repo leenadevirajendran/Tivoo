@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:tivoo/features/profile/presentation/open_user_profile.dart';
+import '../../../../core/config/api_config.dart';
 import '../../../../core/theme/luxe_theme.dart';
 import '../../../../core/widgets/custom_avatar.dart';
 import '../../../../core/widgets/tivoo_toast.dart';
@@ -39,10 +40,13 @@ class _DirectChatScreenState extends ConsumerState<DirectChatScreen> {
   final TextEditingController _textController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
   bool _isComposing = false;
+  late final MessagesController _messages;
 
   @override
   void initState() {
     super.initState();
+    _messages = ref.read(messagesControllerProvider.notifier);
+    _messages.setOpenChat(widget.peerId);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref.read(messagesControllerProvider.notifier).fetchThreadMessages(widget.peerId);
       ref.read(messagesControllerProvider.notifier).markAsRead(widget.peerId);
@@ -52,6 +56,7 @@ class _DirectChatScreenState extends ConsumerState<DirectChatScreen> {
 
   @override
   void dispose() {
+    _messages.setOpenChat(null);
     _textController.dispose();
     _scrollController.dispose();
     super.dispose();
@@ -96,10 +101,9 @@ class _DirectChatScreenState extends ConsumerState<DirectChatScreen> {
       final picker = ImagePicker();
       final picked = await picker.pickImage(source: ImageSource.gallery, imageQuality: 80);
       if (picked != null) {
-        ref.read(messagesControllerProvider.notifier).sendMessage(
+        ref.read(messagesControllerProvider.notifier).sendImage(
               peerId: widget.peerId,
-              text: 'Sent a photo',
-              mediaPath: picked.path,
+              localPath: picked.path,
             );
         Future.delayed(const Duration(milliseconds: 100), _scrollToBottom);
       }
@@ -118,6 +122,8 @@ class _DirectChatScreenState extends ConsumerState<DirectChatScreen> {
         .canMessageUser(widget.peerId, isFollowing: isFollowing);
 
     final thread = messagesState.threadMessages[widget.peerId] ?? [];
+    // Instagram-style "Seen" / "Sent" goes under my latest message only.
+    final lastMine = thread.lastIndexWhere((m) => m.isMe);
 
     return Scaffold(
       backgroundColor: LuxeColors.bg,
@@ -151,6 +157,7 @@ class _DirectChatScreenState extends ConsumerState<DirectChatScreen> {
                               children: [
                                 if (showDateHeader) _buildDateHeader(msg.timestamp),
                                 _buildMessageBubble(msg),
+                                if (index == lastMine || msg.status == MessageStatus.failed) _buildSeenLabel(msg),
                               ],
                             );
                           },
@@ -664,6 +671,123 @@ class _DirectChatScreenState extends ConsumerState<DirectChatScreen> {
     );
   }
 
+  bool _isRemote(String path) =>
+      kIsWeb || path.startsWith('http') || path.startsWith('blob:') || path.startsWith('/media/');
+
+  Widget _photoImage(String path, {BoxFit fit = BoxFit.cover, double? height, double? width}) {
+    Widget broken(BuildContext _, Object _, StackTrace? _) => SizedBox(
+          height: height,
+          width: width,
+          child: const Center(child: Icon(Icons.broken_image, color: Colors.white54)),
+        );
+    return _isRemote(path)
+        ? Image.network(ApiConfig.resolveMediaUrl(path),
+            fit: fit, height: height, width: width, errorBuilder: broken)
+        : Image.file(File(path), fit: fit, height: height, width: width, errorBuilder: broken);
+  }
+
+  /// The photo in a bubble: tap to view it full screen; a spinner while it sends.
+  Widget _buildPhoto(ChatMessage msg) {
+    final path = msg.mediaPath!;
+    final sending = msg.status == MessageStatus.sending;
+    return GestureDetector(
+      onTap: sending ? null : () => _openPhoto(path),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(12),
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            Hero(
+              tag: 'dm_photo_${msg.id}',
+              child: _photoImage(path, height: 240, width: 220),
+            ),
+            if (sending)
+              Positioned.fill(
+                child: Container(
+                  color: Colors.black38,
+                  alignment: Alignment.center,
+                  child: const SizedBox(
+                    width: 26,
+                    height: 26,
+                    child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _openPhoto(String path) {
+    Navigator.of(context).push(
+      PageRouteBuilder<void>(
+        opaque: false,
+        barrierColor: Colors.black,
+        pageBuilder: (context, _, _) => Scaffold(
+          backgroundColor: Colors.black,
+          body: Stack(
+            children: [
+              Positioned.fill(
+                child: InteractiveViewer(
+                  minScale: 1,
+                  maxScale: 4,
+                  child: Center(child: _photoImage(path, fit: BoxFit.contain)),
+                ),
+              ),
+              SafeArea(
+                child: IconButton(
+                  icon: const Icon(Icons.close_rounded, color: Colors.white, size: 28),
+                  onPressed: () => Navigator.of(context).pop(),
+                ),
+              ),
+            ],
+          ),
+        ),
+        transitionsBuilder: (_, animation, _, child) => FadeTransition(opacity: animation, child: child),
+      ),
+    );
+  }
+
+  /// Under my latest message: "Seen", "Sent", "Sending…" or "Not sent · Tap to retry".
+  Widget _buildSeenLabel(ChatMessage msg) {
+    final failed = msg.status == MessageStatus.failed;
+    final label = switch (msg.status) {
+      MessageStatus.read => 'Seen',
+      MessageStatus.sending => 'Sending…',
+      MessageStatus.failed => 'Not sent · Tap to retry',
+      _ => 'Sent',
+    };
+    return Align(
+      alignment: Alignment.centerRight,
+      child: GestureDetector(
+        onTap: failed
+            ? () => ref.read(messagesControllerProvider.notifier).retry(peerId: widget.peerId, messageId: msg.id)
+            : null,
+        child: Padding(
+          padding: const EdgeInsets.only(right: 4, bottom: 4),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (failed) ...[
+                const Icon(Icons.error_outline_rounded, size: 13, color: Color(0xFFFF5A5F)),
+                const SizedBox(width: 4),
+              ],
+              Text(
+                label,
+                style: TextStyle(
+                  color: failed ? const Color(0xFFFF5A5F) : LuxeColors.textDim,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildMessageBubble(ChatMessage msg) {
     final isMe = msg.isMe;
     final isHeart = msg.type == MessageType.heart;
@@ -734,38 +858,20 @@ class _DirectChatScreenState extends ConsumerState<DirectChatScreen> {
           crossAxisAlignment: isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (msg.mediaPath != null) ...[
-              ClipRRect(
-                borderRadius: BorderRadius.circular(12),
-                child: (kIsWeb || msg.mediaPath!.startsWith('http') || msg.mediaPath!.startsWith('blob:'))
-                    ? Image.network(
-                        msg.mediaPath!,
-                        height: 160,
-                        width: double.infinity,
-                        fit: BoxFit.cover,
-                        errorBuilder: (context, error, stackTrace) =>
-                            const Icon(Icons.broken_image, color: Colors.white54),
-                      )
-                    : Image.file(
-                        File(msg.mediaPath!),
-                        height: 160,
-                        width: double.infinity,
-                        fit: BoxFit.cover,
-                        errorBuilder: (context, error, stackTrace) =>
-                            const Icon(Icons.broken_image, color: Colors.white54),
-                      ),
-              ),
+            if (msg.mediaPath != null && msg.mediaPath!.isNotEmpty) ...[
+              _buildPhoto(msg),
               const SizedBox(height: 6),
             ],
-            Text(
-              msg.text,
-              style: TextStyle(
-                color: isMe ? const Color(0xFF161200) : Colors.white,
-                fontSize: 14.5,
-                fontWeight: isMe ? FontWeight.w700 : FontWeight.w500,
-                height: 1.35,
+            if (msg.text.isNotEmpty)
+              Text(
+                msg.text,
+                style: TextStyle(
+                  color: isMe ? const Color(0xFF161200) : Colors.white,
+                  fontSize: 14.5,
+                  fontWeight: isMe ? FontWeight.w700 : FontWeight.w500,
+                  height: 1.35,
+                ),
               ),
-            ),
             const SizedBox(height: 3),
             Row(
               mainAxisSize: MainAxisSize.min,

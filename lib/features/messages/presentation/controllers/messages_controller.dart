@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/http.dart' as http;
 import '../../../../core/config/api_config.dart';
 import '../../../../core/network/tivoo_http_client.dart';
 import '../../../../core/services/session_storage.dart';
@@ -61,9 +62,16 @@ class MessagesState {
 /// Controller managing direct messaging, conversations, and privacy settings connected to live backend APIs.
 class MessagesController extends StateNotifier<MessagesState> {
   final Ref? _ref;
+  final http.Client _http;
   TivooWebSocketClient? _dmWsClient;
 
-  MessagesController([this._ref]) : super(const MessagesState()) {
+  /// The chat on screen right now. Only that chat is reloaded when a message arrives,
+  /// because loading a chat tells the server its messages were seen.
+  String? _openPeerId;
+
+  MessagesController([this._ref, http.Client? httpClient])
+      : _http = httpClient ?? TivooHttpClient.instance,
+        super(const MessagesState()) {
     if (_ref != null) {
       fetchConversations();
       _initDmWebSocket();
@@ -88,12 +96,36 @@ class MessagesController extends StateNotifier<MessagesState> {
           final senderId = data['senderId']?.toString() ?? '';
           final peerId = senderId == myId ? data['recipientId']?.toString() ?? '' : senderId;
           if (peerId.isNotEmpty) {
-            fetchThreadMessages(peerId);
+            if (peerId == _openPeerId) fetchThreadMessages(peerId);
             fetchConversations();
           }
+        } else if (event == 'dm_read' && data is Map<String, dynamic>) {
+          applyRead(data['readerId']?.toString() ?? '');
         }
       },
     );
+  }
+
+  /// The chat screen with [peerId] opened (or closed, with null).
+  void setOpenChat(String? peerId) => _openPeerId = peerId;
+
+  /// The other person read the chat: my messages to them now show "Seen".
+  void applyRead(String readerId) {
+    final thread = state.threadMessages[readerId];
+    if (readerId.isEmpty || thread == null) return;
+    var changed = false;
+    final updated = [
+      for (final m in thread)
+        if (m.isMe && (m.status == MessageStatus.delivered || m.status == MessageStatus.sent))
+          (() {
+            changed = true;
+            return m.copyWith(status: MessageStatus.read);
+          })()
+        else
+          m,
+    ];
+    if (!changed) return;
+    state = state.copyWith(threadMessages: {...state.threadMessages, readerId: updated});
   }
 
   @override
@@ -113,7 +145,7 @@ class MessagesController extends StateNotifier<MessagesState> {
     state = state.copyWith(isLoading: true);
     try {
       final url = Uri.parse('${ApiConfig.baseUrl}/api/dm/conversations');
-      final res = await TivooHttpClient.instance.get(
+      final res = await _http.get(
         url,
         headers: {
           'Content-Type': 'application/json',
@@ -163,7 +195,7 @@ class MessagesController extends StateNotifier<MessagesState> {
 
     try {
       final url = Uri.parse('${ApiConfig.baseUrl}/api/dm/with/$peerId/messages?page=1&page_size=50');
-      final res = await TivooHttpClient.instance.get(
+      final res = await _http.get(
         url,
         headers: {
           'Content-Type': 'application/json',
@@ -179,8 +211,12 @@ class MessagesController extends StateNotifier<MessagesState> {
               .map((m) => _parseMessage(m, myUserId: myUserId, peerId: peerId))
               .toList();
 
+          // Messages still sending (or that failed) stay at the end until they go through.
+          final pending = (state.threadMessages[peerId] ?? const <ChatMessage>[])
+              .where((m) => m.status == MessageStatus.sending || m.status == MessageStatus.failed)
+              .where((m) => !messages.any((s) => s.id == m.id));
           final currentMap = Map<String, List<ChatMessage>>.from(state.threadMessages);
-          currentMap[peerId] = messages;
+          currentMap[peerId] = [...messages, ...pending];
           state = state.copyWith(threadMessages: currentMap);
         }
       }
@@ -210,7 +246,8 @@ class MessagesController extends StateNotifier<MessagesState> {
       senderId: senderId,
       senderName: m['senderName']?.toString() ?? (isMe ? 'You' : 'User'),
       senderAvatar: avatar,
-      text: m['content']?.toString() ?? '',
+      // A photo without a caption is stored as "📷 Photo" for the chat list; the bubble shows only the photo.
+      text: type == MessageType.image && m['content']?.toString() == '📷 Photo' ? '' : m['content']?.toString() ?? '',
       timestamp: parseServerTime(m['createdAt']) ?? DateTime.now(),
       isMe: isMe,
       status: m['isRead'] == true ? MessageStatus.read : MessageStatus.delivered,
@@ -227,7 +264,7 @@ class MessagesController extends StateNotifier<MessagesState> {
     if (token == null || token.isEmpty) return 'Please log in to send reels.';
 
     try {
-      final res = await TivooHttpClient.instance.post(
+      final res = await _http.post(
         Uri.parse('${ApiConfig.baseUrl}/api/dm/with/${Uri.encodeComponent(peerId)}/messages'),
         headers: {
           'Content-Type': 'application/json',
@@ -348,7 +385,10 @@ class MessagesController extends StateNotifier<MessagesState> {
     MessageType type = MessageType.text,
     String? mediaPath,
   }) async {
-    if (text.trim().isEmpty && mediaPath == null && type != MessageType.heart) {
+    if (mediaPath != null) {
+      return sendImage(peerId: peerId, localPath: mediaPath);
+    }
+    if (text.trim().isEmpty && type != MessageType.heart) {
       return;
     }
 
@@ -365,17 +405,12 @@ class MessagesController extends StateNotifier<MessagesState> {
       isMe: true,
       status: MessageStatus.sending,
       type: type,
-      mediaPath: mediaPath,
     );
 
     final currentThread = List<ChatMessage>.from(state.threadMessages[peerId] ?? []);
     currentThread.add(userMessage);
 
-    final previewText = type == MessageType.heart
-        ? '❤️ Heart'
-        : mediaPath != null
-            ? '📷 Photo'
-            : text.trim();
+    final previewText = type == MessageType.heart ? '❤️ Heart' : text.trim();
 
     final updatedConversations = state.conversations.map((c) {
       if (c.peerId == peerId) {
@@ -403,7 +438,7 @@ class MessagesController extends StateNotifier<MessagesState> {
     if (token != null && token.isNotEmpty) {
       try {
         final url = Uri.parse('${ApiConfig.baseUrl}/api/dm/with/$peerId/messages');
-        final res = await TivooHttpClient.instance.post(
+        final res = await _http.post(
           url,
           headers: {
             'Content-Type': 'application/json',
@@ -412,7 +447,6 @@ class MessagesController extends StateNotifier<MessagesState> {
           body: jsonEncode({
             'content': userMessage.text,
             'messageType': type == MessageType.heart ? 'heart' : 'text',
-            'mediaUrl': mediaPath,
           }),
         ).timeout(const Duration(seconds: 15));
 
@@ -425,7 +459,114 @@ class MessagesController extends StateNotifier<MessagesState> {
       } catch (_) {}
     }
 
-    _updateMessageStatus(peerId, tempId, MessageStatus.delivered);
+    _updateMessageStatus(peerId, tempId, MessageStatus.failed);
+  }
+
+  /// Sends a photo: shows it at once, uploads it (POST /api/dm/media), then sends it as
+  /// an image message. If anything fails the bubble shows "Not sent · Tap to retry".
+  Future<void> sendImage({required String peerId, required String localPath, String caption = ''}) async {
+    final now = DateTime.now();
+    final tempId = 'msg_${now.microsecondsSinceEpoch}';
+    final local = ChatMessage(
+      id: tempId,
+      conversationId: peerId,
+      senderId: 'me',
+      senderName: 'You',
+      senderAvatar: '',
+      text: caption.trim(),
+      timestamp: now,
+      isMe: true,
+      status: MessageStatus.sending,
+      type: MessageType.image,
+      mediaPath: localPath,
+    );
+    state = state.copyWith(
+      threadMessages: {
+        ...state.threadMessages,
+        peerId: [...?state.threadMessages[peerId], local],
+      },
+      conversations: [
+        for (final c in state.conversations)
+          c.peerId == peerId ? c.copyWith(lastMessage: '📷 Photo', lastMessageTime: now) : c,
+      ],
+    );
+    await _deliverImage(peerId, local);
+  }
+
+  Future<void> _deliverImage(String peerId, ChatMessage local) async {
+    String? token = _ref?.read(authControllerProvider).accessToken;
+    if (token == null || token.isEmpty) token = await SessionStorage.getAccessToken();
+    if (token == null || token.isEmpty) {
+      _updateMessageStatus(peerId, local.id, MessageStatus.failed);
+      return;
+    }
+    try {
+      final path = local.mediaPath ?? '';
+      // Already uploaded on an earlier try: just send it.
+      var mediaUrl = path.startsWith('http') || path.startsWith('/media/') ? path : '';
+      if (mediaUrl.isEmpty) {
+        final request = http.MultipartRequest('POST', Uri.parse('${ApiConfig.baseUrl}/api/dm/media'))
+          ..headers['Authorization'] = 'Bearer $token'
+          ..files.add(await http.MultipartFile.fromPath('file', path));
+        final uploaded = await http.Response.fromStream(
+          await _http.send(request).timeout(const Duration(seconds: 60)),
+        );
+        final body = uploaded.body.isEmpty ? null : jsonDecode(uploaded.body);
+        if (uploaded.statusCode != 201 || body is! Map<String, dynamic>) {
+          _updateMessageStatus(peerId, local.id, MessageStatus.failed);
+          return;
+        }
+        mediaUrl = body['mediaUrl']?.toString() ?? '';
+      }
+      final res = await _http
+          .post(
+            Uri.parse('${ApiConfig.baseUrl}/api/dm/with/$peerId/messages'),
+            headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer $token'},
+            body: jsonEncode({'messageType': 'image', 'mediaUrl': mediaUrl, 'content': local.text}),
+          )
+          .timeout(const Duration(seconds: 15));
+      if (res.statusCode == 201) {
+        final data = jsonDecode(res.body);
+        _replaceMessage(peerId, local.id, (m) => m.copyWith(
+              id: data is Map<String, dynamic> ? data['id']?.toString() : null,
+              status: MessageStatus.delivered,
+            ));
+        unawaited(fetchConversations());
+        return;
+      }
+      // Remember the uploaded photo so a retry doesn't upload it again.
+      _replaceMessage(peerId, local.id, (m) => m.copyWith(mediaPath: mediaUrl, status: MessageStatus.failed));
+    } catch (_) {
+      _updateMessageStatus(peerId, local.id, MessageStatus.failed);
+    }
+  }
+
+  /// "Tap to retry" on a message that didn't send.
+  Future<void> retry({required String peerId, required String messageId}) async {
+    final thread = state.threadMessages[peerId] ?? const <ChatMessage>[];
+    final index = thread.indexWhere((m) => m.id == messageId && m.status == MessageStatus.failed);
+    if (index < 0) return;
+    final failed = thread[index];
+    if (failed.type == MessageType.image) {
+      _updateMessageStatus(peerId, messageId, MessageStatus.sending);
+      await _deliverImage(peerId, failed.copyWith(status: MessageStatus.sending));
+      return;
+    }
+    // Text or heart: remove the failed bubble and send it again.
+    state = state.copyWith(threadMessages: {
+      ...state.threadMessages,
+      peerId: [...thread]..removeAt(index),
+    });
+    await sendMessage(peerId: peerId, text: failed.text, type: failed.type);
+  }
+
+  void _replaceMessage(String peerId, String messageId, ChatMessage Function(ChatMessage) change) {
+    final thread = state.threadMessages[peerId];
+    if (thread == null) return;
+    state = state.copyWith(threadMessages: {
+      ...state.threadMessages,
+      peerId: [for (final m in thread) m.id == messageId ? change(m) : m],
+    });
   }
 
   void _updateMessageStatus(

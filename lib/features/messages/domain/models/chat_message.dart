@@ -6,6 +6,9 @@ enum MessageStatus {
   sent,
   delivered,
   read,
+
+  /// Didn't reach the server; the chat offers "Tap to retry".
+  failed,
 }
 
 /// Message payload type.
