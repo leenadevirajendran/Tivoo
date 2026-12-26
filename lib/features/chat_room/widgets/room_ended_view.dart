@@ -5,6 +5,7 @@ import '../../../core/constants/app_assets.dart';
 import '../../../core/theme/luxe_theme.dart';
 import '../../../core/widgets/luxe_tivoo_logo.dart';
 import '../../gift/gift_session_summary_dialog.dart';
+import '../../live_stream/domain/models/live_room_models.dart';
 import '../../wallet/controllers/wallet_controller.dart';
 import '../data/chat_room_data.dart';
 import 'chat_room_common.dart';
@@ -12,7 +13,10 @@ import 'chat_room_common.dart';
 /// Step 5: "Chat Room Ended" summary — illustration, host card, gift summary, four stats and Back to Home.
 class RoomEndedView extends ConsumerStatefulWidget {
   final ChatRoom room;
-  final int totalStars;
+
+  /// End-of-room numbers from the server (host only; null for listeners).
+  final LiveSummary? summary;
+  final DateTime? endedAt;
   final int userGiftsSent;
   final int userStarsSpent;
   final VoidCallback onHome;
@@ -20,7 +24,8 @@ class RoomEndedView extends ConsumerStatefulWidget {
   const RoomEndedView({
     super.key,
     required this.room,
-    required this.totalStars,
+    this.summary,
+    this.endedAt,
     this.userGiftsSent = 0,
     this.userStarsSpent = 0,
     required this.onHome,
@@ -59,6 +64,12 @@ class _RoomEndedViewState extends ConsumerState<RoomEndedView> with SingleTicker
 
   static String _thousands(int n) => n.toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => ',');
 
+  static String _duration(Duration d) {
+    if (d.inHours > 0) return '${d.inHours}h ${d.inMinutes % 60}m';
+    if (d.inMinutes > 0) return '${d.inMinutes}m';
+    return '${d.inSeconds}s';
+  }
+
   @override
   Widget build(BuildContext context) {
     final room = widget.room;
@@ -96,7 +107,7 @@ class _RoomEndedViewState extends ConsumerState<RoomEndedView> with SingleTicker
                           style: TextStyle(color: LuxeColors.textMuted, fontSize: 13.5, height: 1.35),
                         ),
                         const SizedBox(height: 16),
-                        _HostCard(room: room),
+                        _HostCard(room: room, endedAt: widget.endedAt),
                         if (widget.userGiftsSent > 0) ...[
                           const SizedBox(height: 14),
                           _UserGiftSummaryCard(
@@ -104,41 +115,43 @@ class _RoomEndedViewState extends ConsumerState<RoomEndedView> with SingleTicker
                             starsSpent: widget.userStarsSpent,
                           ),
                         ],
-                        const SizedBox(height: 14),
-                        GridView.count(
-                          crossAxisCount: 2,
-                          shrinkWrap: true,
-                          physics: const NeverScrollableScrollPhysics(),
-                          crossAxisSpacing: 12,
-                          mainAxisSpacing: 12,
-                          childAspectRatio: 1.45,
-                          children: [
-                            _StatCard(
-                              icon: Icons.star_rounded,
-                              color: LuxeColors.gold,
-                              value: _thousands(widget.totalStars),
-                              label: 'Total Stars',
-                            ),
-                            const _StatCard(
-                              icon: Icons.access_time_filled_rounded,
-                              color: Color(0xFF3DDC97),
-                              value: '2h 35m',
-                              label: 'Total Duration',
-                            ),
-                            const _StatCard(
-                              icon: Icons.groups_rounded,
-                              color: LuxeColors.pink,
-                              value: '128',
-                              label: 'Total Members',
-                            ),
-                            const _StatCard(
-                              icon: Icons.remove_red_eye_rounded,
-                              color: Color(0xFF6FA8FF),
-                              value: '3,620',
-                              label: 'Total Views',
-                            ),
-                          ],
-                        ),
+                        if (widget.summary != null) ...[
+                          const SizedBox(height: 14),
+                          GridView.count(
+                            crossAxisCount: 2,
+                            shrinkWrap: true,
+                            physics: const NeverScrollableScrollPhysics(),
+                            crossAxisSpacing: 12,
+                            mainAxisSpacing: 12,
+                            childAspectRatio: 1.45,
+                            children: [
+                              _StatCard(
+                                icon: Icons.diamond_rounded,
+                                color: LuxeColors.gold,
+                                value: _thousands(widget.summary!.totalGiftsDiamonds),
+                                label: 'Diamonds Received',
+                              ),
+                              _StatCard(
+                                icon: Icons.access_time_filled_rounded,
+                                color: const Color(0xFF3DDC97),
+                                value: _duration(widget.summary!.duration),
+                                label: 'Total Duration',
+                              ),
+                              _StatCard(
+                                icon: Icons.groups_rounded,
+                                color: LuxeColors.pink,
+                                value: _thousands(widget.summary!.peakViewers),
+                                label: 'Most at Once',
+                              ),
+                              _StatCard(
+                                icon: Icons.remove_red_eye_rounded,
+                                color: const Color(0xFF6FA8FF),
+                                value: _thousands(widget.summary!.totalViewers),
+                                label: 'Total Listeners',
+                              ),
+                            ],
+                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -242,7 +255,17 @@ class _EndedEmblem extends StatelessWidget {
 
 class _HostCard extends StatelessWidget {
   final ChatRoom room;
-  const _HostCard({required this.room});
+  final DateTime? endedAt;
+  const _HostCard({required this.room, this.endedAt});
+
+  static const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+  static String _when(DateTime t) {
+    final local = t.toLocal();
+    final hour = local.hour % 12 == 0 ? 12 : local.hour % 12;
+    final minute = local.minute.toString().padLeft(2, '0');
+    return '${_months[local.month - 1]} ${local.day}, ${local.year} $hour:$minute ${local.hour < 12 ? 'AM' : 'PM'}';
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -306,7 +329,8 @@ class _HostCard extends StatelessWidget {
                   style: const TextStyle(color: LuxeColors.textMuted, fontSize: 11.5),
                 ),
                 const SizedBox(height: 2),
-                const Text('Sep 16, 2026 10:45 PM', style: TextStyle(color: LuxeColors.textDim, fontSize: 10.5)),
+                if (endedAt != null)
+                  Text(_when(endedAt!), style: const TextStyle(color: LuxeColors.textDim, fontSize: 10.5)),
               ],
             ),
           ),

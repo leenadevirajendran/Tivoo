@@ -140,6 +140,7 @@ class _RoomStageViewState extends State<RoomStageView> {
                 onSeatTap: widget.onSeatTap,
                 onInvite: widget.onInvite,
                 seatKeys: widget.seatKeys,
+                isListener: !widget.isJoined,
               ),
             ),
           ),
@@ -416,6 +417,9 @@ class _SeatGrid extends StatefulWidget {
   final VoidCallback onInvite;
   final List<GlobalKey>? seatKeys;
 
+  /// Listeners see "Take seat" on empty seats instead of "Invite".
+  final bool isListener;
+
   const _SeatGrid({
     required this.seats,
     required this.selectedSeatIndex,
@@ -424,6 +428,7 @@ class _SeatGrid extends StatefulWidget {
     required this.onSeatTap,
     required this.onInvite,
     this.seatKeys,
+    this.isListener = false,
   });
 
   @override
@@ -483,7 +488,7 @@ class _SeatGridState extends State<_SeatGrid> with SingleTickerProviderStateMixi
     final isSelected = i == widget.selectedSeatIndex;
 
     final child = seat == null
-        ? _InviteSeat(onTap: widget.onInvite)
+        ? _InviteSeat(onTap: () => widget.onSeatTap(i), isListener: widget.isListener)
         : GestureDetector(
             onTap: () => widget.onSeatSelected(i),
             onLongPress: () => widget.onSeatLongPress(i),
@@ -574,14 +579,7 @@ class _SeatContent extends StatelessWidget {
     return Stack(
       fit: StackFit.expand,
       children: [
-        Image.asset(
-          seat.avatar,
-          fit: BoxFit.cover,
-          errorBuilder: (_, _, _) => Container(
-            color: LuxeColors.panel,
-            child: const Icon(Icons.person_rounded, color: Colors.white30, size: 36),
-          ),
-        ),
+        ChatAvatarImage(src: seat.avatar, iconSize: 36),
         const DecoratedBox(
           decoration: BoxDecoration(
             gradient: LinearGradient(
@@ -612,8 +610,8 @@ class _SeatContent extends StatelessWidget {
               ),
             ),
           ),
-          Positioned(top: 8, right: 8, child: _EqualizerBars(animation: pulse)),
         ],
+        if (seat.isSpeaking) Positioned(top: 8, right: 8, child: _EqualizerBars(animation: pulse)),
         Positioned(
           left: 5,
           right: 5,
@@ -689,13 +687,14 @@ class _EqualizerBars extends StatelessWidget {
 /// Empty ninth seat: dashed gold/violet border with a radiating "+".
 class _InviteSeat extends StatelessWidget {
   final VoidCallback onTap;
-  const _InviteSeat({required this.onTap});
+  final bool isListener;
+  const _InviteSeat({required this.onTap, this.isListener = false});
 
   @override
   Widget build(BuildContext context) {
     return Semantics(
       button: true,
-      label: 'Invite',
+      label: isListener ? 'Take seat' : 'Invite',
       child: GestureDetector(
         onTap: onTap,
         child: CustomPaint(
@@ -729,13 +728,13 @@ class _InviteSeat extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 8),
-                  const Text(
-                    'Invite',
-                    style: TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w800),
+                  Text(
+                    isListener ? 'Take seat' : 'Invite',
+                    style: const TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w800),
                   ),
                   const SizedBox(height: 3),
-                  const Text(
-                    'Bring your friends\ninto the room',
+                  Text(
+                    isListener ? 'Ask the host\nfor this seat' : 'Bring your friends\ninto the room',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: LuxeColors.textDim, fontSize: 9.5, height: 1.25),
                   ),
@@ -863,25 +862,6 @@ class _ChatLine extends StatelessWidget {
     this.onLongPress,
   });
 
-  String _getAvatarForComment(LiveComment comment) {
-    if (comment.userAssetPath != null && comment.userAssetPath!.isNotEmpty) {
-      return comment.userAssetPath!;
-    }
-    const avatars = [
-      AppAssets.avatarArun,
-      AppAssets.avatarSneha,
-      AppAssets.avatarKarthik,
-      AppAssets.avatarNeha,
-      AppAssets.avatarDiya,
-      AppAssets.avatarVicky,
-      AppAssets.avatarMeena,
-      AppAssets.status4,
-      AppAssets.status5,
-    ];
-    final hash = comment.userName.hashCode.abs();
-    return avatars[hash % avatars.length];
-  }
-
   @override
   Widget build(BuildContext context) {
     final isReported = comment.isReported;
@@ -892,7 +872,6 @@ class _ChatLine extends StatelessWidget {
             comment.message.toLowerCase().contains('rose') ||
             comment.message.toLowerCase().contains('crown'));
 
-    final avatarAsset = _getAvatarForComment(comment);
 
     return TweenAnimationBuilder<double>(
       key: ValueKey(comment.id),
@@ -966,8 +945,9 @@ class _ChatLine extends StatelessWidget {
                       width: 18,
                       height: 18,
                       child: CustomAvatar(
-                        assetPath: avatarAsset,
+                        assetPath: comment.userAssetPath,
                         imageUrl: comment.userAvatarUrl,
+                        fallbackText: comment.userName,
                         radius: 9,
                       ),
                     ),

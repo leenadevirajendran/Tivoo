@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 
 import '../../../core/constants/app_assets.dart';
 import '../../../core/theme/luxe_theme.dart';
-import '../../../core/widgets/tivoo_share_sheet.dart';
 import '../../live_stream/presentation/widgets/user_profile_bottom_sheet.dart';
 import '../data/chat_room_data.dart';
 import 'chat_room_common.dart';
@@ -390,7 +389,7 @@ void showJoinRequestDialog(
                                   ),
                                 ),
                                 const SizedBox(width: 6),
-                                GoldTagPill(text: request.level, icon: '⭐', fontSize: 10),
+                                if (request.level.isNotEmpty) GoldTagPill(text: request.level, icon: '⭐', fontSize: 10),
                               ],
                             ),
                             const SizedBox(height: 3),
@@ -613,13 +612,16 @@ void showSeatSheet(
   required ChatSeat seat,
   required VoidCallback onGift,
   required VoidCallback onStar,
-  required VoidCallback onToggleMic,
+  VoidCallback? onToggleMic,
   bool isFollowing = false,
   bool isRequested = false,
   VoidCallback? onFollow,
   VoidCallback? onViewProfile,
   bool isHostWhoCreated = false,
   VoidCallback? onRemove,
+  bool isMe = false,
+  VoidCallback? onMoveToAudience,
+  VoidCallback? onLeaveSeat,
 }) {
   showModalBottomSheet(
     context: context,
@@ -684,11 +686,12 @@ void showSeatSheet(
               style: const TextStyle(color: LuxeColors.gold, fontSize: 13, fontWeight: FontWeight.w600),
             ),
             const SizedBox(height: 18),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              crossAxisAlignment: CrossAxisAlignment.start,
+            Wrap(
+              alignment: WrapAlignment.spaceEvenly,
+              spacing: 10,
+              runSpacing: 12,
               children: [
-                if (seat.name.toLowerCase() != 'you')
+                if (!isMe)
                   action(
                     icon: isFollowing
                         ? Icons.check_circle_rounded
@@ -713,6 +716,7 @@ void showSeatSheet(
                         );
                       },
                 ),
+                if (!isMe)
                 action(
                   customIcon: SizedBox(
                     width: 24,
@@ -730,11 +734,24 @@ void showSeatSheet(
                   label: 'Give stars',
                   onTap: onGift,
                 ),
-                action(
-                  icon: seat.micOn ? Icons.mic_off_rounded : Icons.mic_rounded,
-                  label: seat.micOn ? 'Mute' : 'Unmute',
-                  onTap: onToggleMic,
-                ),
+                if (onToggleMic != null)
+                  action(
+                    icon: seat.micOn ? Icons.mic_off_rounded : Icons.mic_rounded,
+                    label: seat.micOn ? 'Mute' : 'Unmute',
+                    onTap: onToggleMic,
+                  ),
+                if (onMoveToAudience != null)
+                  action(
+                    icon: Icons.event_seat_rounded,
+                    label: 'To audience',
+                    onTap: onMoveToAudience,
+                  ),
+                if (onLeaveSeat != null)
+                  action(
+                    icon: Icons.logout_rounded,
+                    label: 'Leave seat',
+                    onTap: onLeaveSeat,
+                  ),
                 // Only the host who created the chatroom can see and use the Remove option
                 if (isHostWhoCreated && !seat.isHost)
                   action(
@@ -824,7 +841,7 @@ class RoomMemberItem {
     this.isHost = false,
     this.isSpeaker = false,
     this.seatIndex,
-    this.level = 'Lv.10',
+    this.level = '',
   });
 }
 
@@ -1116,246 +1133,6 @@ class _CloseButton extends StatelessWidget {
           padding: const EdgeInsets.all(5),
           decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.08), shape: BoxShape.circle),
           child: const Icon(Icons.close_rounded, color: Colors.white70, size: 18),
-        ),
-      ),
-    );
-  }
-}
-
-/// Modal bottom sheet to invite friends into the chat room.
-void showInviteFriendsSheet(BuildContext context) {
-  showModalBottomSheet(
-    context: context,
-    isScrollControlled: true,
-    backgroundColor: Colors.transparent,
-    builder: (ctx) => const _InviteFriendsSheet(),
-  );
-}
-
-class _InviteFriendsSheet extends StatefulWidget {
-  const _InviteFriendsSheet();
-
-  @override
-  State<_InviteFriendsSheet> createState() => _InviteFriendsSheetState();
-}
-
-class _InviteFriendItem {
-  final String name;
-  final String avatar;
-  final String status;
-  bool invited = false;
-
-  _InviteFriendItem({
-    required this.name,
-    required this.avatar,
-    required this.status,
-  });
-}
-
-class _InviteFriendsSheetState extends State<_InviteFriendsSheet> {
-  final _searchController = TextEditingController();
-  late final List<_InviteFriendItem> _friends = [
-    _InviteFriendItem(name: 'Rahul_Kumar', avatar: AppAssets.avatarKarthik, status: 'Online 🟢'),
-    _InviteFriendItem(name: 'Priya_Sweet', avatar: AppAssets.avatarPriya, status: 'Active 2m ago'),
-    _InviteFriendItem(name: 'Sneha_R', avatar: AppAssets.avatarSneha, status: 'Online 🟢'),
-    _InviteFriendItem(name: 'Neha_Angel', avatar: AppAssets.avatarNeha, status: 'Active 10m ago'),
-    _InviteFriendItem(name: 'Vicky_Hero', avatar: AppAssets.avatarVicky, status: 'Online 🟢'),
-    _InviteFriendItem(name: 'Saran_King', avatar: AppAssets.avatarSaran, status: 'Active 1h ago'),
-    _InviteFriendItem(name: 'Meena_Cutie', avatar: AppAssets.avatarMeena, status: 'Online 🟢'),
-  ];
-
-  @override
-  void dispose() {
-    _searchController.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final query = _searchController.text.trim().toLowerCase();
-    final filtered = query.isEmpty
-        ? _friends
-        : _friends.where((f) => f.name.toLowerCase().contains(query)).toList();
-
-    return ChatSheetFrame(
-      child: Material(
-        type: MaterialType.transparency,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                const Icon(Icons.group_add_rounded, color: LuxeColors.gold, size: 22),
-                const SizedBox(width: 8),
-                const Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        'Invite Friends',
-                        style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w800),
-                      ),
-                      Text(
-                        'Bring your friends into the room',
-                        style: TextStyle(color: LuxeColors.textDim, fontSize: 12),
-                      ),
-                    ],
-                  ),
-                ),
-                _CloseButton(onTap: () => Navigator.pop(context)),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Container(
-              height: 40,
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.06),
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
-              ),
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: Row(
-                children: [
-                  const Icon(Icons.search_rounded, color: LuxeColors.gold, size: 18),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: TextField(
-                      controller: _searchController,
-                      onChanged: (_) => setState(() {}),
-                      style: const TextStyle(color: Colors.white, fontSize: 13),
-                      cursorColor: LuxeColors.gold,
-                      decoration: const InputDecoration(
-                        hintText: 'Search friends...',
-                        hintStyle: TextStyle(color: LuxeColors.textDim, fontSize: 13),
-                        border: InputBorder.none,
-                        isDense: true,
-                        contentPadding: EdgeInsets.zero,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 10),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 260),
-              child: filtered.isEmpty
-                  ? const Center(
-                      child: Padding(
-                        padding: EdgeInsets.symmetric(vertical: 24),
-                        child: Text(
-                          'No friends found',
-                          style: TextStyle(color: LuxeColors.textDim, fontSize: 13),
-                        ),
-                      ),
-                    )
-                  : ListView.separated(
-                      shrinkWrap: true,
-                      itemCount: filtered.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 8),
-                      itemBuilder: (ctx, i) {
-                        final item = filtered[i];
-                        return Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.04),
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
-                          ),
-                          child: Row(
-                            children: [
-                              ClipRRect(
-                                borderRadius: BorderRadius.circular(18),
-                                child: Image.asset(
-                                  item.avatar,
-                                  width: 40,
-                                  height: 40,
-                                  fit: BoxFit.cover,
-                                  errorBuilder: (_, _, _) => Container(
-                                    width: 40,
-                                    height: 40,
-                                    color: LuxeColors.panel,
-                                    child: const Icon(Icons.person_rounded, color: Colors.white30, size: 22),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Text(
-                                      item.name,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      item.status,
-                                      style: const TextStyle(color: LuxeColors.textDim, fontSize: 11),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              GestureDetector(
-                                onTap: item.invited
-                                    ? null
-                                    : () {
-                                        setState(() => item.invited = true);
-                                        showChatToast(context, 'Invite sent to ${item.name} 📨');
-                                      },
-                                child: AnimatedContainer(
-                                  duration: const Duration(milliseconds: 200),
-                                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                                  decoration: item.invited
-                                      ? BoxDecoration(
-                                          color: Colors.white.withValues(alpha: 0.08),
-                                          borderRadius: BorderRadius.circular(14),
-                                        )
-                                      : LuxeDecor.goldButton(radius: 14),
-                                  child: Text(
-                                    item.invited ? 'Invited ✓' : 'Invite',
-                                    style: TextStyle(
-                                      color: item.invited ? Colors.white60 : kGoldInk,
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w800,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        );
-                      },
-                    ),
-            ),
-            const SizedBox(height: 14),
-            ChatPillButton(
-              label: 'Share Room Link',
-              icon: Icons.share_rounded,
-              style: ChatButtonStyle.ghost,
-              height: 42,
-              onTap: () {
-                Navigator.pop(context);
-                TivooShareSheet.show(
-                  context,
-                  title: 'Share Chat Room',
-                  subtitle: 'Invite friends to the room',
-                  shareUrl: 'https://tivoo.app/chatroom/party',
-                  shareText: 'Join our room party on Tivoo! https://tivoo.app/chatroom/party',
-                );
-              },
-            ),
-          ],
         ),
       ),
     );

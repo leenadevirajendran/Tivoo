@@ -175,17 +175,11 @@ class GoldRingAvatar extends StatelessWidget {
         boxShadow: [BoxShadow(color: Color(0x55FFC928), blurRadius: 14)],
       ),
       child: ClipOval(
-        child: Image.asset(
-          asset,
+        child: ChatAvatarImage(
+          src: asset,
           width: radius * 2,
           height: radius * 2,
-          fit: BoxFit.cover,
-          errorBuilder: (_, _, _) => Container(
-            width: radius * 2,
-            height: radius * 2,
-            color: LuxeColors.panel,
-            child: Icon(Icons.person_rounded, color: Colors.white38, size: radius),
-          ),
+          iconSize: radius,
         ),
       ),
     );
@@ -254,4 +248,41 @@ void showChatToast(BuildContext context, String message) {
         duration: const Duration(seconds: 2),
       ),
     );
+}
+
+
+/// A person's picture in chat rooms: a web address from the server, an app image, or a
+/// plain person icon when there's no picture.
+class ChatAvatarImage extends StatelessWidget {
+  final String src;
+  final double? width;
+  final double? height;
+  final double iconSize;
+  final BoxFit fit;
+
+  const ChatAvatarImage({
+    super.key,
+    required this.src,
+    this.width,
+    this.height,
+    this.iconSize = 28,
+    this.fit = BoxFit.cover,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    Widget fallback(BuildContext _, Object _, StackTrace? _) => _placeholder();
+    if (src.startsWith('http://') || src.startsWith('https://')) {
+      return Image.network(src, width: width, height: height, fit: fit, errorBuilder: fallback);
+    }
+    if (src.isEmpty) return _placeholder();
+    return Image.asset(src, width: width, height: height, fit: fit, errorBuilder: fallback);
+  }
+
+  Widget _placeholder() => Container(
+        width: width,
+        height: height,
+        color: LuxeColors.panel,
+        child: Icon(Icons.person_rounded, color: Colors.white38, size: iconSize),
+      );
 }

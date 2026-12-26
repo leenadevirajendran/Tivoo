@@ -1,16 +1,15 @@
 import 'package:flutter/material.dart';
 
-import '../../../core/constants/app_assets.dart';
 import '../../../core/theme/luxe_theme.dart';
-import '../data/chat_room_data.dart';
 import 'chat_room_common.dart';
 
 /// Host creates an audio chat room with 9 speaker seats: topic and audio setup.
 class CreateRoomSheet extends StatefulWidget {
-  final ValueChanged<ChatRoom> onCreate;
+  /// Gets the topic the host typed; the server opens the room.
+  final ValueChanged<String> onCreate;
   const CreateRoomSheet({super.key, required this.onCreate});
 
-  static void show(BuildContext context, ValueChanged<ChatRoom> onCreate) {
+  static void show(BuildContext context, ValueChanged<String> onCreate) {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -34,20 +33,8 @@ class _CreateRoomSheetState extends State<CreateRoomSheet> {
 
   void _create() {
     final topic = _title.text.trim();
-    widget.onCreate(
-      ChatRoom(
-        id: 'room_${DateTime.now().millisecondsSinceEpoch}',
-        hostName: 'You (Host)',
-        tagline: topic.isEmpty ? "Let's party together 💕" : topic,
-        tag: 'Audio Party',
-        avatar: AppAssets.avatarDiya,
-        members: 1,
-        viewers: 1,
-        isVerified: true,
-        isVideo: false,
-      ),
-    );
     Navigator.pop(context);
+    widget.onCreate(topic);
   }
 
   @override
@@ -125,7 +112,7 @@ class _CreateRoomSheetState extends State<CreateRoomSheet> {
                             ),
                             SizedBox(height: 2),
                             Text(
-                              'Anyone can join the conversation with 9 active speaker seats',
+                              'Anyone can listen; you choose who speaks on the 9 seats',
                               style: TextStyle(color: LuxeColors.textDim, fontSize: 11),
                             ),
                           ],

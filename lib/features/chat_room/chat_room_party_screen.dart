@@ -1,14 +1,12 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../core/config/api_config.dart';
-import '../../core/network/tivoo_http_client.dart';
-import '../../core/constants/app_assets.dart';
+import '../../core/services/screen_awake.dart';
 import '../../core/theme/luxe_theme.dart';
 import '../../core/widgets/comment_action_sheet.dart';
+import '../../core/widgets/tivoo_share_sheet.dart';
 import '../home/domain/models/live_stream_card_model.dart';
 import '../home/presentation/widgets/streamer_id_profile_sheet.dart';
 import '../live_stream/domain/models/gift_item.dart';
@@ -17,23 +15,26 @@ import '../live_stream/presentation/widgets/active_gift_animation_overlay.dart';
 import '../live_stream/presentation/widgets/floating_hearts_overlay.dart';
 import '../live_stream/presentation/widgets/floating_stars_overlay.dart';
 import '../live_stream/presentation/widgets/gift_bottom_sheet.dart';
+import '../messages/presentation/controllers/messages_controller.dart';
 import '../profile/presentation/controllers/follow_controller.dart';
 import '../profile/presentation/widgets/instagram_follow_actions_sheet.dart';
-import '../gift/gift_session_summary_dialog.dart';
 import 'data/chat_room_data.dart';
+import 'data/party_models.dart';
+import 'presentation/chat_room_controller.dart';
 import 'widgets/chat_room_common.dart';
 import 'widgets/create_room_sheet.dart';
 import 'widgets/room_dialogs.dart';
 import 'widgets/room_ended_view.dart';
 import 'widgets/room_list_view.dart';
 import 'widgets/room_stage_view.dart';
-import '../../core/widgets/tivoo_share_sheet.dart';
-import '../../core/services/screen_awake.dart';
 
-/// Chat room flow:
-/// 1 room list → 2 join preview → 3 inside the room → 4 "End room?" → 5 room ended summary.
-/// The host can also create a room (straight to 3) and accept / reject speaker requests.
+/// Chat rooms: the list of open rooms, inside a room (nine seats, comments, gifts,
+/// audio), "End room?" / "Leave room?", and the room-ended summary.
+///
+/// Everything comes from the server through [ChatRoomController]: who is on which seat,
+/// seat requests and approvals, mics, comments, gifts and listener counts.
 class ChatRoomPartyScreen extends ConsumerStatefulWidget {
+  /// Kept for callers; the screen always opens on the room list.
   final int initialStage;
   final VoidCallback? onBack;
 
@@ -47,166 +48,29 @@ class _ChatRoomPartyScreenState extends ConsumerState<ChatRoomPartyScreen> {
   final _giftKey = GlobalKey<ActiveGiftAnimationOverlayState>();
   final _heartsKey = GlobalKey<FloatingHeartsOverlayState>();
   final _starsKey = GlobalKey<FloatingStarsOverlayState>();
-  final List<GlobalKey> _seatKeys = List.generate(9, (_) => GlobalKey());
+  final List<GlobalKey> _seatKeys = List.generate(kPartySeatCount, (_) => GlobalKey());
 
-  static const _defaultHostRoom = ChatRoom(
-    id: 'room_party_default',
-    hostName: 'You',
-    tagline: 'VIP Audio Party Room 👑',
-    tag: 'Party',
-    avatar: AppAssets.avatarDiya,
-    members: 1,
-    viewers: 1,
-  );
-
-  late int _stage = widget.initialStage.clamp(1, 5);
-  List<ChatRoom> _rooms = [];
-  ChatRoom? _selectedRoom;
-  ChatRoom get _room => _selectedRoom ?? (_rooms.isNotEmpty ? _rooms.first : _defaultHostRoom);
-  set _room(ChatRoom value) => _selectedRoom = value;
-  late final List<ChatSeat?> _seats = [...ChatRoomData.generateSeatsForRoom(_room)];
-
-  late bool _isVideo = _room.isVideo;
-  bool _micMuted = false;
-  bool _soundMuted = false;
-  bool _isJoined = false;
-  bool _isJoinRequested = false;
-  bool _isCreatedByMe = false;
+  bool _confirmLeave = false;
   int _selectedSeatIndex = 0;
-  int _totalStars = 12560;
-  Timer? _hostResponseTimer;
-  final List<JoinRequest> _pendingRequests = [];
-
   bool _isCommentsPaused = false;
-  Timer? _commentSimulationTimer;
-  int _sessionUserGiftsCount = 0;
-  int _sessionUserStarsSpent = 0;
-  int _simulationIndex = 0;
+  final Set<String> _hiddenCommentIds = {};
+  final Set<String> _reportedCommentIds = {};
 
-  static final List<({String user, String avatar, String msg, bool isGift})> _simulatedRoomComments = [
-    (user: 'Sneha', avatar: AppAssets.avatarSneha, msg: 'Loving the vibe in this room! ✨', isGift: false),
-    (user: 'Karthik', avatar: AppAssets.avatarKarthik, msg: 'sent a Star ⭐ to Host', isGift: true),
-    (user: 'Neha', avatar: AppAssets.avatarNeha, msg: 'Welcome everyone! 🎉', isGift: false),
-    (user: 'Arun', avatar: AppAssets.avatarArun, msg: 'The audio is super crisp! 🎧', isGift: false),
-    (user: 'Vicky', avatar: AppAssets.avatarVicky, msg: 'sent a Rose 🌹 x5', isGift: true),
-    (user: 'Diya', avatar: AppAssets.avatarDiya, msg: 'Great discussion tonight 🌟', isGift: false),
-    (user: 'Meena', avatar: AppAssets.avatarMeena, msg: 'Hey all! Happy to be here 💖', isGift: false),
-    (user: 'Lucas', avatar: AppAssets.status3, msg: 'Sing a song please! 🎵🔥', isGift: false),
-    (user: 'Aurora_X', avatar: AppAssets.status4, msg: 'sent a Crown 👑 to party', isGift: true),
-    (user: 'Rahul', avatar: AppAssets.avatarKarthik, msg: 'Good evening everyone ✨', isGift: false),
-    (user: 'Sam_99', avatar: AppAssets.status5, msg: 'Turn up the music 🎶', isGift: false),
-    (user: 'Chloe', avatar: AppAssets.status2, msg: 'sent a Diamond 💎 x100', isGift: true),
-  ];
-
-  late final List<({String name, String avatar, String level})> _audienceMembers = [
-    (name: 'Sneha', avatar: AppAssets.avatarSneha, level: 'Lv.8'),
-    (name: 'Karthik', avatar: AppAssets.avatarKarthik, level: 'Lv.14'),
-    (name: 'Neha', avatar: AppAssets.avatarNeha, level: 'Lv.5'),
-    (name: 'Arun', avatar: AppAssets.avatarArun, level: 'Lv.11'),
-    (name: 'Vicky', avatar: AppAssets.avatarVicky, level: 'Lv.9'),
-    (name: 'Diya', avatar: AppAssets.avatarDiya, level: 'Lv.16'),
-    (name: 'Meena', avatar: AppAssets.avatarMeena, level: 'Lv.7'),
-    (name: 'Lucas', avatar: AppAssets.status3, level: 'Lv.6'),
-    (name: 'Aurora_X', avatar: AppAssets.status4, level: 'Lv.15'),
-    (name: 'Rahul', avatar: AppAssets.avatarKarthik, level: 'Lv.4'),
-    (name: 'Sam_99', avatar: AppAssets.status5, level: 'Lv.10'),
-    (name: 'Chloe', avatar: AppAssets.status2, level: 'Lv.12'),
-  ];
-
-  late final List<LiveComment> _messages = [
-    _comment('User123', AppAssets.avatarArun, 'So amazing! 👏', ago: 40),
-    _comment('Queen', AppAssets.avatarSneha, 'Super all ❤️🔥', ago: 30),
-    _comment('Kavin', AppAssets.avatarKarthik, 'sent a Star ⭐ to Host', ago: 18, gift: true),
-    _comment('Anitha', AppAssets.avatarNeha, 'Happy evening everyone! ✨', ago: 8),
-  ];
-
-  Timer? _ambientHearts;
+  ChatRoomController get _controller => ref.read(chatRoomControllerProvider.notifier);
+  PartyRoom? get _room => ref.read(chatRoomControllerProvider).room;
+  String get _myId => _controller.myId ?? '';
 
   @override
   void initState() {
     super.initState();
     ScreenAwake.acquire();
-    _fetchLivePartyRooms();
-    _ambientHearts = Timer.periodic(const Duration(seconds: 6), (_) {
-      if (mounted && _stage == 3) _heartsKey.currentState?.addHeart();
-    });
-    _startCommentSimulation();
-  }
-
-  Future<void> _fetchLivePartyRooms() async {
-    try {
-      final url = Uri.parse('${ApiConfig.baseUrl}/api/live/rooms');
-      final res = await TivooHttpClient.instance.get(url).timeout(const Duration(seconds: 10));
-      if (res.statusCode == 200) {
-        final data = jsonDecode(res.body);
-        if (data is Map<String, dynamic> && data['rooms'] is List) {
-          final mapped = (data['rooms'] as List).map((r) {
-            String avatar = r['hostAvatar']?.toString() ?? r['coverUrl']?.toString() ?? '';
-            if (avatar.startsWith('/')) avatar = '${ApiConfig.baseUrl}$avatar';
-            return ChatRoom(
-              id: r['id']?.toString() ?? '',
-              hostId: r['hostId']?.toString(),
-              hostName: r['hostName']?.toString() ?? 'Host',
-              tagline: r['title']?.toString() ?? 'Live Audio Party',
-              tag: r['category']?.toString() ?? 'Party',
-              avatar: avatar.isNotEmpty ? avatar : AppAssets.avatarDiya,
-              members: (r['viewers'] as num?)?.toInt() ?? 1,
-              viewers: (r['viewers'] as num?)?.toInt() ?? 1,
-              isVerified: r['isVerified'] == true,
-              isVideo: false,
-            );
-          }).toList();
-          if (mounted) {
-            setState(() {
-              _rooms = mapped;
-            });
-          }
-        }
-      }
-    } catch (_) {}
-  }
-
-  void _startCommentSimulation() {
-    _commentSimulationTimer?.cancel();
-    _commentSimulationTimer = Timer.periodic(const Duration(milliseconds: 2800), (_) {
-      if (!mounted || _isCommentsPaused || _stage != 3) return;
-      final item = _simulatedRoomComments[_simulationIndex % _simulatedRoomComments.length];
-      _simulationIndex++;
-      setState(() {
-        _messages.add(
-          _comment(item.user, item.avatar, item.msg, gift: item.isGift),
-        );
-        if (_messages.length > 50) {
-          _messages.removeAt(0);
-        }
-      });
-      if (_simulationIndex % 4 == 0) {
-        _heartsKey.currentState?.addHeart();
-      }
-    });
   }
 
   @override
   void dispose() {
     ScreenAwake.release();
-    _ambientHearts?.cancel();
-    _commentSimulationTimer?.cancel();
-    _hostResponseTimer?.cancel();
     super.dispose();
   }
-
-  static LiveComment _comment(String user, String avatar, String message, {int ago = 0, bool gift = false}) {
-    return LiveComment(
-      id: 'c_${DateTime.now().microsecondsSinceEpoch}_$user',
-      userName: user,
-      userAssetPath: avatar,
-      message: message,
-      type: gift ? LiveCommentType.gift : LiveCommentType.chat,
-      timestamp: DateTime.now().subtract(Duration(seconds: ago)),
-    );
-  }
-
-  void _setStage(int stage) => setState(() => _stage = stage);
 
   void _exit() {
     if (widget.onBack != null) {
@@ -216,772 +80,541 @@ class _ChatRoomPartyScreenState extends ConsumerState<ChatRoomPartyScreen> {
     }
   }
 
-  void _addMessage(String message, {bool gift = false}) {
-    setState(() => _messages.add(_comment('You', AppAssets.avatarDiya, message, gift: gift)));
-  }
+  // --- Room list ------------------------------------------------------------
 
-  // --- Room list -------------------------------------------------------------
-
-  /// Directly enter room in spectator/watch mode (no pre-join modal)
-  void _openRoom(ChatRoom room) {
-    _hostResponseTimer?.cancel();
-    setState(() {
-      _selectedRoom = room;
-      _isVideo = room.isVideo;
-      _isJoined = false;
-      _isJoinRequested = false;
-      _isCreatedByMe = false;
-      _pendingRequests.clear();
-      _selectedSeatIndex = 0;
-      _seats.clear();
-      _seats.addAll(ChatRoomData.generateSeatsForRoom(room));
-      _stage = 3;
-    });
+  Future<void> _openRoom(ChatRoom room) async {
+    final ok = await _controller.open(room.id);
+    if (ok && mounted) setState(() => _selectedSeatIndex = 0);
   }
 
   void _createRoom() {
-    CreateRoomSheet.show(context, (room) {
-      _hostResponseTimer?.cancel();
-      setState(() {
-        _rooms.insert(0, room);
-        _selectedRoom = room;
-        _isVideo = room.isVideo;
-        _isJoined = true;
-        _isJoinRequested = false;
-        _isCreatedByMe = true;
-        _pendingRequests.clear();
-        _selectedSeatIndex = 0;
-        _seats.clear();
-        _seats.addAll(ChatRoomData.generateSeatsForRoom(room));
-        _stage = 3;
-      });
-      showChatToast(context, '🎉 Chat Room Created! You are the Host.');
-
-      // Simulate a speaker request arriving for the host
-      _hostResponseTimer = Timer(const Duration(seconds: 4), () {
-        if (!mounted || _stage != 3 || !_isJoined) return;
-        setState(() {
-          _pendingRequests.add(ChatRoomData.pendingRequest);
-        });
-        showChatToast(context, '🔔 ${ChatRoomData.pendingRequest.name} requested to join the chatroom!');
-      });
+    CreateRoomSheet.show(context, (topic) async {
+      final ok = await _controller.create(topic);
+      if (ok && mounted) {
+        setState(() => _selectedSeatIndex = 0);
+        showChatToast(context, '🎉 Chat room created! You are the host.');
+      }
     });
   }
 
-  // --- Inside the room -------------------------------------------------------
+  // --- Seats and requests ---------------------------------------------------
 
-  /// When the user clicks Join in spectator mode: sends request to host.
-  /// Only when host approves, the user is joined.
+  /// The floating "Join" button: ask for any free seat, or manage a pending ask.
   void _onJoinConversation() {
-    if (_isJoined) return;
-
-    if (_isJoinRequested) {
-      showRequestPendingSheet(
-        context,
-        hostName: _room.hostName,
-        onCancel: _cancelJoinRequest,
-      );
+    final room = _room;
+    if (room == null || room.isSeated) return;
+    if (room.isRequestPending) {
+      showRequestPendingSheet(context, hostName: room.host.displayName, onCancel: _controller.cancelRequest);
       return;
     }
-
-    setState(() {
-      _isJoinRequested = true;
-      _messages.add(_comment('You', AppAssets.avatarDiya, 'sent a request to join the room ⏳', gift: false));
-    });
-    showChatToast(context, '📨 Request sent to host ${_room.hostName}! Waiting for approval...');
-
-    const userRequest = JoinRequest(
-      name: 'You',
-      avatar: AppAssets.avatarDiya,
-      level: 'Lv.12',
-    );
-
-    // Host reviews and approves request after a brief realistic pause
-    _hostResponseTimer?.cancel();
-    _hostResponseTimer = Timer(const Duration(milliseconds: 1400), () {
-      if (!mounted || !_isJoinRequested || _stage != 3) return;
-
-      // Host approves the request: user is seated and ready to participate
-      _approveJoinRequest(userRequest);
-
-      // Present on-screen approval message confirming host accepted
-      showRequestApprovedDialog(
-        context,
-        hostName: _room.hostName,
-        hostAvatar: _room.avatar,
-        onParticipate: () {
-          // User clicks Participate to start active conversation
-        },
-      );
-    });
+    unawaited(_controller.requestSeat());
   }
 
-  void _approveJoinRequest(JoinRequest request) {
-    setState(() {
-      _pendingRequests.removeWhere((r) => r.name == request.name);
-      if (request.name == 'You') {
-        _isJoinRequested = false;
-        _isJoined = true;
-
-        final emptyIndex = _seats.indexOf(null);
-        if (emptyIndex != -1) {
-          _seats[emptyIndex] = const ChatSeat(
-            name: 'You',
-            avatar: AppAssets.avatarDiya,
-            isHost: false,
-            micOn: true,
-          );
-          _selectedSeatIndex = emptyIndex;
-        }
-
-        _room = _room.copyWith(members: _room.members + 1);
-        _messages.add(_comment(_room.hostName, _room.avatar, 'approved your request to join 🎉', gift: false));
-      } else {
-        final emptyIndex = _seats.indexOf(null);
-        if (emptyIndex != -1) {
-          _seats[emptyIndex] = ChatSeat(
-            name: request.name,
-            avatar: request.avatar,
-            isHost: false,
-            micOn: true,
-          );
-        }
-        _room = _room.copyWith(members: _room.members + 1);
-        _messages.add(_comment(_room.hostName, _room.avatar, 'approved ${request.name} to join 🎉', gift: false));
-      }
-    });
-
-    _heartsKey.currentState?.addHeart();
-    _starsKey.currentState?.addStars(5);
-    showChatToast(
-      context,
-      request.name == 'You'
-          ? '🎉 Host approved! You joined the chatroom.'
-          : '🎉 ${request.name} joined as speaker!',
-    );
-  }
-
-  void _rejectJoinRequest(JoinRequest request) {
-    setState(() {
-      _pendingRequests.removeWhere((r) => r.name == request.name);
-      if (request.name == 'You') {
-        _isJoinRequested = false;
-        _messages.add(_comment(_room.hostName, _room.avatar, 'declined your join request', gift: false));
-      }
-    });
-    showChatToast(
-      context,
-      request.name == 'You'
-          ? '❌ Host ${_room.hostName} declined your join request.'
-          : 'Declined ${request.name}\'s request.',
-    );
-  }
-
-  void _cancelJoinRequest() {
-    _hostResponseTimer?.cancel();
-    setState(() {
-      _isJoinRequested = false;
-    });
-    showChatToast(context, 'Join request cancelled');
-  }
-
-  void _reviewHostJoinRequest(JoinRequest request) {
-    showJoinRequestDialog(
-      context,
-      hostName: _room.hostName,
-      request: request,
-      onAccept: () => _approveJoinRequest(request),
-      onReject: () => _rejectJoinRequest(request),
-    );
-  }
-
-  void _onSeatSelected(int index) {
-    if (index < 0 || index >= _seats.length) return;
-    final seat = _seats[index];
-    if (seat == null) return;
-    setState(() => _selectedSeatIndex = index);
-    if (seat.isHost) {
-      _openHostProfile();
+  void _onSeatTap(int index) {
+    final room = _room;
+    if (room == null) return;
+    final seat = room.seatAt(index);
+    if (seat != null) {
+      setState(() => _selectedSeatIndex = index);
+      _openSeatSheet(seat);
+      return;
+    }
+    // Empty seat: listeners ask for it, people already on a seat invite friends.
+    if (room.isSeated) {
+      _inviteFriends();
+    } else if (room.isRequestPending) {
+      showRequestPendingSheet(context, hostName: room.host.displayName, onCancel: _controller.cancelRequest);
     } else {
-      _onSeatLongPress(index);
+      unawaited(_controller.requestSeat(seatIndex: index == 0 ? null : index));
     }
   }
 
-  bool get _isHostWhoCreatedRoom =>
-      _isCreatedByMe ||
-      _room.hostName.toLowerCase().startsWith('you');
+  void _openSeatSheet(PartySeat seat) {
+    final room = _room;
+    if (room == null) return;
+    final isMe = seat.user.userId == _myId;
+    final rel = ref.read(followControllerProvider.notifier).getRelationship(
+          seat.user.userId,
+          defaultName: seat.user.displayName,
+          defaultAvatar: seat.user.avatarUrl,
+        );
+    final live = ref.read(followControllerProvider)[seat.user.userId] ?? rel;
+    final chatSeat = ChatSeat.fromParty(seat);
 
-  void _handleFollowUser(String userId, String name, String avatar) {
-    final followMap = ref.read(followControllerProvider);
-    final rel = followMap[userId] ??
-        ref.read(followControllerProvider.notifier).getRelationship(
-              userId,
-              defaultName: name,
-              defaultAvatar: avatar,
-            );
+    VoidCallback? toggleMic;
+    if (isMe) {
+      toggleMic = _controller.toggleMic;
+    } else if (room.isHost && seat.micOn) {
+      toggleMic = () => _controller.muteSeat(seat.index);
+    }
 
+    showSeatSheet(
+      context,
+      seat: chatSeat,
+      isMe: isMe,
+      isFollowing: live.isFollowingOrMutual,
+      isRequested: live.isRequested,
+      onGift: () => _openGifts(initialRecipientId: seat.user.userId),
+      onStar: () => _openGifts(initialRecipientId: seat.user.userId),
+      onToggleMic: toggleMic,
+      onFollow: () => _handleFollowUser(seat.user),
+      onViewProfile: () => _openProfile(seat.user),
+      isHostWhoCreated: room.isHost,
+      onMoveToAudience: room.isHost && !seat.isHost ? () => _controller.removeFromSeat(seat.index) : null,
+      onLeaveSeat: isMe && !seat.isHost ? _controller.leaveSeat : null,
+      onRemove: () => _removePerson(seat.user, isSpeaker: true),
+    );
+  }
+
+  void _reviewRequests() {
+    final room = _room;
+    if (room == null || room.pendingRequests.isEmpty) return;
+    final request = room.pendingRequests.first;
+    showJoinRequestDialog(
+      context,
+      hostName: room.host.displayName,
+      request: JoinRequest.fromParty(request),
+      onAccept: () => _controller.approve(request.user.userId),
+      onReject: () => _controller.reject(request.user.userId),
+    );
+  }
+
+  void _removePerson(PartyUser user, {bool isSpeaker = false}) {
+    final room = _room;
+    if (room == null || !room.isHost) {
+      showChatToast(context, 'Only the host can remove people.');
+      return;
+    }
+    if (user.userId == room.host.userId) return;
+    showRemovePersonDialog(
+      context,
+      name: user.displayName,
+      avatar: user.avatarUrl,
+      isSpeaker: isSpeaker,
+      onConfirm: () async {
+        await _controller.removePerson(user.userId);
+        if (mounted) showChatToast(context, '${user.displayName} was removed from the room');
+      },
+    );
+  }
+
+  Future<void> _openRoomMembers() async {
+    final room = _room;
+    if (room == null) return;
+    final members = <RoomMemberItem>[
+      for (final s in room.seats)
+        RoomMemberItem(
+          id: s.user.userId,
+          name: s.user.displayName,
+          avatar: s.user.avatarUrl,
+          role: s.isHost ? 'Host' : 'Speaker',
+          isHost: s.isHost,
+          isSpeaker: !s.isHost,
+          seatIndex: s.index,
+        ),
+    ];
+    try {
+      final listeners = await _controller.listeners();
+      final seated = {for (final s in room.seats) s.user.userId};
+      for (final v in listeners) {
+        if (seated.contains(v.userId)) continue;
+        members.add(RoomMemberItem(
+          id: v.userId,
+          name: v.username.isNotEmpty ? v.username : v.name,
+          avatar: v.avatarUrl,
+          role: 'Listener',
+        ));
+      }
+    } catch (_) {}
+    if (!mounted) return;
+    PartyUser userOf(RoomMemberItem item) => PartyUser(
+          userId: item.id,
+          name: item.name,
+          username: item.name,
+          avatarUrl: item.avatar,
+        );
+    showRoomMembersSheet(
+      context,
+      members: members,
+      isHostWhoCreated: room.isHost,
+      onRemoveMember: (item) => _removePerson(userOf(item), isSpeaker: item.isSpeaker),
+      onViewProfile: (item) => _openProfile(userOf(item)),
+    );
+  }
+
+  // --- People ---------------------------------------------------------------
+
+  void _openProfile(PartyUser user) {
+    final rel = ref.read(followControllerProvider)[user.userId];
+    StreamerIdProfileSheet.show(
+      context,
+      stream: LiveStreamCardModel(
+        id: user.userId,
+        userId: user.userId,
+        streamerName: user.displayName,
+        streamerBio: user.name,
+        streamerAvatarUrl: user.avatarUrl.isNotEmpty ? user.avatarUrl : null,
+        viewersCount: '0',
+        diamondsCount: '0',
+        category: 'Chat Room',
+        isVerified: user.isVerified,
+        isFollowing: rel?.isFollowingOrMutual ?? false,
+      ),
+    );
+  }
+
+  void _notify(String msg) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg), duration: const Duration(seconds: 2)));
+  }
+
+  void _handleFollowUser(PartyUser user) {
+    final follow = ref.read(followControllerProvider.notifier);
+    final rel = ref.read(followControllerProvider)[user.userId] ??
+        follow.getRelationship(user.userId, defaultName: user.displayName, defaultAvatar: user.avatarUrl);
     if (rel.isNotFollowing) {
-      ref.read(followControllerProvider.notifier).sendFollowRequest(
-            userId,
-            targetName: name,
-            targetAvatar: avatar,
-            onStatusNotify: (msg) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text(msg),
-                  backgroundColor: const Color(0xFF192233),
-                  behavior: SnackBarBehavior.floating,
-                  duration: const Duration(seconds: 2),
-                ),
-              );
-            },
-          );
+      follow.sendFollowRequest(
+        user.userId,
+        targetName: user.displayName,
+        targetAvatar: user.avatarUrl,
+        onStatusNotify: _notify,
+      );
     } else if (rel.isRequested) {
       InstagramFollowActionsSheet.showRequestedSheet(
         context,
         relationship: rel,
-        streamerId: userId,
-        onCancelRequest: () {
-          ref.read(followControllerProvider.notifier).cancelFollowRequest(
-                userId,
-                onStatusNotify: (msg) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(msg),
-                      backgroundColor: const Color(0xFF192233),
-                      behavior: SnackBarBehavior.floating,
-                      duration: const Duration(seconds: 2),
-                    ),
-                  );
-                },
-              );
-        },
+        streamerId: user.userId,
+        onCancelRequest: () => follow.cancelFollowRequest(user.userId, onStatusNotify: _notify),
       );
     } else if (rel.isFollowingOrMutual) {
-      InstagramFollowActionsSheet.show(
-        context,
-        relationship: rel,
-        streamerId: userId,
-      );
+      InstagramFollowActionsSheet.show(context, relationship: rel, streamerId: user.userId);
     } else if (rel.isBlocked) {
-      ref.read(followControllerProvider.notifier).unblockUser(
-            userId,
-            onStatusNotify: (msg) {
-              if (!context.mounted) return;
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text(msg),
-                  backgroundColor: const Color(0xFF192233),
-                  behavior: SnackBarBehavior.floating,
-                  duration: const Duration(seconds: 2),
-                ),
-              );
-            },
-          );
+      follow.unblockUser(user.userId, onStatusNotify: _notify);
     }
   }
 
-  void _openHostProfile() {
-    final hostId = 'chatroom_host_${_room.hostName.toLowerCase().replaceAll(' ', '_')}';
-    final rel = ref.read(followControllerProvider)[hostId];
-    final streamModel = LiveStreamCardModel(
-      id: hostId,
-      userId: _room.hostName.toLowerCase().replaceAll(' ', '_'),
-      streamerName: _room.hostName,
-      streamerBio: '👑 Room Host • ${_room.tagline}',
-      streamerAssetPath: _room.avatar,
-      viewersCount: '${_room.members}',
-      diamondsCount: '0',
-      category: 'Room Host',
-      isFollowing: rel?.isFollowingOrMutual ?? false,
-    );
-    StreamerIdProfileSheet.show(context, stream: streamModel);
-  }
+  // --- Comments -------------------------------------------------------------
 
-  void _openUserProfile(String name, String? avatar) {
-    // Check if this person is the room host to always present the host profile & badge
-    final isHostPerson = name.toLowerCase() == _room.hostName.toLowerCase() ||
-        (name.toLowerCase().startsWith('you') && _isHostWhoCreatedRoom) ||
-        (_seats.isNotEmpty &&
-            _seats.first?.name.toLowerCase() == name.toLowerCase() &&
-            _seats.first?.isHost == true);
-
-    if (isHostPerson) {
-      _openHostProfile();
+  void _onCommentLongPress(LiveComment comment) {
+    final room = _room;
+    final senderId = comment.senderId ?? '';
+    if (room != null && room.isHost && senderId.isNotEmpty && senderId != _myId) {
+      _showHostCommentOptions(comment);
       return;
     }
-
-    final userId = 'chatroom_user_${name.toLowerCase().replaceAll(' ', '_')}';
-    final rel = ref.read(followControllerProvider)[userId];
-    final streamModel = LiveStreamCardModel(
-      id: userId,
-      userId: name.toLowerCase().replaceAll(' ', '_'),
-      streamerName: name,
-      streamerBio: '🎙️ Audio Speaker • Active Member',
-      streamerAssetPath: avatar,
-      viewersCount: '0',
-      diamondsCount: '0',
-      category: 'Audio Speaker',
-      isFollowing: rel?.isFollowingOrMutual ?? false,
-    );
-    StreamerIdProfileSheet.show(context, stream: streamModel);
-  }
-
-  void _onSeatLongPress(int index) {
-    final seat = _seats[index];
-    if (seat == null) return;
-    final seatId = 'seat_${seat.name.toLowerCase().replaceAll(' ', '_')}';
-    final followMap = ref.read(followControllerProvider);
-    final seatRel = followMap[seatId] ??
-        ref.read(followControllerProvider.notifier).getRelationship(
-              seatId,
-              defaultName: seat.name,
-              defaultAvatar: seat.avatar,
-            );
-
-    showSeatSheet(
+    CommentActionSheet.show(
       context,
-      seat: seat,
-      isFollowing: seatRel.isFollowingOrMutual,
-      isRequested: seatRel.isRequested,
-      onGift: () => _openGifts(initialRecipient: seat.name),
-      onStar: () => _openGifts(initialRecipient: seat.name),
-      onToggleMic: () => setState(() => _seats[index] = seat.copyWith(micOn: !seat.micOn)),
-      onFollow: () => _handleFollowUser(seatId, seat.name, seat.avatar),
-      onViewProfile: () => seat.isHost ? _openHostProfile() : _openUserProfile(seat.name, seat.avatar),
-      isHostWhoCreated: _isHostWhoCreatedRoom,
-      onRemove: () => _removePerson(seat.name, seatIndex: index),
+      comment: comment,
+      onPause: () => setState(() => _isCommentsPaused = true),
+      onResume: () => setState(() => _isCommentsPaused = false),
+      onReported: () => setState(() => _reportedCommentIds.add(comment.id)),
+      onBlocked: () => setState(() => _hiddenCommentIds.add(comment.id)),
     );
-  }
-
-  /// Host can remove any person in the room (speaker or viewer)
-  void _removePerson(String name, {int? seatIndex}) {
-    if (!_isHostWhoCreatedRoom) {
-      showChatToast(context, 'Only the host who created the room can remove participants.');
-      return;
-    }
-    final isSpeaker = seatIndex != null || _seats.any((s) => s != null && s.name.toLowerCase() == name.toLowerCase());
-    showRemovePersonDialog(
-      context,
-      name: name,
-      isSpeaker: isSpeaker,
-      onConfirm: () {
-        setState(() {
-          // 1. Vacate seat if seated
-          if (seatIndex != null && seatIndex >= 0 && seatIndex < _seats.length) {
-            _seats[seatIndex] = null;
-          } else {
-            final idx = _seats.indexWhere((s) => s != null && s.name.toLowerCase() == name.toLowerCase());
-            if (idx != -1) {
-              _seats[idx] = null;
-            }
-          }
-          // 2. Remove from audience list
-          _audienceMembers.removeWhere((a) => a.name.toLowerCase() == name.toLowerCase());
-          // 3. Decrement room count
-          _room = _room.copyWith(members: _seats.where((s) => s != null).length);
-          // 4. System message
-          _messages.add(_comment('System', _room.avatar, '$name was removed from the room by the host'));
-        });
-        showChatToast(context, '$name has been removed from the room');
-      },
-    );
-  }
-
-  void _openRoomMembers() {
-    final List<RoomMemberItem> memberItems = [];
-    memberItems.add(RoomMemberItem(
-      id: 'host_${_room.hostName}',
-      name: _room.hostName,
-      avatar: _room.avatar,
-      role: 'Host',
-      isHost: true,
-      level: 'Lv.25',
-    ));
-    for (var i = 0; i < _seats.length; i++) {
-      final s = _seats[i];
-      if (s != null && !s.isHost && s.name.toLowerCase() != _room.hostName.toLowerCase()) {
-        memberItems.add(RoomMemberItem(
-          id: 'speaker_${s.name}_$i',
-          name: s.name,
-          avatar: s.avatar,
-          role: 'Speaker',
-          isSpeaker: true,
-          seatIndex: i,
-          level: 'Lv.12',
-        ));
-      }
-    }
-    for (final aud in _audienceMembers) {
-      final alreadySeated = _seats.any((s) => s != null && s.name.toLowerCase() == aud.name.toLowerCase());
-      if (!alreadySeated && aud.name.toLowerCase() != _room.hostName.toLowerCase()) {
-        memberItems.add(RoomMemberItem(
-          id: 'viewer_${aud.name}',
-          name: aud.name,
-          avatar: aud.avatar,
-          role: 'Viewer',
-          level: aud.level,
-        ));
-      }
-    }
-
-    showRoomMembersSheet(
-      context,
-      members: memberItems,
-      isHostWhoCreated: _isHostWhoCreatedRoom,
-      onRemoveMember: (item) => _removePerson(item.name, seatIndex: item.seatIndex),
-      onViewProfile: (item) => item.isHost ? _openHostProfile() : _openUserProfile(item.name, item.avatar),
-    );
-  }
-
-  void _leaveRoomAsParticipant() {
-    setState(() {
-      if (_isJoined) {
-        final userSeatIdx = _seats.indexWhere((s) => s != null && s.name == 'You');
-        if (userSeatIdx != -1) {
-          _seats[userSeatIdx] = null;
-        }
-        _isJoined = false;
-      }
-      _isJoinRequested = false;
-      _hostResponseTimer?.cancel();
-      _room = _room.copyWith(members: _seats.where((s) => s != null).length);
-      _messages.add(_comment('System', _room.avatar, 'You left the chatroom. Conversation carries on.'));
-      _stage = 1;
-    });
-    showChatToast(context, 'You left the room. Conversation is carrying on 💬');
-    _showGiftSessionSummaryIfNeeded();
-  }
-
-  void _endRoomAsHost() {
-    _hostResponseTimer?.cancel();
-    _commentSimulationTimer?.cancel();
-    _setStage(5);
-    showChatToast(context, 'Chat room ended by host.');
   }
 
   void _showHostCommentOptions(LiveComment comment) {
-    showModalBottomSheet(
+    final user = PartyUser(
+      userId: comment.senderId ?? '',
+      name: comment.userName,
+      username: comment.userName,
+      avatarUrl: comment.userAvatarUrl ?? '',
+    );
+    showModalBottomSheet<void>(
       context: context,
       backgroundColor: Colors.transparent,
-      builder: (ctx) {
-        return ChatSheetFrame(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ListTile(
-                leading: Container(
-                  width: 38,
-                  height: 38,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFFF2D55).withValues(alpha: 0.16),
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Icon(Icons.person_remove_rounded, color: Color(0xFFFF2D55), size: 20),
-                ),
-                title: Text(
-                  'Remove ${comment.userName} from Room',
-                  style: const TextStyle(color: Color(0xFFFF2D55), fontSize: 14.5, fontWeight: FontWeight.w700),
-                ),
-                subtitle: const Text('Host action: removes user from the chatroom', style: TextStyle(color: Colors.white54, fontSize: 11)),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  _removePerson(comment.userName);
-                },
+      builder: (ctx) => ChatSheetFrame(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.person_remove_rounded, color: Color(0xFFFF2D55)),
+              title: Text(
+                'Remove ${comment.userName} from room',
+                style: const TextStyle(color: Color(0xFFFF2D55), fontSize: 14.5, fontWeight: FontWeight.w700),
               ),
-              ListTile(
-                leading: Container(
-                  width: 38,
-                  height: 38,
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.08),
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Icon(Icons.person_rounded, color: Colors.white70, size: 20),
-                ),
-                title: const Text('View Profile', style: TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.w600)),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  _openUserProfile(comment.userName, comment.userAssetPath);
-                },
-              ),
-              ListTile(
-                leading: Container(
-                  width: 38,
-                  height: 38,
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.08),
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Icon(Icons.flag_rounded, color: Colors.white70, size: 20),
-                ),
-                title: const Text('Report Comment', style: TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.w600)),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  setState(() {
-                    final idx = _messages.indexWhere((m) => m.id == comment.id);
-                    if (idx != -1) {
-                      _messages[idx] = _messages[idx].copyWith(
-                        message: 'This comment has been reported',
-                        isReported: true,
-                      );
-                    }
-                  });
-                  showChatToast(context, 'Comment reported');
-                },
-              ),
-            ],
-          ),
-        );
+              subtitle: const Text("They can't come back to this room",
+                  style: TextStyle(color: Colors.white54, fontSize: 11)),
+              onTap: () {
+                Navigator.pop(ctx);
+                _removePerson(user);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.person_rounded, color: Colors.white70),
+              title: const Text('View profile',
+                  style: TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.w600)),
+              onTap: () {
+                Navigator.pop(ctx);
+                _openProfile(user);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.visibility_off_rounded, color: Colors.white70),
+              title: const Text('Hide comment',
+                  style: TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.w600)),
+              onTap: () {
+                Navigator.pop(ctx);
+                setState(() => _hiddenCommentIds.add(comment.id));
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  List<LiveComment> _visibleComments(List<LiveComment> all) {
+    final shown = <LiveComment>[];
+    for (final c in all) {
+      if (_hiddenCommentIds.contains(c.id)) continue;
+      shown.add(_reportedCommentIds.contains(c.id)
+          ? c.copyWith(message: 'This comment has been reported', isReported: true)
+          : c);
+    }
+    return shown;
+  }
+
+  // --- Gifts ----------------------------------------------------------------
+
+  /// Gifts go to someone on a seat (the server refuses anyone else). "All" sends one
+  /// gift to each person on a seat except you.
+  void _openGifts({String? initialRecipientId}) {
+    final room = _room;
+    if (room == null) return;
+    final targets = room.seats.where((s) => s.user.userId != _myId).toList();
+    if (targets.isEmpty) {
+      showChatToast(context, 'No one else is on a seat yet');
+      return;
+    }
+    final ids = <String, String>{for (final s in targets) s.user.displayName: s.user.userId};
+    final names = ids.keys.toList();
+    String? initial;
+    if (initialRecipientId != null) {
+      for (final s in targets) {
+        if (s.user.userId == initialRecipientId) initial = s.user.displayName;
+      }
+    }
+    initial ??= room.seatAt(_selectedSeatIndex)?.user.userId == _myId
+        ? names.first
+        : (room.seatAt(_selectedSeatIndex)?.user.displayName ?? names.first);
+    if (!ids.containsKey(initial)) initial = names.first;
+
+    GiftBottomSheet.show(
+      context,
+      (_) {},
+      recipients: names.length > 1 ? [...names, kAllRecipients] : names,
+      initialRecipient: initial,
+      recipientIds: ids,
+      receiverId: ids[initial],
+      liveRoomId: room.id,
+      // Called once for each person who got the gift ("All" calls it per person).
+      onGiftWithRecipientSelected: (GiftItem gift, int quantity, String recipient) {
+        _controller.recordMyGift(quantity: quantity, coins: gift.diamonds * quantity);
       },
     );
   }
 
-  void _onInvite() {
-    if (!_isJoined) {
-      if (_isJoinRequested) {
-        showRequestPendingSheet(
-          context,
-          hostName: _room.hostName,
-          onCancel: _cancelJoinRequest,
-        );
-      } else {
-        _onJoinConversation();
-      }
-      return;
+  /// Everyone sees each gift fly to the person who got it.
+  void _playGift(ChatRoomGift event) {
+    final room = _room;
+    if (room == null) return;
+    final seat = room.seatOf(event.receiverId);
+    Offset? target;
+    if (seat != null && seat.index < _seatKeys.length) {
+      final box = _seatKeys[seat.index].currentContext?.findRenderObject() as RenderBox?;
+      if (box != null && box.hasSize) target = box.localToGlobal(box.size.center(Offset.zero));
     }
-    showInviteFriendsSheet(context);
-  }
-
-  void _onSeatTap(int index) {
-    _onSeatSelected(index);
-  }
-
-  void _sendStar() {
-    final seat = (_selectedSeatIndex >= 0 && _selectedSeatIndex < _seats.length)
-        ? _seats[_selectedSeatIndex]
-        : null;
-    final recipient = seat?.name ?? _room.hostName;
-    _starsKey.currentState?.addStars(3);
-    _totalStars += 10;
-    _addMessage('sent a Star ⭐ to $recipient', gift: true);
-  }
-
-  void _openGifts({String? initialRecipient}) {
-    final selectedSeat = (_selectedSeatIndex >= 0 && _selectedSeatIndex < _seats.length)
-        ? _seats[_selectedSeatIndex]
-        : null;
-    final defaultRecipient = initialRecipient ?? selectedSeat?.name ?? _room.hostName;
-
-    final activeRecipients = [
-      ..._seats.whereType<ChatSeat>().map((s) => s.name),
-      'All',
-    ];
-
-    GiftBottomSheet.show(
-      context,
-      (GiftItem gift) => _sendChatRoomGift(gift, 1, defaultRecipient),
-      recipients: activeRecipients,
-      initialRecipient: defaultRecipient,
-      receiverId: _room.hostId,
-      liveRoomId: _room.id,
-      onGiftWithQuantitySelected: (gift, qty) => _sendChatRoomGift(gift, qty, defaultRecipient),
-      onGiftWithRecipientSelected: (gift, qty, recipient) => _sendChatRoomGift(gift, qty, recipient),
-    );
-  }
-
-  void _sendChatRoomGift(GiftItem gift, int quantity, String recipient) {
-    int seatIndex = _seats.indexWhere((s) => s != null && s.name.toLowerCase() == recipient.toLowerCase());
-    Offset? targetPosition;
-    if (seatIndex != -1 && seatIndex < _seatKeys.length) {
-      final box = _seatKeys[seatIndex].currentContext?.findRenderObject() as RenderBox?;
-      if (box != null && box.hasSize) {
-        targetPosition = box.localToGlobal(box.size.center(Offset.zero));
-      }
-    }
-    final toLeft = seatIndex == -1 ? true : (seatIndex % 3 == 0);
-    final totalCost = gift.diamonds * quantity;
-    _sessionUserGiftsCount += quantity;
-    _sessionUserStarsSpent += totalCost;
-
     _giftKey.currentState?.playGift(
-      gift,
-      senderName: 'You',
-      count: quantity,
-      toLeft: toLeft,
-      recipient: recipient,
-      target: targetPosition,
+      event.gift,
+      senderName: event.senderId == _myId ? 'You' : event.senderName,
+      count: event.quantity,
+      toLeft: seat == null || seat.index % 3 == 0,
+      recipient: seat?.user.displayName ?? room.host.displayName,
+      target: target,
     );
-
-    _addMessage('sent ${gift.name} ${gift.icon} x$quantity to $recipient', gift: true);
     _heartsKey.currentState?.addHeart();
   }
 
-  void _showGiftSessionSummaryIfNeeded() {
-    if (!mounted || _sessionUserGiftsCount <= 0) return;
-    final count = _sessionUserGiftsCount;
-    final stars = _sessionUserStarsSpent;
-    _sessionUserGiftsCount = 0;
-    _sessionUserStarsSpent = 0;
-    GiftSessionSummaryDialog.show(
-      context: context,
-      title: 'Chat Room Gift Summary',
-      subtitle: 'Thanks for supporting ${_room.hostName}!',
-      totalGiftsSent: count,
-      totalStarsSpent: stars,
+  // --- More -----------------------------------------------------------------
+
+  void _inviteFriends() {
+    final room = _room;
+    if (room == null) return;
+    final text = 'Join my chat room "${room.topic}" on Tivoo with ${room.host.displayName}! '
+        'Open Tivoo → Chat Room to join.';
+    final messages = ref.read(messagesControllerProvider.notifier);
+    TivooShareSheet.show(
+      context,
+      title: 'Invite to Chat Room',
+      subtitle: room.topic,
+      shareUrl: 'https://tivoo.app/chatroom/${room.id}',
+      shareText: text,
+      onSendToUser: (userId) async {
+        await messages.sendMessage(peerId: userId, text: text);
+        return null;
+      },
     );
   }
 
   void _openMore() {
+    final room = _room;
+    if (room == null) return;
     showRoomMoreMenu(
       context,
-      isVideo: _isVideo,
-      pendingRequestsCount: _pendingRequests.length,
-      onReviewRequests: _pendingRequests.isNotEmpty
-          ? () => _reviewHostJoinRequest(_pendingRequests.first)
-          : null,
+      pendingRequestsCount: room.isHost ? room.pendingRequests.length : 0,
+      onReviewRequests: room.isHost && room.pendingRequests.isNotEmpty ? _reviewRequests : null,
       onShowMembers: _openRoomMembers,
-      onShare: () {
-        TivooShareSheet.show(
-          context,
-          title: 'Share Chat Room',
-          subtitle: 'Join ${_room.hostName}\'s room party',
-          shareUrl: 'https://tivoo.app/chatroom/party',
-          shareText: 'Join our room party on Tivoo! https://tivoo.app/chatroom/party',
-        );
-      },
+      onShare: _inviteFriends,
     );
   }
 
-  void _toggleMic() {
-    setState(() => _micMuted = !_micMuted);
-    showChatToast(context, _micMuted ? 'Mic Muted 🔇' : 'Mic Active 🎙️');
+  // --- Leaving --------------------------------------------------------------
+
+  Future<void> _leave() async {
+    setState(() => _confirmLeave = false);
+    await _controller.leaveRoom();
+    if (mounted) showChatToast(context, 'You left the room');
   }
 
-  // --- Build -----------------------------------------------------------------
+  Future<void> _end() async {
+    setState(() => _confirmLeave = false);
+    await _controller.endRoom();
+  }
+
+  // --- Build ----------------------------------------------------------------
 
   @override
   Widget build(BuildContext context) {
-    final hostId = 'chatroom_host_${_room.hostName.toLowerCase().replaceAll(' ', '_')}';
-    final followMap = ref.watch(followControllerProvider);
-    final hostRel = followMap[hostId] ??
-        ref.read(followControllerProvider.notifier).getRelationship(
-              hostId,
-              defaultName: _room.hostName,
-              defaultAvatar: _room.avatar,
-              initialFollowers: 85200,
-            );
+    final s = ref.watch(chatRoomControllerProvider);
 
-    final Widget page = switch (_stage) {
-      1 || 2 => RoomListView(rooms: _rooms, onBack: _exit, onJoin: _openRoom, onCreate: _createRoom),
-      5 => RoomEndedView(
-            room: _room,
-            totalStars: _totalStars,
-            userGiftsSent: _sessionUserGiftsCount,
-            userStarsSpent: _sessionUserStarsSpent,
-            onHome: _exit,
+    ref.listen<int>(chatRoomControllerProvider.select((v) => v.noticeId), (_, _) {
+      final notice = ref.read(chatRoomControllerProvider).notice;
+      if (notice != null && mounted) showChatToast(context, notice);
+    });
+    ref.listen<int>(chatRoomControllerProvider.select((v) => v.giftId), (_, _) {
+      final gift = ref.read(chatRoomControllerProvider).gift;
+      if (gift != null) _playGift(gift);
+    });
+    ref.listen<int>(chatRoomControllerProvider.select((v) => v.approvedId), (_, _) {
+      final room = ref.read(chatRoomControllerProvider).room;
+      if (room == null || !mounted) return;
+      showRequestApprovedDialog(
+        context,
+        hostName: room.host.displayName,
+        hostAvatar: room.host.avatarUrl,
+        onParticipate: () {},
+      );
+    });
+
+    final room = s.room;
+    final Widget page;
+    if (room == null) {
+      page = Stack(
+        children: [
+          RefreshIndicator(
+            onRefresh: _controller.loadRooms,
+            child: RoomListView(
+              rooms: s.rooms.map(ChatRoom.fromParty).toList(),
+              onBack: _exit,
+              onJoin: _openRoom,
+              onCreate: _createRoom,
+            ),
           ),
-      _ => RoomStageView(
-        room: _room,
-        seats: _seats,
+          if (s.busy || (s.roomsLoading && s.rooms.isEmpty))
+            const Center(child: CircularProgressIndicator(color: LuxeColors.gold)),
+        ],
+      );
+    } else if (s.ended) {
+      page = RoomEndedView(
+        room: ChatRoom.fromParty(room),
+        summary: s.summary,
+        endedAt: s.endedAt,
+        userGiftsSent: s.myGiftsSent,
+        userStarsSpent: s.myCoinsSpent,
+        onHome: _controller.backToList,
+      );
+    } else {
+      final follow = ref.watch(followControllerProvider);
+      final hostRel = follow[room.host.userId] ??
+          ref.read(followControllerProvider.notifier).getRelationship(
+                room.host.userId,
+                defaultName: room.host.displayName,
+                defaultAvatar: room.host.avatarUrl,
+              );
+      final mySeat = room.seatOf(_myId);
+      final comments = _isCommentsPaused ? const <LiveComment>[] : _visibleComments(s.comments);
+      page = RoomStageView(
+        room: ChatRoom.fromParty(room),
+        seats: ChatSeat.grid(room, s.speaking),
         seatKeys: _seatKeys,
-        messages: _messages,
-        isVideo: _isVideo,
-        isHost: _isHostWhoCreatedRoom,
+        messages: comments,
+        isVideo: false,
+        isHost: room.isHost,
         onShowMembers: _openRoomMembers,
-        micMuted: _micMuted,
-        soundMuted: _soundMuted,
-        isJoined: _isJoined,
-        isJoinRequested: _isJoinRequested,
-        pendingRequestsCount: _pendingRequests.length,
+        micMuted: mySeat == null || !mySeat.micOn,
+        soundMuted: s.soundMuted,
+        isJoined: room.isSeated,
+        isJoinRequested: room.isRequestPending,
+        pendingRequestsCount: room.isHost ? room.pendingRequests.length : 0,
         selectedSeatIndex: _selectedSeatIndex,
         isHostFollowing: hostRel.isFollowingOrMutual,
         isHostRequested: hostRel.isRequested,
-        onHostFollowTap: () => _handleFollowUser(hostId, _room.hostName, _room.avatar),
-        onHostProfileTap: _openHostProfile,
-        onCommentTap: (comment) => _openUserProfile(comment.userName, comment.userAssetPath),
-        onCommentLongPress: (comment) {
-          if (_isHostWhoCreatedRoom &&
-              comment.userName.toLowerCase() != 'you' &&
-              comment.userName.toLowerCase() != _room.hostName.toLowerCase()) {
-            _showHostCommentOptions(comment);
-          } else {
-            CommentActionSheet.show(
-              context,
-              comment: comment,
-              onPause: () {
-                if (mounted) setState(() => _isCommentsPaused = true);
-              },
-              onResume: () {
-                if (mounted) setState(() => _isCommentsPaused = false);
-              },
-              onReported: () {
-                if (mounted) {
-                  setState(() {
-                    final idx = _messages.indexWhere((m) => m.id == comment.id);
-                    if (idx != -1) {
-                      _messages[idx] = _messages[idx].copyWith(
-                        message: 'This comment has been reported',
-                        isReported: true,
-                      );
-                    }
-                  });
-                }
-              },
-              onBlocked: () {
-                if (mounted) {
-                  setState(() => _messages.removeWhere((m) => m.userName == comment.userName));
-                }
-              },
-            );
-          }
+        onHostFollowTap: room.isHost ? null : () => _handleFollowUser(room.host),
+        onHostProfileTap: () => _openProfile(room.host),
+        onCommentTap: (c) {
+          final id = c.senderId ?? '';
+          if (id.isEmpty) return;
+          _openProfile(PartyUser(userId: id, name: c.userName, username: c.userName, avatarUrl: c.userAvatarUrl ?? ''));
         },
+        onCommentLongPress: _onCommentLongPress,
         onJoinConversation: _onJoinConversation,
-        onCancelJoinRequest: _cancelJoinRequest,
-        onReviewRequests: _pendingRequests.isNotEmpty
-            ? () => _reviewHostJoinRequest(_pendingRequests.first)
-            : null,
-        onSeatSelected: _onSeatSelected,
-        onSeatLongPress: _onSeatLongPress,
-        onBack: () => _setStage(4),
-        onLeave: () => _setStage(4),
+        onCancelJoinRequest: _controller.cancelRequest,
+        onReviewRequests: room.isHost && room.pendingRequests.isNotEmpty ? _reviewRequests : null,
+        onSeatSelected: _onSeatTap,
+        onSeatLongPress: _onSeatTap,
+        onBack: () => setState(() => _confirmLeave = true),
+        onLeave: () => setState(() => _confirmLeave = true),
         onMore: _openMore,
         onSeatTap: _onSeatTap,
-        onInvite: _onInvite,
-        onMic: _toggleMic,
-        onSound: () => setState(() => _soundMuted = !_soundMuted),
+        onInvite: room.isSeated ? _inviteFriends : _onJoinConversation,
+        onMic: _controller.toggleMic,
+        onSound: _controller.toggleSound,
         onGift: _openGifts,
-        onStar: _sendStar,
-        onSend: _addMessage,
-      ),
-    };
+        onStar: _openGifts,
+        onSend: _controller.sendComment,
+      );
+    }
 
-    return ActiveGiftAnimationOverlay(
-      key: _giftKey,
-      child: FloatingStarsOverlay(
-        key: _starsKey,
-        child: FloatingHeartsOverlay(
-          key: _heartsKey,
-          child: Scaffold(
-            backgroundColor: LuxeColors.bg,
-            resizeToAvoidBottomInset: false,
-            body: Stack(
-              fit: StackFit.expand,
-              children: [
-                const LuxeBackdrop(),
-                SafeArea(child: page),
-                if (_stage == 4)
-                  _isHostWhoCreatedRoom
-                      ? EndRoomModal(
-                          onEnd: _endRoomAsHost,
-                          onCancel: () => _setStage(3),
-                        )
-                      : LeaveRoomModal(
-                          onLeave: _leaveRoomAsParticipant,
-                          onCancel: () => _setStage(3),
-                          wasSpeaker: _isJoined,
-                        ),
-              ],
+    return PopScope(
+      // Back button inside a room asks first, like the on-screen back arrow.
+      canPop: room == null || s.ended,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && room != null && !s.ended) setState(() => _confirmLeave = true);
+      },
+      child: ActiveGiftAnimationOverlay(
+        key: _giftKey,
+        child: FloatingStarsOverlay(
+          key: _starsKey,
+          child: FloatingHeartsOverlay(
+            key: _heartsKey,
+            child: Scaffold(
+              backgroundColor: LuxeColors.bg,
+              resizeToAvoidBottomInset: false,
+              body: Stack(
+                fit: StackFit.expand,
+                children: [
+                  const LuxeBackdrop(),
+                  SafeArea(child: page),
+                  if (_confirmLeave && room != null && !s.ended)
+                    room.isHost
+                        ? EndRoomModal(onEnd: _end, onCancel: () => setState(() => _confirmLeave = false))
+                        : LeaveRoomModal(
+                            onLeave: _leave,
+                            onCancel: () => setState(() => _confirmLeave = false),
+                            wasSpeaker: room.isSeated,
+                          ),
+                ],
+              ),
             ),
           ),
         ),

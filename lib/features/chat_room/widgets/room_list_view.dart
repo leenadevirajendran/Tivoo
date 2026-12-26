@@ -222,18 +222,7 @@ class _RoomRow extends StatelessWidget {
           children: [
             ClipRRect(
               borderRadius: BorderRadius.circular(15),
-              child: Image.asset(
-                room.avatar,
-                width: 68,
-                height: 68,
-                fit: BoxFit.cover,
-                errorBuilder: (_, _, _) => Container(
-                  width: 68,
-                  height: 68,
-                  color: LuxeColors.panel,
-                  child: const Icon(Icons.person_rounded, color: Colors.white30, size: 34),
-                ),
-              ),
+              child: ChatAvatarImage(src: room.avatar, width: 68, height: 68, iconSize: 34),
             ),
             const SizedBox(width: 12),
             Expanded(

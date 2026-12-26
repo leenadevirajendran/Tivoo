@@ -13,6 +13,10 @@ import '../wallet/presentation/screens/wallet_screen.dart';
 import 'gift_options.dart';
 import 'realistic_3d_star.dart';
 
+/// The recipient chip that sends one gift to every person in [GiftBottomSheet.recipientIds].
+/// Each person is charged as a separate gift on the server.
+const String kAllRecipients = 'All';
+
 /// Tiki Live Gift Bottom Sheet with complete Coin Top-Up Flow matching Image 2:
 /// - Screen 4 & 8: Gift Store with Coin balance (`🪙 350 +`), tabs (`All`, `Popular`, `Luxury`, `Love`),
 ///   quantity counter (`[- 1 +]`), and Send / Recharge buttons.
@@ -140,24 +144,39 @@ class _GiftBottomSheetState extends ConsumerState<GiftBottomSheet> {
     }
   }
 
+  /// Who the selected chip sends to: one person, or everyone for "All".
+  List<MapEntry<String, String>> _targets() {
+    final ids = widget.recipientIds;
+    if (_selectedRecipient == kAllRecipients &&
+        ids != null &&
+        !ids.containsKey(kAllRecipients)) {
+      final seen = <String>{};
+      return [
+        for (final e in ids.entries)
+          if (e.value.isNotEmpty && seen.add(e.value)) e,
+      ];
+    }
+    final id = ids?[_selectedRecipient] ?? widget.receiverId ?? '';
+    return id.isEmpty ? const [] : [MapEntry(_selectedRecipient, id)];
+  }
+
+  int get _peopleCount =>
+      _selectedRecipient == kAllRecipients ? math.max<int>(1, _targets().length) : 1;
+
   Future<void> _sendSelectedGift() async {
     final gift = _selectedGift;
     if (gift == null || _isSending) return;
 
     final wallet = ref.read(walletProvider);
-    final totalCost = gift.diamonds * _quantity;
+    final targets = _targets();
+    final totalCost = gift.diamonds * _quantity * math.max<int>(1, targets.length);
 
     if (wallet.starBalance < totalCost) {
       _showInsufficientBalanceDialog(totalCost, wallet.starBalance);
       return;
     }
 
-    final targetReceiverId =
-        widget.recipientIds?[_selectedRecipient] ?? widget.receiverId ?? '';
-    final targetRoomId =
-        widget.recipientRoomIds?[_selectedRecipient] ?? widget.liveRoomId;
-
-    if (targetReceiverId.isEmpty) {
+    if (targets.isEmpty) {
       setState(() {
         _sendErrorMessage = 'Cannot send gift: host recipient ID unavailable.';
       });
@@ -170,19 +189,34 @@ class _GiftBottomSheetState extends ConsumerState<GiftBottomSheet> {
       _deductionFeedbackMessage = null;
     });
 
-    final result = await ref.read(walletProvider.notifier).sendGift(
-          recipientId: targetReceiverId,
-          giftId: gift.id,
-          quantity: _quantity,
-          liveRoomId: targetRoomId,
-          pkBattleId: widget.pkBattleId,
-        );
+    // One server call per person; each call gets its own idempotency key.
+    var sent = 0;
+    String? error;
+    var remaining = wallet.starBalance;
+    for (final target in targets) {
+      final result = await ref.read(walletProvider.notifier).sendGift(
+            recipientId: target.value,
+            giftId: gift.id,
+            quantity: _quantity,
+            liveRoomId: widget.recipientRoomIds?[target.key] ?? widget.liveRoomId,
+            pkBattleId: widget.pkBattleId,
+          );
+      if (!result.success) {
+        error = result.errorMessage;
+        break;
+      }
+      sent++;
+      remaining = result.remainingCoins;
+      if (widget.onGiftWithRecipientSelected != null) {
+        widget.onGiftWithRecipientSelected!(gift, _quantity, target.key);
+      }
+    }
 
     if (!mounted) return;
     setState(() => _isSending = false);
 
-    if (!result.success) {
-      final errLower = (result.errorMessage ?? '').toLowerCase();
+    if (sent == 0) {
+      final errLower = (error ?? '').toLowerCase();
       if (errLower.contains('insufficient') ||
           errLower.contains('coin') ||
           errLower.contains('balance')) {
@@ -192,9 +226,17 @@ class _GiftBottomSheetState extends ConsumerState<GiftBottomSheet> {
         _showInsufficientBalanceDialog(totalCost, ref.read(walletProvider).starBalance);
       } else {
         setState(() {
-          _sendErrorMessage = result.errorMessage ?? 'Failed to send gift. Please try again.';
+          _sendErrorMessage = error ?? 'Failed to send gift. Please try again.';
         });
       }
+      return;
+    }
+
+    if (sent < targets.length) {
+      setState(() {
+        _sendErrorMessage =
+            'Sent to $sent of ${targets.length} people. ${error ?? 'The rest failed.'}';
+      });
       return;
     }
 
@@ -202,21 +244,23 @@ class _GiftBottomSheetState extends ConsumerState<GiftBottomSheet> {
       Navigator.of(context).pop();
     }
 
-    if (widget.onGiftWithRecipientSelected != null) {
-      widget.onGiftWithRecipientSelected!(gift, _quantity, _selectedRecipient);
-    } else if (widget.onGiftWithQuantitySelected != null) {
-      widget.onGiftWithQuantitySelected!(gift, _quantity);
-    } else {
-      widget.onGiftSelected(gift);
+    if (widget.onGiftWithRecipientSelected == null) {
+      if (widget.onGiftWithQuantitySelected != null) {
+        widget.onGiftWithQuantitySelected!(gift, _quantity);
+      } else {
+        widget.onGiftSelected(gift);
+      }
     }
 
     HapticFeedback.lightImpact();
 
     if (mounted) {
+      final spent = gift.diamonds * _quantity * sent;
+      final who = targets.length > 1 ? 'everyone ($sent)' : _selectedRecipient;
       setState(() {
-        _lastDeductedAmount = totalCost;
+        _lastDeductedAmount = spent;
         _deductionFeedbackMessage =
-            'Sent ${gift.name} to $_selectedRecipient! -${_formatCost(totalCost)} ⭐ deducted. Remaining: ${_formatCost(result.remainingCoins)} ⭐';
+            'Sent ${gift.name} to $who! -${_formatCost(spent)} ⭐ deducted. Remaining: ${_formatCost(remaining)} ⭐';
       });
     }
   }
@@ -326,7 +370,7 @@ class _GiftBottomSheetState extends ConsumerState<GiftBottomSheet> {
     final filteredGifts = _getFilteredGifts(wallet.gifts);
     final selectedGift = _selectedGift;
     final bottomPadding = MediaQuery.paddingOf(context).bottom;
-    final totalCost = (selectedGift?.diamonds ?? 0) * _quantity;
+    final totalCost = (selectedGift?.diamonds ?? 0) * _quantity * _peopleCount;
     final bool hasEnoughCoins = currentStarBalance >= totalCost;
 
     return Container(
