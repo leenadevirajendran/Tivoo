@@ -6,6 +6,8 @@ import 'package:http/http.dart' as http;
 import '../../../../core/config/api_config.dart';
 import '../../../../core/network/tivoo_http_client.dart';
 import '../../../../core/services/session_storage.dart';
+import '../../../../core/services/tivoo_websocket_service.dart';
+import '../../../profile/presentation/controllers/follow_requests_controller.dart';
 import '../../../auth/presentation/controllers/auth_controller.dart';
 import '../../domain/models/activity_item_model.dart';
 import '../../../../core/utils/server_time.dart';
@@ -18,6 +20,11 @@ class ActivityState {
   final bool isLoading;
   final String? errorMessage;
 
+  /// The newest notification that arrived live (for the in-app banner) and a counter
+  /// that changes every time one arrives.
+  final ActivityItemModel? live;
+  final int liveId;
+
   const ActivityState({
     this.selectedCategoryIndex = 0,
     this.categories = const ['All', 'Live', 'Following', 'Likes', 'Mentions'],
@@ -25,6 +32,8 @@ class ActivityState {
     this.unreadCount = 0,
     this.isLoading = false,
     this.errorMessage,
+    this.live,
+    this.liveId = 0,
   });
 
   List<ActivityItemModel> get filteredActivities {
@@ -43,6 +52,8 @@ class ActivityState {
     bool? isLoading,
     String? errorMessage,
     bool clearError = false,
+    ActivityItemModel? live,
+    int? liveId,
   }) {
     return ActivityState(
       selectedCategoryIndex:
@@ -52,6 +63,8 @@ class ActivityState {
       unreadCount: unreadCount ?? this.unreadCount,
       isLoading: isLoading ?? this.isLoading,
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
+      live: live ?? this.live,
+      liveId: liveId ?? this.liveId,
     );
   }
 }
@@ -70,8 +83,74 @@ class ActivityController extends StateNotifier<ActivityState> {
       final token = _ref?.read(authControllerProvider).accessToken;
       if (token != null && token.isNotEmpty) {
         fetchNotifications(token: token);
+        if (_ref != null) connectLive(token);
       }
     }
+  }
+
+  TivooWebSocketClient? _socket;
+  String? _socketToken;
+  bool _wasDisconnected = false;
+
+  /// Listens on the user channel for `notification` events (backend/docs/events.md), so
+  /// new likes, follows, comments and gifts appear without refreshing.
+  void connectLive(String? token) {
+    if (token == _socketToken && _socket != null) return;
+    _socket?.dispose();
+    _socket = null;
+    _socketToken = token;
+    _wasDisconnected = false;
+    if (token == null || token.isEmpty) return;
+    _socket = TivooWebSocketClient(
+      path: '/ws/dm',
+      token: token,
+      onEvent: (event, data) {
+        if (event == 'notification' && data is Map<String, dynamic>) {
+          receiveLive(data);
+        }
+      },
+      onConnectionChanged: (connected) {
+        if (!connected) {
+          _wasDisconnected = true;
+        } else if (_wasDisconnected) {
+          // Back online: pick up anything sent while the connection was down.
+          _wasDisconnected = false;
+          fetchNotifications(silent: true);
+        }
+      },
+    );
+  }
+
+  /// The user signed in, out or switched accounts.
+  void onTokenChanged(String? token) {
+    if (token == null || token.isEmpty) {
+      connectLive(null);
+      state = const ActivityState();
+      return;
+    }
+    connectLive(token);
+    fetchNotifications(token: token);
+  }
+
+  /// One notification pushed by the server: newest first, badge goes up.
+  void receiveLive(Map<String, dynamic> raw) {
+    final item = _parseItem(raw);
+    if (item.id.isEmpty || state.allActivities.any((a) => a.id == item.id)) return;
+    state = state.copyWith(
+      allActivities: [item, ...state.allActivities],
+      unreadCount: item.isRead ? state.unreadCount : state.unreadCount + 1,
+      live: item,
+      liveId: state.liveId + 1,
+    );
+    if (item.type == ActivityType.followRequest && _ref != null) {
+      _ref.read(followRequestsProvider.notifier).fetchRequests(silent: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _socket?.dispose();
+    super.dispose();
   }
 
   Future<String?> _resolveToken([String? token]) async {
@@ -88,14 +167,14 @@ class ActivityController extends StateNotifier<ActivityState> {
     return clean;
   }
 
-  Future<void> fetchNotifications({String? token}) async {
+  Future<void> fetchNotifications({String? token, bool silent = false}) async {
     final effectiveToken = await _resolveToken(token);
     if (effectiveToken == null || effectiveToken.isEmpty) {
       state = state.copyWith(isLoading: false);
       return;
     }
 
-    state = state.copyWith(isLoading: true, clearError: true);
+    if (!silent) state = state.copyWith(isLoading: true, clearError: true);
     try {
       final url = Uri.parse('${ApiConfig.baseUrl}/api/notifications');
       final res = await _httpClient
@@ -111,60 +190,10 @@ class ActivityController extends StateNotifier<ActivityState> {
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
         if (data is Map<String, dynamic> && data['notifications'] is List) {
-          final parsed = <ActivityItemModel>[];
-          for (final raw in (data['notifications'] as List)) {
-            if (raw is! Map<String, dynamic>) continue;
-            final payload = raw['data'] is Map<String, dynamic>
-                ? raw['data'] as Map<String, dynamic>
-                : const <String, dynamic>{};
-            final typeStr =
-                raw['notificationType']?.toString().toLowerCase() ?? '';
-            final type = _mapType(typeStr);
-
-            final rawName = raw['actorName']?.toString().trim() ?? '';
-            final payloadName = payload['actorName']?.toString().trim() ?? '';
-            final username = raw['actorUsername']?.toString().trim() ??
-                payload['actorUsername']?.toString().trim() ??
-                payload['username']?.toString().trim() ??
-                '';
-            final actorName = rawName.isNotEmpty
-                ? rawName
-                : (payloadName.isNotEmpty
-                    ? payloadName
-                    : (username.isNotEmpty ? username : 'Tivoo user'));
-
-            final avatarRaw = raw['actorAvatar']?.toString() ??
-                payload['actorAvatar']?.toString();
-            final avatar = _absolutizeUrl(avatarRaw);
-            final qty = payload['quantity']?.toString().trim();
-
-            parsed.add(
-              ActivityItemModel(
-                id: raw['id']?.toString() ?? '',
-                type: type,
-                rawType: typeStr,
-                userName: actorName,
-                actorId: raw['actorId']?.toString() ??
-                    payload['userId']?.toString() ??
-                    payload['requesterId']?.toString() ??
-                    payload['hostId']?.toString(),
-                actorUsername: username.isNotEmpty ? username : null,
-                userAvatarUrl: avatar,
-                title: raw['title']?.toString() ?? '',
-                subtitle: raw['body']?.toString(),
-                timeAgo: _formatTimeAgo(raw['createdAt']?.toString()),
-                giftMultiplier:
-                    (qty != null && qty.isNotEmpty) ? 'x$qty' : null,
-                isLive: type == ActivityType.liveNow,
-                isRead: raw['isRead'] == true,
-                category: _categoryForType(type),
-                videoId: payload['videoId']?.toString(),
-                roomId: payload['roomId']?.toString(),
-                battleId: payload['battleId']?.toString(),
-                conversationId: payload['conversationId']?.toString(),
-              ),
-            );
-          }
+          final parsed = <ActivityItemModel>[
+            for (final raw in (data['notifications'] as List))
+              if (raw is Map<String, dynamic>) _parseItem(raw),
+          ];
 
           final serverUnread = (data['unreadCount'] as num?)?.toInt() ??
               parsed.where((n) => !n.isRead).length;
@@ -293,6 +322,56 @@ class ActivityController extends StateNotifier<ActivityState> {
     } catch (_) {}
   }
 
+  /// One server notification (`NotificationResponse`) as a list row.
+  ActivityItemModel _parseItem(Map<String, dynamic> raw) {
+    final payload = raw['data'] is Map<String, dynamic>
+        ? raw['data'] as Map<String, dynamic>
+        : const <String, dynamic>{};
+    final typeStr = raw['notificationType']?.toString().toLowerCase() ?? '';
+    final type = _mapType(typeStr);
+
+    final rawName = raw['actorName']?.toString().trim() ?? '';
+    final payloadName = payload['actorName']?.toString().trim() ?? '';
+    final rawUsername = raw['actorUsername']?.toString().trim() ?? '';
+    final username = rawUsername.isNotEmpty
+        ? rawUsername
+        : (payload['actorUsername']?.toString().trim() ??
+            payload['username']?.toString().trim() ??
+            '');
+    final actorName = rawName.isNotEmpty
+        ? rawName
+        : (payloadName.isNotEmpty
+            ? payloadName
+            : (username.isNotEmpty ? username : 'Tivoo user'));
+
+    final avatarRaw = raw['actorAvatar']?.toString() ?? payload['actorAvatar']?.toString();
+    final avatar = _absolutizeUrl(avatarRaw);
+    final qty = payload['quantity']?.toString().trim();
+    return ActivityItemModel(
+      id: raw['id']?.toString() ?? '',
+      type: type,
+      rawType: typeStr,
+      userName: actorName,
+      actorId: raw['actorId']?.toString() ??
+          payload['userId']?.toString() ??
+          payload['requesterId']?.toString() ??
+          payload['hostId']?.toString(),
+      actorUsername: username.isNotEmpty ? username : null,
+      userAvatarUrl: avatar,
+      title: raw['title']?.toString() ?? '',
+      subtitle: raw['body']?.toString(),
+      timeAgo: _formatTimeAgo(raw['createdAt']?.toString()),
+      giftMultiplier: (qty != null && qty.isNotEmpty) ? 'x$qty' : null,
+      isLive: type == ActivityType.liveNow,
+      isRead: raw['isRead'] == true,
+      category: _categoryForType(type),
+      videoId: payload['videoId']?.toString(),
+      roomId: payload['roomId']?.toString(),
+      battleId: payload['battleId']?.toString(),
+      conversationId: payload['conversationId']?.toString(),
+    );
+  }
+
   ActivityType _mapType(String type) {
     if (type == 'follow_request') return ActivityType.followRequest;
     if (type == 'follow_request_accepted') return ActivityType.followAccepted;
@@ -393,5 +472,13 @@ class ActivityController extends StateNotifier<ActivityState> {
 
 final activityControllerProvider =
     StateNotifierProvider<ActivityController, ActivityState>((ref) {
-  return ActivityController(ref);
+  final controller = ActivityController(ref);
+  // Reconnect and reload when the user signs in, out or switches accounts.
+  ref.listen<String?>(
+    authControllerProvider.select((s) => s.accessToken),
+    (previous, next) {
+      if (previous != next) controller.onTokenChanged(next);
+    },
+  );
+  return controller;
 });

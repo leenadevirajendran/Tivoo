@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/services/reel_video_manager.dart';
 import '../../../../core/widgets/luxury_atmosphere_background.dart';
+import '../../../../core/widgets/tivoo_toast.dart';
+import '../../activity/domain/models/activity_item_model.dart';
 import '../../activity/presentation/controllers/activity_controller.dart';
 import '../../activity/presentation/screens/activity_screen.dart';
 import '../../explore/presentation/screens/explore_screen.dart';
@@ -18,6 +20,23 @@ class MainNavigationScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final selectedIndex = ref.watch(bottomNavIndexProvider);
+
+    // A notification arrived while the app is open: show a short banner, unless the
+    // Activity tab is already on screen or it's a message (the inbox has its own badge).
+    ref.listen<int>(activityControllerProvider.select((s) => s.liveId), (_, _) {
+      final item = ref.read(activityControllerProvider).live;
+      if (item == null || item.rawType == 'dm_received') return;
+      if (ref.read(bottomNavIndexProvider) == 2) return;
+      final title = item.title.isNotEmpty ? item.title : item.userName;
+      final body = item.subtitle?.trim() ?? '';
+      TivooToast.show(
+        context,
+        title: title,
+        message: body.isEmpty || body == title ? null : body,
+        icon: _iconFor(item.type),
+        duration: const Duration(milliseconds: 3200),
+      );
+    });
     final unreadNotifications =
         ref.watch(activityControllerProvider).unreadCount;
     final pendingFollowRequests = ref.watch(pendingFollowRequestsCountProvider);
@@ -250,3 +269,13 @@ class _ChoiceTile extends StatelessWidget {
     );
   }
 }
+
+IconData _iconFor(ActivityType type) => switch (type) {
+      ActivityType.like => Icons.favorite_rounded,
+      ActivityType.comment || ActivityType.mention => Icons.mode_comment_rounded,
+      ActivityType.follow || ActivityType.followAccepted => Icons.person_add_alt_1_rounded,
+      ActivityType.followRequest => Icons.how_to_reg_rounded,
+      ActivityType.gift || ActivityType.topGifter => Icons.card_giftcard_rounded,
+      ActivityType.liveNow || ActivityType.wentLive => Icons.sensors_rounded,
+      _ => Icons.notifications_active_rounded,
+    };
