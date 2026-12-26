@@ -8,10 +8,8 @@ import '../../../../core/widgets/custom_avatar.dart';
 import '../../../../core/widgets/reel_media_view.dart';
 import '../../../../core/widgets/tivoo_share_sheet.dart';
 import '../../../../core/widgets/tivoo_toast.dart';
-import '../../../home/domain/models/live_stream_card_model.dart';
-import '../../../home/presentation/widgets/streamer_id_profile_sheet.dart';
+import '../../../profile/presentation/open_user_profile.dart';
 import '../../../live_stream/presentation/widgets/floating_hearts_overlay.dart';
-import '../../../profile/presentation/controllers/follow_controller.dart';
 import '../../domain/models/explore_stream_model.dart';
 import '../controllers/comments_controller.dart';
 import '../controllers/posts_controller.dart';
@@ -108,9 +106,7 @@ class _ExploreReelCardState extends ConsumerState<ExploreReelCard> with SingleTi
     }
 
     if (_s.post == null) return;
-    final err = await ref
-        .read(postsControllerProvider.notifier)
-        .toggleLike(_s.id, onlyIfUnliked: fromDoubleTap);
+    final err = await ref.read(postsControllerProvider.notifier).toggleLike(_s.id, onlyIfUnliked: fromDoubleTap);
     if (err != null && mounted) {
       TivooToast.show(context, title: 'Could not update like', message: err, isError: true);
     }
@@ -148,9 +144,7 @@ class _ExploreReelCardState extends ConsumerState<ExploreReelCard> with SingleTi
     final button = (mq.size.width * 0.12).clamp(40.0, 50.0);
     final gap = (mq.size.height * 0.018).clamp(10.0, 16.0);
     final bottom = (mq.size.height * 0.11).clamp(76.0, 100.0) + mq.padding.bottom * 0.5;
-    final comments = _s.post != null
-        ? _s.commentsCount
-        : ref.watch(commentsProvider(_commentsKey)).comments.length;
+    final comments = _s.post != null ? _s.commentsCount : ref.watch(commentsProvider(_commentsKey)).comments.length;
     final keyboard = mq.viewInsets.bottom;
     final isKeyboardOpen = keyboard > 0;
     final screenH = mq.size.height;
@@ -225,28 +219,32 @@ class _ExploreReelCardState extends ConsumerState<ExploreReelCard> with SingleTi
                           _buildAvatar(),
                           const SizedBox(width: 8),
                           Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  _s.streamerName,
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 13.5,
-                                    fontWeight: FontWeight.bold,
-                                    shadows: [Shadow(color: Colors.black87, blurRadius: 4)],
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: _authorId.isEmpty ? null : _openAuthor,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    _s.streamerName,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.bold,
+                                      shadows: [Shadow(color: Colors.black87, blurRadius: 4)],
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
                                   ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                                Text(
-                                  _s.subCategory,
-                                  style: const TextStyle(color: Colors.white70, fontSize: 11),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ],
+                                  Text(
+                                    _s.subCategory,
+                                    style: const TextStyle(color: Colors.white70, fontSize: 11),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                           // Like button pill
@@ -424,35 +422,39 @@ class _ExploreReelCardState extends ConsumerState<ExploreReelCard> with SingleTi
                     _buildAvatar(radius: 19),
                     const SizedBox(width: 10),
                     Flexible(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Flexible(
-                                child: Text(
-                                  _s.streamerName,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: reelFont(compact ? 14.5 : 15.5, FontWeight.w700, shadow: true),
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: _authorId.isEmpty ? null : _openAuthor,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    _s.streamerName,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: reelFont(compact ? 14.5 : 15.5, FontWeight.w700, shadow: true),
+                                  ),
                                 ),
-                              ),
-                              if (_s.isVerified) ...[
-                                const SizedBox(width: 4),
-                                const Icon(Icons.verified_rounded, color: AppColors.primaryYellow, size: 15),
+                                if (_s.isVerified) ...[
+                                  const SizedBox(width: 4),
+                                  const Icon(Icons.verified_rounded, color: AppColors.primaryYellow, size: 15),
+                                ],
                               ],
-                            ],
-                          ),
-                          if (username.isNotEmpty)
-                            Text(
-                              '@$username',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: reelFont(12, FontWeight.w500, color: const Color(0xD9FFFFFF), shadow: true),
                             ),
-                        ],
+                            if (username.isNotEmpty)
+                              Text(
+                                '@$username',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: reelFont(12, FontWeight.w500, color: const Color(0xD9FFFFFF), shadow: true),
+                              ),
+                          ],
+                        ),
                       ),
                     ),
                   ],
@@ -491,38 +493,24 @@ class _ExploreReelCardState extends ConsumerState<ExploreReelCard> with SingleTi
     );
   }
 
+  /// Picture or name: open the author's full profile.
+  void _openAuthor() {
+    final post = _s.post;
+    ReelVideoManager.instance.pauseAll();
+    openUserProfile(
+      context,
+      userId: _authorId,
+      name: post?.authorName ?? _s.streamerName,
+      username: post?.authorUsername ?? '',
+      avatarUrl: post?.authorAvatar ?? _s.avatarUrl ?? '',
+      isVerified: _s.isVerified,
+    );
+  }
+
   Widget _buildAvatar({double radius = 22}) {
     final authorId = _authorId;
-    final rel = authorId.isEmpty
-        ? null
-        : (ref.watch(followControllerProvider)[authorId] ??
-              ref
-                  .read(followControllerProvider.notifier)
-                  .getRelationship(
-                    authorId,
-                    defaultName: _s.streamerName,
-                    defaultAvatar: _s.avatarAssetPath ?? _s.avatarUrl ?? '',
-                    initialFollowing: _s.isFollowingAuthor,
-                  ));
-
     return GestureDetector(
-      onTap: authorId.isEmpty
-          ? null
-          : () => StreamerIdProfileSheet.show(
-              context,
-              stream: LiveStreamCardModel(
-                id: _s.id,
-                userId: authorId,
-                streamerName: _s.streamerName,
-                streamerBio: _s.subCategory,
-                streamerAssetPath: _s.avatarAssetPath,
-                streamerAvatarUrl: _s.avatarUrl,
-                viewersCount: _s.viewersCount,
-                diamondsCount: _s.diamondsCount,
-                isFollowing: rel?.isFollowingOrMutual ?? _s.isFollowingAuthor,
-                isVerified: _s.isVerified,
-              ),
-            ),
+      onTap: authorId.isEmpty ? null : _openAuthor,
       child: Container(
         padding: const EdgeInsets.all(2),
         decoration: const BoxDecoration(shape: BoxShape.circle, gradient: AppColors.vipGoldGradient),
@@ -644,10 +632,7 @@ class _SpinningDisc extends StatefulWidget {
 }
 
 class _SpinningDiscState extends State<_SpinningDisc> with SingleTickerProviderStateMixin {
-  late final AnimationController _spin = AnimationController(
-    vsync: this,
-    duration: const Duration(seconds: 5),
-  );
+  late final AnimationController _spin = AnimationController(vsync: this, duration: const Duration(seconds: 5));
 
   @override
   void initState() {
@@ -682,22 +667,12 @@ class _SpinningDiscState extends State<_SpinningDisc> with SingleTickerProviderS
         decoration: const BoxDecoration(
           shape: BoxShape.circle,
           gradient: SweepGradient(
-            colors: [
-              Color(0xFF1B1B1F),
-              Color(0xFF3A3A42),
-              Color(0xFF1B1B1F),
-              Color(0xFF3A3A42),
-              Color(0xFF1B1B1F),
-            ],
+            colors: [Color(0xFF1B1B1F), Color(0xFF3A3A42), Color(0xFF1B1B1F), Color(0xFF3A3A42), Color(0xFF1B1B1F)],
           ),
           boxShadow: [BoxShadow(color: Color(0x88000000), blurRadius: 8)],
           border: Border.fromBorderSide(BorderSide(color: Color(0x66FFD600), width: 1)),
         ),
-        child: CustomAvatar(
-          radius: widget.size * 0.3,
-          assetPath: widget.assetPath,
-          imageUrl: widget.imageUrl,
-        ),
+        child: CustomAvatar(radius: widget.size * 0.3, assetPath: widget.assetPath, imageUrl: widget.imageUrl),
       ),
     );
   }

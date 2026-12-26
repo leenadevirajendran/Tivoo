@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:tivoo/features/profile/presentation/open_user_profile.dart';
 import '../../../../core/theme/luxe_theme.dart';
 import '../../../../core/widgets/custom_avatar.dart';
 import '../../../../core/widgets/tivoo_toast.dart';
@@ -201,6 +202,18 @@ class _DirectChatScreenState extends ConsumerState<DirectChatScreen> {
     );
   }
 
+  /// Their picture or name opens their profile.
+  void _openPeerProfile() {
+    openUserProfile(
+      context,
+      userId: widget.peerId,
+      name: widget.peerName,
+      username: widget.peerUsername,
+      avatarUrl: widget.peerAvatar.startsWith('assets/') ? '' : widget.peerAvatar,
+      isVerified: widget.isVerified,
+    );
+  }
+
   Widget _buildAppBar(BuildContext context) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
@@ -222,7 +235,9 @@ class _DirectChatScreenState extends ConsumerState<DirectChatScreen> {
             onTap: () => Navigator.pop(context),
           ),
           const SizedBox(width: 10),
-          Stack(
+          GestureDetector(
+            onTap: _openPeerProfile,
+            child: Stack(
             clipBehavior: Clip.none,
             children: [
               Container(
@@ -264,9 +279,13 @@ class _DirectChatScreenState extends ConsumerState<DirectChatScreen> {
                 ),
             ],
           ),
+          ),
           const SizedBox(width: 10),
           Expanded(
-            child: Column(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: _openPeerProfile,
+              child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -315,6 +334,7 @@ class _DirectChatScreenState extends ConsumerState<DirectChatScreen> {
                   ],
                 ),
               ],
+            ),
             ),
           ),
           LuxeCircleButton(

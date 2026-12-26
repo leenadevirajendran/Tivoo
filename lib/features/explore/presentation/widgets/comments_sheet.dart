@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/widgets/custom_avatar.dart';
+import '../../../profile/presentation/open_user_profile.dart';
 import '../../../profile/presentation/controllers/profile_controller.dart';
 import '../../domain/models/post_comment.dart';
 import '../controllers/comments_controller.dart';
@@ -514,6 +515,17 @@ class _CommentTile extends StatelessWidget {
     this.onLongPress,
   });
 
+  /// Name or picture: open the commenter's profile (above the comments, like Instagram).
+  void _openAuthor(BuildContext context) {
+    if (comment.authorId.isEmpty) return;
+    openUserProfile(
+      context,
+      userId: comment.authorId,
+      username: comment.authorName,
+      avatarUrl: comment.authorAvatar,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Padding(
@@ -526,10 +538,13 @@ class _CommentTile extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          CustomAvatar(
-            radius: comment.parentCommentId != null ? 14 : 17,
-            imageUrl: comment.authorAvatar,
-            fallbackText: comment.authorName,
+          GestureDetector(
+            onTap: () => _openAuthor(context),
+            child: CustomAvatar(
+              radius: comment.parentCommentId != null ? 14 : 17,
+              imageUrl: comment.authorAvatar,
+              fallbackText: comment.authorName,
+            ),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -546,14 +561,17 @@ class _CommentTile extends StatelessWidget {
                       Row(
                         children: [
                           Flexible(
-                            child: Text(
-                              comment.authorName,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
+                            child: GestureDetector(
+                              onTap: () => _openAuthor(context),
+                              child: Text(
+                                comment.authorName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
                             ),
                           ),

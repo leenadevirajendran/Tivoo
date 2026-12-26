@@ -1,9 +1,8 @@
 import 'package:flutter/material.dart';
+import '../../../profile/presentation/open_user_profile.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/widgets/custom_avatar.dart';
-import '../../../home/domain/models/live_stream_card_model.dart';
 import '../../../profile/presentation/controllers/follow_controller.dart';
-import '../../../profile/presentation/screens/profile_screen.dart';
 import '../../../profile/presentation/widgets/instagram_follow_button.dart';
 import '../../../messages/presentation/widgets/profile_message_button.dart';
 
@@ -57,26 +56,28 @@ class UserProfileBottomSheet extends ConsumerStatefulWidget {
 }
 
 class _UserProfileBottomSheetState extends ConsumerState<UserProfileBottomSheet> {
+  /// The real account id, or empty when we only have a made-up placeholder.
+  String get _realUserId {
+    final id = widget.userId?.trim() ?? '';
+    return id.startsWith('user_') ? '' : id;
+  }
+
   void _openFullProfile() {
-    Navigator.of(context).pop();
-    final streamerModel = LiveStreamCardModel(
-      id: widget.userId ?? 'user_${widget.userName.toLowerCase().replaceAll(' ', '_')}',
-      userId: widget.userName.toLowerCase().replaceAll(' ', '_'),
-      streamerName: widget.userName,
-      streamerBio: widget.roleBadge != null
-          ? '${widget.roleBadge} • Good Vibes Only ✨'
-          : '✨ Creator on Tivoo • Good Vibes Only ✨',
-      streamerAssetPath: widget.avatarAsset,
-      streamerAvatarUrl: widget.avatarUrl,
-      viewersCount: '0',
-      diamondsCount: '0',
-      category: widget.roleBadge ?? 'Creator',
-      isFollowing: false,
-    );
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => ProfileScreen(streamer: streamerModel),
-      ),
+    final id = _realUserId;
+    if (id.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("This profile isn't available")),
+      );
+      return;
+    }
+    // Open from the screen behind this card, then close the card.
+    final navigator = Navigator.of(context);
+    navigator.pop();
+    openUserProfile(
+      navigator.context,
+      userId: id,
+      username: widget.userName,
+      avatarUrl: widget.avatarUrl ?? '',
     );
   }
 

@@ -117,6 +117,7 @@ class CommentsController extends StateNotifier<CommentsState> {
     final profile = _ref.read(profileControllerProvider).profile;
     final optimistic = PostComment(
       id: 'temp_${DateTime.now().microsecondsSinceEpoch}',
+      authorId: profile.id,
       authorName: profile.username.isNotEmpty
           ? profile.username
           : (profile.name.isNotEmpty ? profile.name : 'You'),

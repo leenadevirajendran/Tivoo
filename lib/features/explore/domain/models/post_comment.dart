@@ -3,6 +3,9 @@ import 'package:tivoo/core/utils/server_time.dart';
 /// A comment on an Explore video.
 class PostComment {
   final String id;
+
+  /// Commenter's account id (empty for old local comments).
+  final String authorId;
   final String authorName;
 
   /// URL of the commenter's avatar (empty when none).
@@ -16,6 +19,7 @@ class PostComment {
 
   const PostComment({
     required this.id,
+    this.authorId = '',
     required this.authorName,
     required this.authorAvatar,
     required this.text,
@@ -56,6 +60,7 @@ class PostComment {
 
     return PostComment(
       id: json['id']?.toString() ?? '',
+      authorId: uid,
       authorName: resolvedAuthor,
       authorAvatar: avatar,
       text: json['text']?.toString() ?? '',
@@ -75,6 +80,7 @@ class PostComment {
     String? parentCommentId,
   }) => PostComment(
     id: id ?? this.id,
+    authorId: authorId,
     authorName: authorName,
     authorAvatar: authorAvatar,
     text: text,

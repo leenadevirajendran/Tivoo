@@ -9,6 +9,7 @@ import 'package:tivoo/core/services/session_storage.dart';
 import 'package:tivoo/core/theme/luxe_theme.dart';
 import 'package:tivoo/core/utils/video_source.dart';
 import 'package:tivoo/core/widgets/custom_avatar.dart';
+import 'package:tivoo/features/profile/presentation/open_user_profile.dart';
 import 'package:tivoo/features/auth/presentation/controllers/auth_controller.dart';
 import 'package:tivoo/features/explore/domain/models/video_post.dart';
 import 'package:tivoo/features/explore/presentation/controllers/comments_controller.dart';
@@ -304,6 +305,19 @@ class _PostPageState extends ConsumerState<_PostPage> {
     );
   }
 
+  void _openAuthor() {
+    final post = widget.post;
+    if (_c.value.isPlaying) _c.pause();
+    openUserProfile(
+      context,
+      userId: post.authorId,
+      name: post.authorName,
+      username: post.authorUsername,
+      avatarUrl: post.authorAvatar,
+      isVerified: post.authorVerified,
+    );
+  }
+
   Future<void> _showOptions() async {
     final action = await ReelOptionsSheet.show(context, [
       const ReelOption('share', Icons.send_outlined, 'Share to…'),
@@ -392,23 +406,33 @@ class _PostPageState extends ConsumerState<_PostPage> {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Row(
-                  children: [
-                    CustomAvatar(
-                      radius: isSmall ? 15 : 17,
-                      imageUrl: post.authorAvatar,
-                      fallbackText: post.authorUsername,
-                    ),
-                    const SizedBox(width: 8),
-                    Flexible(
-                      child: Text(
-                        '@${post.authorUsername}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: Colors.white, fontSize: isSmall ? 14 : 15, fontWeight: FontWeight.w700),
+                // Picture and name both open the author's profile.
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: _openAuthor,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      CustomAvatar(
+                        radius: isSmall ? 15 : 17,
+                        imageUrl: post.authorAvatar,
+                        fallbackText: post.authorUsername,
                       ),
-                    ),
-                  ],
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          '@${post.authorUsername}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: Colors.white, fontSize: isSmall ? 14 : 15, fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                      if (post.authorVerified) ...[
+                        const SizedBox(width: 4),
+                        const Icon(Icons.verified_rounded, color: Color(0xFF2E9BFF), size: 15),
+                      ],
+                    ],
+                  ),
                 ),
                 if (post.caption.isNotEmpty) ...[
                   const SizedBox(height: 6),

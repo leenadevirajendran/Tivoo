@@ -70,7 +70,8 @@ void main() {
     expect(find.text('https://tivoo.app'), findsOneWidget);
 
     expect(find.text('3'), findsOneWidget);
-    expect(find.text('Posts'), findsOneWidget);
+    // The stats label and the Posts tab above the grid.
+    expect(find.text('Posts'), findsNWidgets(2));
     expect(find.text('24'), findsOneWidget);
     expect(find.text('Followers'), findsOneWidget);
     expect(find.text('15'), findsOneWidget);

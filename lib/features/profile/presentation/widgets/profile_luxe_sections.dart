@@ -316,7 +316,10 @@ class ProfileIdentityHeader extends StatelessWidget {
   final String followersCount;
   final String followingCount;
   final String likesCount;
-  final int level;
+
+  /// Gifter level; null hides the pill (we don't know other people's level).
+  final int? level;
+  final bool isVerified;
   final VoidCallback? onLevelTap;
   final VoidCallback? onFollowersTap;
   final VoidCallback? onFollowingTap;
@@ -331,7 +334,8 @@ class ProfileIdentityHeader extends StatelessWidget {
     this.followersCount = '0',
     this.followingCount = '0',
     this.likesCount = '0',
-    this.level = 1,
+    this.level,
+    this.isVerified = false,
     this.onLevelTap,
     this.onFollowersTap,
     this.onFollowingTap,
@@ -340,25 +344,22 @@ class ProfileIdentityHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = profileScale(context);
-    final avatar = 100 * s;
+    final avatar = 96 * s;
+    // Picture on the left, name and stats beside it, centred on one line.
     return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        Padding(
-          padding: EdgeInsets.only(top: 6 * s),
-          child: _Avatar(
-            size: avatar,
-            asset: avatarAsset,
-            fallbackText: fallbackText ?? username,
-            onCamera: onAvatarCamera,
-          ),
+        _Avatar(
+          size: avatar,
+          asset: avatarAsset,
+          fallbackText: fallbackText ?? username,
+          onCamera: onAvatarCamera,
         ),
         SizedBox(width: 12 * s),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              SizedBox(height: 4 * s),
               FittedBox(
                 fit: BoxFit.scaleDown,
                 alignment: Alignment.centerLeft,
@@ -372,18 +373,22 @@ class ProfileIdentityHeader extends StatelessWidget {
                         fontWeight: FontWeight.w600,
                       ),
                     ),
-                    SizedBox(width: 5 * s),
-                    Icon(
-                      Icons.verified_rounded,
-                      color: const Color(0xFF2E9BFF),
-                      size: 17 * s,
-                    ),
-                    SizedBox(width: 7 * s),
-                    _LevelPill(level: level, s: s, onTap: onLevelTap),
+                    if (isVerified) ...[
+                      SizedBox(width: 5 * s),
+                      Icon(
+                        Icons.verified_rounded,
+                        color: const Color(0xFF2E9BFF),
+                        size: 17 * s,
+                      ),
+                    ],
+                    if (level != null) ...[
+                      SizedBox(width: 7 * s),
+                      _LevelPill(level: level!, s: s, onTap: onLevelTap),
+                    ],
                   ],
                 ),
               ),
-              SizedBox(height: 11 * s),
+              SizedBox(height: 10 * s),
               _StatsCard(
                 s: s,
                 posts: postsCount,
@@ -1298,6 +1303,9 @@ class ProfileVideo {
 class ProfileContentPanel extends StatelessWidget {
   final bool isViewingDrafts;
   final bool isPrivateLocked;
+
+  /// Posts are still loading from the server.
+  final bool isLoading;
   final List<ProfileVideo> videos;
   final List<LocalDraft> draftVideos;
   final ValueChanged<ProfileVideo> onOpen;
@@ -1310,6 +1318,7 @@ class ProfileContentPanel extends StatelessWidget {
     super.key,
     this.isViewingDrafts = false,
     this.isPrivateLocked = false,
+    this.isLoading = false,
     required this.videos,
     this.draftVideos = const [],
     required this.onOpen,
@@ -1323,6 +1332,96 @@ class ProfileContentPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = profileScale(context);
     final columns = MediaQuery.sizeOf(context).width >= 700 ? 4 : 3;
+    if (!isViewingDrafts && !isPrivateLocked) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _PostsTabBar(s: s),
+          SizedBox(height: 10 * s),
+          if (isLoading)
+            _loadingGrid(columns, s)
+          else
+            _ProfileContentBody(panel: this, columns: columns, s: s),
+        ],
+      );
+    }
+    return _ProfileContentBody(panel: this, columns: columns, s: s);
+  }
+
+  /// Soft placeholder tiles while posts load.
+  static Widget _loadingGrid(int columns, double s) => GridView.builder(
+    shrinkWrap: true,
+    padding: EdgeInsets.zero,
+    physics: const NeverScrollableScrollPhysics(),
+    itemCount: columns * 2,
+    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+      crossAxisCount: columns,
+      childAspectRatio: 0.9,
+      crossAxisSpacing: 8 * s,
+      mainAxisSpacing: 8 * s,
+    ),
+    itemBuilder: (_, _) => DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(14),
+        color: Colors.white.withValues(alpha: 0.06),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+      ),
+    ),
+  );
+}
+
+/// "Posts" tab with a gold underline above the grid, like Instagram's grid tab.
+class _PostsTabBar extends StatelessWidget {
+  final double s;
+  const _PostsTabBar({required this.s});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: Colors.white.withValues(alpha: 0.12))),
+      ),
+      child: Center(
+        child: Container(
+          padding: EdgeInsets.fromLTRB(18 * s, 4 * s, 18 * s, 9 * s),
+          decoration: const BoxDecoration(
+            border: Border(bottom: BorderSide(color: LuxeColors.gold, width: 2)),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.grid_on_rounded, color: Colors.white, size: 17 * s),
+              SizedBox(width: 6 * s),
+              Text(
+                'Posts',
+                style: TextStyle(color: Colors.white, fontSize: 13.5 * s, fontWeight: FontWeight.w600),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ProfileContentBody extends StatelessWidget {
+  final ProfileContentPanel panel;
+  final int columns;
+  final double s;
+  const _ProfileContentBody({required this.panel, required this.columns, required this.s});
+
+  bool get isViewingDrafts => panel.isViewingDrafts;
+  bool get isPrivateLocked => panel.isPrivateLocked;
+  List<ProfileVideo> get videos => panel.videos;
+  List<LocalDraft> get draftVideos => panel.draftVideos;
+  ValueChanged<ProfileVideo>? get onLongPressVideo => panel.onLongPressVideo;
+  VoidCallback? get onCloseDrafts => panel.onCloseDrafts;
+  ValueChanged<LocalDraft>? get onOpenDraft => panel.onOpenDraft;
+  VoidCallback? get onOpenDrafts => panel.onOpenDrafts;
+  ValueChanged<ProfileVideo> get onOpen => panel.onOpen;
+
+  @override
+  Widget build(BuildContext context) {
 
     Widget grid(int count, Widget Function(int) tile) => GridView.builder(
       shrinkWrap: true,

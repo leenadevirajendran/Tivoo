@@ -830,7 +830,7 @@ void showSeatSheet(
                           context,
                           userName: seat.name,
                           avatarAsset: seat.avatar,
-                          userId: 'user_${seat.name.toLowerCase().replaceAll(' ', '_')}',
+                          userId: seat.userId,
                           roleBadge: seat.isHost ? '👑 Room Host' : '🎙️ Audio Speaker',
                         );
                       },

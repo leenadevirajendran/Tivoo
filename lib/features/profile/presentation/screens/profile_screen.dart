@@ -49,6 +49,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   UserProfileModel? _viewedProfile;
   List<VideoPost> _viewedVideos = const [];
 
+  /// Someone else's profile and posts are still loading.
+  late bool _loadingViewed = widget.streamer != null;
+
   @override
   void initState() {
     super.initState();
@@ -77,7 +80,11 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         : s.id;
     final profileCtrl = ref.read(profileControllerProvider.notifier);
     final fetched = await profileCtrl.fetchPublicProfile(identifier);
-    if (!mounted || fetched == null) return;
+    if (!mounted) return;
+    if (fetched == null) {
+      setState(() => _loadingViewed = false);
+      return;
+    }
 
     final resolvedId = fetched.id.isNotEmpty ? fetched.id : identifier;
     ref.read(followControllerProvider.notifier).seedRelationships([
@@ -106,6 +113,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       setState(() {
         _viewedProfile = fetched;
         _viewedVideos = videos;
+        _loadingViewed = false;
       });
     }
   }
@@ -506,13 +514,32 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     );
   }
 
+  /// Opens the tapped post full screen; swipe up/down for the rest of this profile's posts.
   void _openVideo(ProfileVideo video) {
     final post = video.post;
     if (post == null) return;
-    final myPosts = ref.read(postsControllerProvider).myPosts;
-    final idx = myPosts.indexOf(post);
-    if (myPosts.isEmpty || idx < 0) return;
-    VideoPostViewerScreen.open(context, myPosts, initialIndex: idx);
+    final list = widget.streamer != null
+        ? _viewedVideos
+        : ref.read(postsControllerProvider).myPosts;
+    final idx = list.indexWhere((p) => p.id == post.id);
+    if (idx < 0) {
+      VideoPostViewerScreen.open(context, [post]);
+      return;
+    }
+    VideoPostViewerScreen.open(context, list, initialIndex: idx);
+  }
+
+  /// Pull down to refresh.
+  Future<void> _refresh() async {
+    if (widget.streamer != null) {
+      await _loadViewedStreamerProfile();
+      return;
+    }
+    await Future.wait([
+      ref.read(profileControllerProvider.notifier).fetchMyProfile(),
+      ref.read(postsControllerProvider.notifier).refresh(silent: true),
+      _loadLocalDrafts(),
+    ]);
   }
 
   @override
@@ -625,8 +652,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               bottom: false,
               child: DefaultTextStyle.merge(
                 style: const TextStyle(fontFamily: 'Poppins'),
-                child: SingleChildScrollView(
-                  physics: const BouncingScrollPhysics(),
+                child: RefreshIndicator(
+                  color: LuxeColors.gold,
+                  backgroundColor: const Color(0xFF1A1438),
+                  onRefresh: _refresh,
+                  child: SingleChildScrollView(
+                  physics: const AlwaysScrollableScrollPhysics(
+                    parent: BouncingScrollPhysics(),
+                  ),
                   padding: EdgeInsets.fromLTRB(
                     14 * s,
                     8,
@@ -662,8 +695,11 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                 ? displayName
                                 : displayUsername,
                             avatarAsset: displayAvatar,
+                            isVerified: isViewingStreamer
+                                ? (_viewedProfile?.isVerified ?? streamer!.isVerified)
+                                : ownProfile.isVerified,
                             level: isViewingStreamer
-                                ? 0
+                                ? null
                                 : ref
                                       .watch(gifterLevelControllerProvider)
                                       .userStatus
@@ -819,6 +855,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                           ProfileContentPanel(
                             isViewingDrafts: _isViewingDrafts,
                             isPrivateLocked: isPrivateLocked,
+                            isLoading: isViewingStreamer && _loadingViewed,
                             videos: isViewingStreamer
                                 ? (isPrivateLocked
                                     ? const []
@@ -846,6 +883,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                       ),
                     ),
                   ),
+                ),
                 ),
               ),
             ),
