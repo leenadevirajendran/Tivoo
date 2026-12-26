@@ -307,30 +307,7 @@ class _RoomHeader extends StatelessWidget {
           ),
           const SizedBox(width: 6),
           if (pendingRequestsCount > 0 && onReviewRequests != null) ...[
-            GestureDetector(
-              onTap: onReviewRequests,
-              child: Container(
-                height: 30,
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFF9800).withValues(alpha: 0.18),
-                  borderRadius: BorderRadius.circular(15),
-                  border: Border.all(color: const Color(0xFFFF9800), width: 1.3),
-                  boxShadow: const [BoxShadow(color: Color(0x44FF9800), blurRadius: 6)],
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(Icons.notifications_active_rounded, color: Color(0xFFFFB74D), size: 14),
-                    const SizedBox(width: 4),
-                    Text(
-                      '$pendingRequestsCount',
-                      style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w800),
-                    ),
-                  ],
-                ),
-              ),
-            ),
+            _RequestsBell(count: pendingRequestsCount, onTap: onReviewRequests!),
             const SizedBox(width: 6),
           ],
           Semantics(
@@ -1503,4 +1480,109 @@ class _TicksPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+/// The host's seat-request bell: bounces and glows while people are waiting, with a
+/// red count badge, so new requests are hard to miss.
+class _RequestsBell extends StatefulWidget {
+  final int count;
+  final VoidCallback onTap;
+
+  const _RequestsBell({required this.count, required this.onTap});
+
+  @override
+  State<_RequestsBell> createState() => _RequestsBellState();
+}
+
+class _RequestsBellState extends State<_RequestsBell> with SingleTickerProviderStateMixin {
+  late final AnimationController _pulse =
+      AnimationController(vsync: this, duration: const Duration(milliseconds: 1100))..repeat(reverse: true);
+
+  @override
+  void didUpdateWidget(covariant _RequestsBell old) {
+    super.didUpdateWidget(old);
+    // A new request: give it an extra pop.
+    if (widget.count > old.count) {
+      _pulse.forward(from: 0).then((_) {
+        if (mounted) _pulse.repeat(reverse: true);
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _pulse.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final label = widget.count > 99 ? '99+' : '${widget.count}';
+    return Semantics(
+      button: true,
+      label: '${widget.count} seat requests',
+      child: GestureDetector(
+        onTap: widget.onTap,
+        child: AnimatedBuilder(
+          animation: _pulse,
+          builder: (context, child) {
+            final t = Curves.easeInOut.transform(_pulse.value);
+            return Transform.scale(
+              scale: 1.0 + 0.12 * t,
+              child: Transform.rotate(
+                angle: 0.14 * (t - 0.5),
+                child: Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: const LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [Color(0xFFFFD54F), Color(0xFFFF9800)],
+                    ),
+                    border: Border.all(color: Colors.white.withValues(alpha: 0.85), width: 1.4),
+                    boxShadow: [
+                      BoxShadow(
+                        color: const Color(0xFFFF9800).withValues(alpha: 0.45 + 0.4 * t),
+                        blurRadius: 8 + 10 * t,
+                        spreadRadius: 1 + 2 * t,
+                      ),
+                    ],
+                  ),
+                  child: child,
+                ),
+              ),
+            );
+          },
+          child: Stack(
+            clipBehavior: Clip.none,
+            alignment: Alignment.center,
+            children: [
+              const Icon(Icons.notifications_active_rounded, color: Color(0xFF2A1400), size: 21),
+              Positioned(
+                top: -6,
+                right: -7,
+                child: Container(
+                  constraints: const BoxConstraints(minWidth: 19),
+                  height: 19,
+                  padding: const EdgeInsets.symmetric(horizontal: 5),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFF2D55),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: Colors.white, width: 1.5),
+                  ),
+                  child: Text(
+                    label,
+                    style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w900, height: 1),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }

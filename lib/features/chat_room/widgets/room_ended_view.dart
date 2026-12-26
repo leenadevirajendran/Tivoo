@@ -126,10 +126,10 @@ class _RoomEndedViewState extends ConsumerState<RoomEndedView> with SingleTicker
                             childAspectRatio: 1.45,
                             children: [
                               _StatCard(
-                                icon: Icons.diamond_rounded,
+                                icon: Icons.star_rounded,
                                 color: LuxeColors.gold,
-                                value: _thousands(widget.summary!.totalGiftsDiamonds),
-                                label: 'Diamonds Received',
+                                value: _thousands(widget.summary!.totalGiftsStars),
+                                label: 'Stars Received',
                               ),
                               _StatCard(
                                 icon: Icons.access_time_filled_rounded,

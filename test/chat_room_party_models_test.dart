@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tivoo/features/chat_room/data/chat_room_data.dart';
 import 'package:tivoo/features/chat_room/data/party_models.dart';
+import 'package:tivoo/features/chat_room/widgets/room_dialogs.dart';
 import 'package:tivoo/features/chat_room/widgets/room_list_view.dart';
 
 Map<String, dynamic> _roomJson() => {
@@ -96,5 +97,43 @@ void main() {
     await tester.tap(find.text('Late night music'));
     await tester.pump();
     expect(joined?.id, 'room-1');
+  });
+
+  testWidgets('requests panel lists everyone, and close never rejects', (tester) async {
+    final rejected = <String>[];
+    final accepted = <String>[];
+    var closed = false;
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: JoinRequestsPanel(
+          requests: const [
+            JoinRequest(userId: 'a', name: 'arun', avatar: ''),
+            JoinRequest(userId: 'b', name: 'leenaraj', avatar: ''),
+            JoinRequest(userId: 'c', name: 'meera', avatar: ''),
+          ],
+          freeSeats: 5,
+          onAccept: (r) async => accepted.add(r.userId),
+          onReject: (r) async => rejected.add(r.userId),
+          onClose: () => closed = true,
+        ),
+      ),
+    ));
+    expect(find.text('Seat requests (3)'), findsOneWidget);
+    expect(find.text('arun'), findsOneWidget);
+    expect(find.text('leenaraj'), findsOneWidget);
+    expect(find.text('meera'), findsOneWidget);
+
+    // The first ✕ is the panel's close button; the rest are each row's Reject.
+    await tester.tap(find.byIcon(Icons.close_rounded).at(0));
+    await tester.pump();
+    expect(closed, isTrue);
+    expect(rejected, isEmpty);
+
+    await tester.tap(find.text('Accept').at(1));
+    await tester.pump();
+    expect(accepted, ['b']);
+    await tester.tap(find.byIcon(Icons.close_rounded).at(3));
+    await tester.pump();
+    expect(rejected, ['c']);
   });
 }

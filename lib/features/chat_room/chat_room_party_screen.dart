@@ -169,14 +169,37 @@ class _ChatRoomPartyScreenState extends ConsumerState<ChatRoomPartyScreen> {
   void _reviewRequests() {
     final room = _room;
     if (room == null || room.pendingRequests.isEmpty) return;
-    final request = room.pendingRequests.first;
-    showJoinRequestDialog(
-      context,
-      hostName: room.host.displayName,
-      request: JoinRequest.fromParty(request),
-      onAccept: () => _controller.approve(request.user.userId),
-      onReject: () => _controller.reject(request.user.userId),
-    );
+    var closing = false;
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        void close() {
+          // Only pop this panel, and only once (it may already be gone).
+          if (closing || ModalRoute.of(dialogContext)?.isCurrent != true) return;
+          closing = true;
+          Navigator.of(dialogContext).pop();
+        }
+
+        // Rebuilds as requests arrive, are cancelled or are handled.
+        return Consumer(
+          builder: (context, ref, _) {
+            final s = ref.watch(chatRoomControllerProvider);
+            final live = s.room;
+            if (live == null || s.ended || live.pendingRequests.isEmpty) {
+              // Nothing left to review: close by itself.
+              WidgetsBinding.instance.addPostFrameCallback((_) => close());
+            }
+            return JoinRequestsPanel(
+              requests: [for (final r in live?.pendingRequests ?? const <PartySeatRequest>[]) JoinRequest.fromParty(r)],
+              freeSeats: live == null ? 0 : live.seatCount - live.seats.length,
+              onAccept: (r) => _controller.approve(r.userId),
+              onReject: (r) => _controller.reject(r.userId),
+              onClose: close,
+            );
+          },
+        );
+      },
+    ).then((_) => closing = true);
   }
 
   void _removePerson(PartyUser user, {bool isSpeaker = false}) {

@@ -104,6 +104,9 @@ class LiveSummary {
   final int commentsCount;
   final int newFollowers;
   final int totalGiftsDiamonds;
+
+  /// Stars people spent on gifts in this room.
+  final int totalGiftsStars;
   final DateTime? startedAt;
   final DateTime? endedAt;
 
@@ -117,6 +120,7 @@ class LiveSummary {
     this.commentsCount = 0,
     this.newFollowers = 0,
     this.totalGiftsDiamonds = 0,
+    this.totalGiftsStars = 0,
     this.startedAt,
     this.endedAt,
   });
@@ -131,6 +135,7 @@ class LiveSummary {
         commentsCount: _int(json['commentsCount']),
         newFollowers: _int(json['newFollowers']),
         totalGiftsDiamonds: _int(json['totalGiftsDiamonds']),
+        totalGiftsStars: _int(json['totalGiftsStars']),
         startedAt: _date(json['startedAt']),
         endedAt: _date(json['endedAt']),
       );

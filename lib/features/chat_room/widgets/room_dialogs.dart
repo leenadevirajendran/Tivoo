@@ -315,127 +315,246 @@ void showRemovePersonDialog(
   );
 }
 
-/// Host sees a speaker request and can accept (fills the Invite seat) or reject it.
-void showJoinRequestDialog(
-  BuildContext context, {
-  required JoinRequest request,
-  required VoidCallback onAccept,
-  required VoidCallback onReject,
-  String? hostName,
-}) {
-  showDialog(
-    context: context,
-    barrierDismissible: false,
-    builder: (ctx) {
-      void close(VoidCallback action) {
-        Navigator.pop(ctx);
-        action();
-      }
+/// The host's list of everyone asking for a seat. Each row has its own Reject and
+/// Accept; the close (✕) button only hides the panel, the requests stay waiting.
+class JoinRequestsPanel extends StatefulWidget {
+  final List<JoinRequest> requests;
+  final int freeSeats;
+  final Future<void> Function(JoinRequest request) onAccept;
+  final Future<void> Function(JoinRequest request) onReject;
+  final VoidCallback onClose;
 
-      return Dialog(
-        backgroundColor: Colors.transparent,
-        insetPadding: const EdgeInsets.symmetric(horizontal: 24),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 400),
-          child: LuxePanel(
-            radius: 26,
-            borderColors: LuxeColors.goldToNeon,
-            glow: 22,
-            padding: const EdgeInsets.all(20),
+  const JoinRequestsPanel({
+    super.key,
+    required this.requests,
+    required this.freeSeats,
+    required this.onAccept,
+    required this.onReject,
+    required this.onClose,
+  });
+
+  @override
+  State<JoinRequestsPanel> createState() => _JoinRequestsPanelState();
+}
+
+class _JoinRequestsPanelState extends State<JoinRequestsPanel> {
+  final Set<String> _busy = {};
+
+  Future<void> _run(JoinRequest r, Future<void> Function(JoinRequest) action) async {
+    if (_busy.contains(r.userId)) return;
+    setState(() => _busy.add(r.userId));
+    try {
+      await action(r);
+    } finally {
+      if (mounted) setState(() => _busy.remove(r.userId));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final requests = widget.requests;
+    final full = widget.freeSeats <= 0;
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 40),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: 420,
+          maxHeight: MediaQuery.sizeOf(context).height * 0.7,
+        ),
+        child: LuxePanel(
+          radius: 26,
+          borderColors: LuxeColors.goldToNeon,
+          glow: 22,
+          padding: const EdgeInsets.fromLTRB(18, 18, 18, 14),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(7),
+                    decoration: BoxDecoration(shape: BoxShape.circle, color: LuxeColors.gold.withValues(alpha: 0.16)),
+                    child: const Icon(Icons.notifications_active_rounded, color: LuxeColors.gold, size: 18),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Seat requests (${requests.length})',
+                          style: const TextStyle(color: Colors.white, fontSize: 16.5, fontWeight: FontWeight.w900),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          full
+                              ? 'All seats are taken'
+                              : '${widget.freeSeats} seat${widget.freeSeats == 1 ? '' : 's'} free',
+                          style: TextStyle(
+                            color: full ? const Color(0xFFFF8A80) : LuxeColors.textMuted,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  _CloseButton(onTap: widget.onClose),
+                ],
+              ),
+              const SizedBox(height: 14),
+              if (requests.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 24),
+                  child: Text(
+                    'No one is waiting for a seat',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: LuxeColors.textMuted, fontSize: 13),
+                  ),
+                )
+              else
+                Flexible(
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: requests.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 10),
+                    itemBuilder: (context, i) {
+                      final r = requests[i];
+                      return _JoinRequestRow(
+                        request: r,
+                        busy: _busy.contains(r.userId),
+                        canAccept: !full,
+                        onAccept: () => _run(r, widget.onAccept),
+                        onReject: () => _run(r, widget.onReject),
+                      );
+                    },
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _JoinRequestRow extends StatelessWidget {
+  final JoinRequest request;
+  final bool busy;
+  final bool canAccept;
+  final VoidCallback onAccept;
+  final VoidCallback onReject;
+
+  const _JoinRequestRow({
+    required this.request,
+    required this.busy,
+    required this.canAccept,
+    required this.onAccept,
+    required this.onReject,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return LuxePanel(
+      radius: 16,
+      glow: 0,
+      padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
+      child: Row(
+        children: [
+          GoldRingAvatar(asset: request.avatar, radius: 20, ring: 2),
+          const SizedBox(width: 10),
+          Expanded(
             child: Column(
-              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
                   children: [
-                    Container(
-                      padding: const EdgeInsets.all(7),
-                      decoration: BoxDecoration(shape: BoxShape.circle, color: LuxeColors.gold.withValues(alpha: 0.16)),
-                      child: const Icon(Icons.notifications_active_rounded, color: LuxeColors.gold, size: 18),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
+                    Flexible(
                       child: Text(
-                        hostName != null ? 'Host Approval ($hostName)' : 'Join Request (1)',
-                        style: const TextStyle(color: Colors.white, fontSize: 16.5, fontWeight: FontWeight.w900),
+                        request.name,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.w800),
                       ),
                     ),
-                    _CloseButton(onTap: () => close(onReject)),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                LuxePanel(
-                  radius: 16,
-                  glow: 0,
-                  padding: const EdgeInsets.all(12),
-                  child: Row(
-                    children: [
-                      GoldRingAvatar(asset: request.avatar, radius: 22, ring: 2),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Flexible(
-                                  child: Text(
-                                    request.name,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 15.5,
-                                      fontWeight: FontWeight.w800,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 6),
-                                if (request.level.isNotEmpty) GoldTagPill(text: request.level, icon: '⭐', fontSize: 10),
-                              ],
-                            ),
-                            const SizedBox(height: 3),
-                            Text(
-                              request.name == 'You'
-                                  ? (hostName != null
-                                      ? 'wants to join $hostName\'s room as speaker'
-                                      : 'wants to join the room as speaker')
-                                  : 'wants to join your room as speaker',
-                              style: const TextStyle(color: LuxeColors.textMuted, fontSize: 12),
-                            ),
-                          ],
-                        ),
-                      ),
+                    if (request.level.isNotEmpty) ...[
+                      const SizedBox(width: 6),
+                      GoldTagPill(text: request.level, icon: '⭐', fontSize: 10),
                     ],
-                  ),
-                ),
-                const SizedBox(height: 20),
-                Row(
-                  children: [
-                    Expanded(
-                      child: ChatPillButton(
-                        label: 'Reject',
-                        style: ChatButtonStyle.ghost,
-                        height: 44,
-                        onTap: () => close(onReject),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: ChatPillButton(
-                        label: 'Accept & Join',
-                        icon: Icons.mic_rounded,
-                        height: 44,
-                        onTap: () => close(onAccept),
-                      ),
-                    ),
                   ],
+                ),
+                const SizedBox(height: 2),
+                const Text(
+                  'wants to speak',
+                  style: TextStyle(color: LuxeColors.textMuted, fontSize: 11.5),
                 ),
               ],
             ),
           ),
-        ),
-      );
-    },
-  );
+          const SizedBox(width: 6),
+          if (busy)
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 26),
+              child: SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(strokeWidth: 2.2, color: LuxeColors.gold),
+              ),
+            )
+          else ...[
+            Semantics(
+              button: true,
+              label: 'Reject ${request.name}',
+              child: GestureDetector(
+                onTap: onReject,
+                child: Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: Colors.white.withValues(alpha: 0.08),
+                    border: Border.all(color: const Color(0xFFFF5370), width: 1.2),
+                  ),
+                  child: const Icon(Icons.close_rounded, color: Color(0xFFFF5370), size: 19),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Opacity(
+              opacity: canAccept ? 1 : 0.4,
+              child: Semantics(
+                button: true,
+                label: 'Accept ${request.name}',
+                child: GestureDetector(
+                  onTap: canAccept ? onAccept : null,
+                  child: Container(
+                    height: 36,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(18),
+                      gradient: const LinearGradient(colors: [Color(0xFFFFE07A), Color(0xFFFFB300)]),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.mic_rounded, color: Color(0xFF1A1033), size: 16),
+                        SizedBox(width: 4),
+                        Text(
+                          'Accept',
+                          style: TextStyle(color: Color(0xFF1A1033), fontSize: 13, fontWeight: FontWeight.w900),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
 }
 
 /// Bottom sheet shown when user taps the "Requested" dock button while waiting for host approval.

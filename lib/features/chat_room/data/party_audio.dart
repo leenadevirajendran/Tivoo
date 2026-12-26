@@ -41,6 +41,23 @@ class PartyAudioSession {
           echoCancellation: true,
           noiseSuppression: true,
           autoGainControl: true,
+          // Cuts low rumble (fans, traffic, handling noise) below the voice range.
+          highPassFilter: true,
+          voiceIsolation: true,
+          typingNoiseDetection: true,
+        ),
+        defaultAudioPublishOptions: lk.AudioPublishOptions(
+          // Clear, full voice (the default is a lower speech bitrate), sent ahead of
+          // other traffic when the network is busy.
+          encoding: lk.AudioEncoding(
+            maxBitrate: 64000,
+            bitratePriority: lk.Priority.high,
+            networkPriority: lk.Priority.high,
+          ),
+          // Keep sending during short pauses so the start of each word isn't clipped.
+          dtx: false,
+          // Extra copies of each packet so small network losses don't cause gaps.
+          red: true,
         ),
       ),
     );
