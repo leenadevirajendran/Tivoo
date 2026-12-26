@@ -79,6 +79,8 @@ class _FindPeopleScreenState extends ConsumerState<FindPeopleScreen> {
               userAvatar: user.avatarUrl,
               status: parseFollowStatus(user.followStatus),
               followerCount: user.followersCountNum,
+              isCloseFriend: user.isCloseFriend,
+              isMuted: user.isMuted,
             ),
           )
           .toList();

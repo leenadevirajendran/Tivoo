@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../../core/widgets/tivoo_toast.dart';
 import '../widgets/reel_actions.dart';
+import '../widgets/reel_glass_action.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:video_player/video_player.dart';
 
@@ -149,6 +150,14 @@ class _PostPageState extends ConsumerState<_PostPage> {
     super.initState();
     _initController();
     ScreenAwake.liveOpen.addListener(_onLiveOpenChanged);
+    ReelVideoManager.instance.isMutedNotifier.addListener(_applyVolume);
+  }
+
+  /// Sound on/off is shared with the Explore reels.
+  void _applyVolume() {
+    if (_ready || _c.value.isInitialized) {
+      _c.setVolume(ReelVideoManager.instance.isMuted ? 0.0 : 1.0);
+    }
   }
 
   /// A live opened on top: pause this reel. Back from the live: play again if it's on screen.
@@ -170,6 +179,7 @@ class _PostPageState extends ConsumerState<_PostPage> {
         .then((_) {
           if (!mounted) return;
           _c.setLooping(true);
+          _applyVolume();
           if (widget.isActive && !ScreenAwake.liveOpen.value) {
             _c.play();
             _markView();
@@ -246,6 +256,7 @@ class _PostPageState extends ConsumerState<_PostPage> {
   @override
   void dispose() {
     ScreenAwake.liveOpen.removeListener(_onLiveOpenChanged);
+    ReelVideoManager.instance.isMutedNotifier.removeListener(_applyVolume);
     _c.removeListener(_onTick);
     _c.dispose();
     super.dispose();
@@ -344,6 +355,8 @@ class _PostPageState extends ConsumerState<_PostPage> {
     final mq = MediaQuery.of(context);
     final isSmall = mq.size.width < 360;
     final bottomInset = mq.padding.bottom + (isSmall ? 18 : 26);
+    final button = (mq.size.width * 0.12).clamp(40.0, 50.0);
+    final gap = (mq.size.height * 0.018).clamp(10.0, 16.0);
 
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
@@ -446,35 +459,59 @@ class _PostPageState extends ConsumerState<_PostPage> {
               ],
             ),
           ),
+          // Same buttons as the Explore reels, so every reel screen looks alike.
           Positioned(
-            right: 8,
+            right: 12,
             bottom: bottomInset,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                _SideButton(
-                  icon: _liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-                  color: _liked ? const Color(0xFFFF2D55) : Colors.white,
-                  label: '$_likes',
+                ReelGlassAction(
+                  size: button,
+                  count: '$_likes',
+                  highlighted: _liked,
+                  semantics: _liked ? 'Unlike' : 'Like',
                   onTap: _toggleLike,
+                  icon: _liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
                 ),
-                _SideButton(
-                  icon: Icons.mode_comment_outlined,
-                  label: commentsCount > 0 ? '$commentsCount' : 'Comment',
+                SizedBox(height: gap),
+                ReelGlassAction(
+                  size: button,
+                  count: '$commentsCount',
+                  semantics: 'Comments',
                   onTap: () => CommentsSheet.show(
                     context,
                     itemId: post.id,
                     allowComments: post.allowComments,
                     canModerateComments: widget.isMine,
                   ),
+                  icon: Icons.chat_bubble_outline_rounded,
                 ),
-                _SideButton(icon: Icons.send_outlined, label: 'Share', onTap: _share),
+                SizedBox(height: gap),
+                ReelGlassAction(
+                  size: button,
+                  semantics: 'Share',
+                  onTap: _share,
+                  icon: Icons.send_outlined,
+                  iconTurn: -0.4,
+                ),
+                SizedBox(height: gap),
+                ValueListenableBuilder<bool>(
+                  valueListenable: ReelVideoManager.instance.isMutedNotifier,
+                  builder: (context, muted, _) => ReelGlassAction(
+                    size: button,
+                    semantics: muted ? 'Unmute' : 'Mute',
+                    onTap: ReelVideoManager.instance.toggleMute,
+                    icon: muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
+                  ),
+                ),
+                SizedBox(height: gap),
                 // Delete lives behind ⋯ with a confirmation, so it can't be hit by accident.
-                _SideButton(
-                  icon: Icons.more_horiz_rounded,
-                  label: 'More',
+                ReelGlassAction(
+                  size: button,
                   semantics: 'More options',
                   onTap: _showOptions,
+                  icon: Icons.more_horiz_rounded,
                 ),
               ],
             ),
@@ -491,52 +528,6 @@ class _PostPageState extends ConsumerState<_PostPage> {
               ),
             ),
         ],
-      ),
-    );
-  }
-}
-
-class _SideButton extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final Color color;
-  final VoidCallback onTap;
-  final String? semantics;
-
-  const _SideButton({
-    required this.icon,
-    required this.label,
-    required this.onTap,
-    this.color = Colors.white,
-    this.semantics,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(top: 14),
-      child: Semantics(
-        button: true,
-        label: semantics ?? label,
-        excludeSemantics: true,
-        child: GestureDetector(
-          onTap: onTap,
-          child: Column(
-            children: [
-              Icon(
-                icon,
-                color: color,
-                size: 30,
-                shadows: const [Shadow(color: Colors.black54, blurRadius: 6)],
-              ),
-              const SizedBox(height: 2),
-              Text(
-                label,
-                style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600),
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }

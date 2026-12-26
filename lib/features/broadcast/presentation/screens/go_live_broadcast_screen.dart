@@ -39,6 +39,7 @@ import '../../../pk_battle/live/pk_live_stage.dart';
 import '../../../pk_battle/live/pk_opponent_video.dart';
 import '../../../pk_battle/live/pk_start_sheet.dart';
 import '../../../profile/domain/models/user_profile_model.dart';
+import '../../../../core/services/live_keep_alive.dart';
 import '../../../../core/services/screen_awake.dart';
 
 enum _BroadcastStatus { requesting, denied, error, ready }
@@ -390,6 +391,9 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
         unawaited(_endLiveIfNeeded());
         return;
       }
+
+      // Keep the app running in the background (phone calls, switching apps).
+      unawaited(LiveKeepAlive.start());
 
       setState(() {
         _isLive = true;
@@ -775,6 +779,9 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
       unawaited(_media.pauseVideo());
     } else if (state == AppLifecycleState.resumed) {
       unawaited(_media.resumeVideo());
+      // Back from a call or another app: tell the server straight away that we're still live.
+      final roomId = _currentStreamId;
+      if (_isLive && roomId != null) unawaited(_sendLiveHeartbeat(roomId));
     }
   }
 
@@ -808,6 +815,7 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
   Future<void> _endLiveIfNeeded() async {
     _heartbeatTimer?.cancel();
     _heartbeatTimer = null;
+    unawaited(LiveKeepAlive.stop());
     final roomId = _currentStreamId;
     if (_hasEndedRoom || roomId == null || roomId.isEmpty) return;
     _hasEndedRoom = true;
@@ -831,6 +839,7 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
   @override
   void dispose() {
     ScreenAwake.release();
+    unawaited(LiveKeepAlive.stop());
     WidgetsBinding.instance.removeObserver(this);
     _heartbeatTimer?.cancel();
     _heartbeatTimer = null;

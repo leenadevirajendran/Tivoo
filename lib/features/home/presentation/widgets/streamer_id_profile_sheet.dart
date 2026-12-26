@@ -65,6 +65,8 @@ class _StreamerIdProfileSheetState extends ConsumerState<StreamerIdProfileSheet>
         userAvatar: profile.avatarUrl,
         status: parseFollowStatus(profile.followStatus),
         followerCount: profile.followersCountNum,
+        isCloseFriend: profile.isCloseFriend,
+        isMuted: profile.isMuted,
       ),
     ]);
     setState(() => _serverProfile = profile);

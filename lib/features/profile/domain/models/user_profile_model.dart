@@ -74,6 +74,10 @@ class UserProfileModel {
   final int liveStreamsCount;
   final String totalViews;
   final String followStatus;
+
+  /// Only about the person viewing: they put this account on Close Friends / muted it.
+  final bool isCloseFriend;
+  final bool isMuted;
   final DateTime? createdAt;
   final List<ProfileMediaPost> posts;
 
@@ -104,6 +108,8 @@ class UserProfileModel {
     required this.liveStreamsCount,
     required this.totalViews,
     this.followStatus = 'notFollowing',
+    this.isCloseFriend = false,
+    this.isMuted = false,
     this.createdAt,
     required this.posts,
   });
@@ -204,6 +210,8 @@ class UserProfileModel {
       liveStreamsCount: liveStreamsCount ?? this.liveStreamsCount,
       totalViews: totalViews ?? this.totalViews,
       followStatus: followStatus ?? this.followStatus,
+      isCloseFriend: isCloseFriend,
+      isMuted: isMuted,
       createdAt: createdAt,
       posts: posts ?? this.posts,
     );
@@ -264,6 +272,8 @@ class UserProfileModel {
       liveStreamsCount: (json['liveStreamsCount'] as num?)?.toInt() ?? 0,
       totalViews: json['totalViews']?.toString() ?? '0',
       followStatus: json['followStatus']?.toString() ?? 'notFollowing',
+      isCloseFriend: json['isCloseFriend'] == true,
+      isMuted: json['isMuted'] == true,
       createdAt: parseServerTime(json['createdAt']),
       posts: posts,
     );
@@ -296,6 +306,8 @@ class UserProfileModel {
     'liveStreamsCount': liveStreamsCount,
     'totalViews': totalViews,
     'followStatus': followStatus,
+    'isCloseFriend': isCloseFriend,
+    'isMuted': isMuted,
     'createdAt': createdAt?.toUtc().toIso8601String(),
   };
 }

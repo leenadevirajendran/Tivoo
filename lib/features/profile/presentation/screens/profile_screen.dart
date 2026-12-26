@@ -95,6 +95,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         userAvatar: fetched.avatarUrl,
         status: parseFollowStatus(fetched.followStatus),
         followerCount: fetched.followersCountNum,
+        isCloseFriend: fetched.isCloseFriend,
+        isMuted: fetched.isMuted,
       ),
     ]);
 

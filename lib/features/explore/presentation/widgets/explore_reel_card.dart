@@ -15,6 +15,7 @@ import '../controllers/comments_controller.dart';
 import '../controllers/posts_controller.dart';
 import 'comments_sheet.dart';
 import 'reel_actions.dart';
+import 'reel_glass_action.dart';
 
 /// One full-screen Explore video with the creator info and the action rail.
 class ExploreReelCard extends ConsumerStatefulWidget {
@@ -354,7 +355,7 @@ class _ExploreReelCardState extends ConsumerState<ExploreReelCard> with SingleTi
                     TweenSequenceItem(tween: Tween(begin: 1.0, end: 1.25), weight: 40),
                     TweenSequenceItem(tween: Tween(begin: 1.25, end: 1.0), weight: 60),
                   ]).animate(CurvedAnimation(parent: _likePop, curve: Curves.easeOut)),
-                  child: _GlassAction(
+                  child: ReelGlassAction(
                     size: button,
                     count: _format(_likes),
                     highlighted: _isLiked,
@@ -364,7 +365,7 @@ class _ExploreReelCardState extends ConsumerState<ExploreReelCard> with SingleTi
                   ),
                 ),
                 SizedBox(height: gap),
-                _GlassAction(
+                ReelGlassAction(
                   size: button,
                   count: _format(comments),
                   semantics: 'Comments',
@@ -377,7 +378,7 @@ class _ExploreReelCardState extends ConsumerState<ExploreReelCard> with SingleTi
                   icon: Icons.chat_bubble_outline_rounded,
                 ),
                 SizedBox(height: gap),
-                _GlassAction(
+                ReelGlassAction(
                   size: button,
                   semantics: 'Share',
                   onTap: _share,
@@ -387,7 +388,7 @@ class _ExploreReelCardState extends ConsumerState<ExploreReelCard> with SingleTi
                 SizedBox(height: gap),
                 ValueListenableBuilder<bool>(
                   valueListenable: ReelVideoManager.instance.isMutedNotifier,
-                  builder: (context, muted, _) => _GlassAction(
+                  builder: (context, muted, _) => ReelGlassAction(
                     size: button,
                     semantics: muted ? 'Unmute' : 'Mute',
                     onTap: ReelVideoManager.instance.toggleMute,
@@ -523,95 +524,6 @@ class _ExploreReelCardState extends ConsumerState<ExploreReelCard> with SingleTi
             imageUrl: _s.avatarUrl,
             fallbackText: _s.streamerName,
           ),
-        ),
-      ),
-    );
-  }
-}
-
-const _likeColor = AppColors.accentPink;
-
-/// Frosted-glass round button with an optional count under it; springs while pressed.
-class _GlassAction extends StatefulWidget {
-  final IconData icon;
-  final double size;
-  final String semantics;
-  final VoidCallback onTap;
-  final String? count;
-  final bool highlighted;
-  final double iconTurn;
-
-  const _GlassAction({
-    required this.icon,
-    required this.size,
-    required this.semantics,
-    required this.onTap,
-    this.count,
-    this.highlighted = false,
-    this.iconTurn = 0,
-  });
-
-  @override
-  State<_GlassAction> createState() => _GlassActionState();
-}
-
-class _GlassActionState extends State<_GlassAction> {
-  bool _pressed = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = widget.size;
-    final on = widget.highlighted;
-    Widget icon = Icon(widget.icon, color: on ? _likeColor : Colors.white, size: s * 0.5);
-    if (widget.iconTurn != 0) icon = Transform.rotate(angle: widget.iconTurn, child: icon);
-
-    return Semantics(
-      button: true,
-      label: widget.semantics,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTapDown: (_) => setState(() => _pressed = true),
-        onTapUp: (_) => setState(() => _pressed = false),
-        onTapCancel: () => setState(() => _pressed = false),
-        onTap: widget.onTap,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            AnimatedScale(
-              scale: _pressed ? 0.88 : 1,
-              duration: const Duration(milliseconds: 110),
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  boxShadow: [
-                    BoxShadow(
-                      color: on ? _likeColor.withValues(alpha: 0.35) : const Color(0x55000000),
-                      blurRadius: on ? 16 : 10,
-                    ),
-                  ],
-                ),
-                // Solid translucent fill instead of a blur: blurs cost a lot on older phones.
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 220),
-                  width: s,
-                  height: s,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: Colors.black.withValues(alpha: 0.38),
-                    border: Border.all(
-                      color: on ? _likeColor.withValues(alpha: 0.75) : AppColors.primaryYellow.withValues(alpha: 0.30),
-                      width: 1,
-                    ),
-                  ),
-                  child: Center(child: icon),
-                ),
-              ),
-            ),
-            if (widget.count != null) ...[
-              const SizedBox(height: 5),
-              Text(widget.count!, style: reelFont(12, FontWeight.w700, shadow: true)),
-            ],
-          ],
         ),
       ),
     );
