@@ -154,6 +154,26 @@ class LiveApi {
     await _post('/rooms/$roomId/viewers/$userId/remove');
   }
 
+  /// Host: stop a viewer commenting for [minutes] (5 or 60), or the rest of the live (null).
+  static Future<LiveMute> muteViewer(String roomId, String userId, {int? minutes}) async =>
+      LiveMute.fromJson(await _post('/rooms/$roomId/viewers/$userId/mute', {'minutes': minutes}));
+
+  /// Host: let a muted viewer comment again.
+  static Future<LiveMute> unmuteViewer(String roomId, String userId) async {
+    try {
+      final res = await TivooHttpClient.instance
+          .delete(_uri('/rooms/$roomId/viewers/$userId/mute'), headers: await _headers())
+          .timeout(_timeout);
+      return LiveMute.fromJson(_decode(res));
+    } on TimeoutException {
+      throw LiveApiException('The connection is slow. Please try again.');
+    } on LiveApiException {
+      rethrow;
+    } catch (_) {
+      throw LiveApiException('Could not reach Tivoo. Check your internet connection.');
+    }
+  }
+
   static Future<LiveSummary> summary(String roomId) async =>
       LiveSummary.fromJson(await _get('/rooms/$roomId/summary'));
 }

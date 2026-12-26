@@ -354,7 +354,10 @@ class InstagramFollowActionsSheet extends ConsumerWidget {
                 activeTrackColor: const Color(0xFF00E676),
                 activeThumbColor: Colors.white,
                 onChanged: (_) {
-                  ref.read(followControllerProvider.notifier).toggleCloseFriend(streamerId);
+                  ref.read(followControllerProvider.notifier).toggleCloseFriend(
+                        streamerId,
+                        onStatusNotify: (msg) => _notify(context, msg),
+                      );
                 },
               ),
             ),
@@ -375,11 +378,13 @@ class InstagramFollowActionsSheet extends ConsumerWidget {
                 ),
               ),
               title: const Text(
-                'Mute Notifications',
+                'Mute',
                 style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 14.5),
               ),
               subtitle: Text(
-                currentRel.isMuted ? 'Notifications are muted' : 'Mute lives, posts and stories',
+                currentRel.isMuted
+                    ? 'Their posts are hidden from your feed and lives won\'t alert you'
+                    : 'Hide their posts from your feed and stop live alerts',
                 style: const TextStyle(color: Colors.white54, fontSize: 11.5),
               ),
               trailing: Switch.adaptive(
@@ -387,7 +392,10 @@ class InstagramFollowActionsSheet extends ConsumerWidget {
                 activeTrackColor: Colors.orangeAccent,
                 activeThumbColor: Colors.white,
                 onChanged: (_) {
-                  ref.read(followControllerProvider.notifier).toggleMute(streamerId);
+                  ref.read(followControllerProvider.notifier).toggleMute(
+                        streamerId,
+                        onStatusNotify: (msg) => _notify(context, msg),
+                      );
                 },
               ),
             ),
@@ -442,4 +450,11 @@ class InstagramFollowActionsSheet extends ConsumerWidget {
       ),
     );
   }
+}
+
+void _notify(BuildContext context, String message) {
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  messenger
+    ?..clearSnackBars()
+    ..showSnackBar(SnackBar(content: Text(message), duration: const Duration(milliseconds: 1600)));
 }

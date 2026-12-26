@@ -430,22 +430,112 @@ class FollowController extends StateNotifier<Map<String, FollowRelationship>> {
     }
   }
 
-  /// Toggles close friends status.
-  void toggleCloseFriend(String userId) {
+  /// Adds or removes someone you follow from Close Friends (saved on the server).
+  Future<bool> toggleCloseFriend(
+    String userId, {
+    void Function(String message)? onStatusNotify,
+  }) {
     final current = state[userId] ?? getRelationship(userId);
-    state = {
-      ...state,
-      userId: current.copyWith(isCloseFriend: !current.isCloseFriend),
-    };
+    final enabled = !current.isCloseFriend;
+    return _setFlag(
+      userId,
+      path: 'close-friend',
+      enabled: enabled,
+      optimistic: current.copyWith(isCloseFriend: enabled),
+      previous: current,
+      onStatusNotify: onStatusNotify,
+      doneMessage: enabled
+          ? 'Added ${current.displayName} to Close Friends'
+          : 'Removed ${current.displayName} from Close Friends',
+    );
   }
 
-  /// Toggles notifications / mute.
-  void toggleMute(String userId) {
+  /// Mutes or unmutes someone you follow (saved on the server): their posts leave your
+  /// feeds and you aren't alerted when they go live.
+  Future<bool> toggleMute(
+    String userId, {
+    void Function(String message)? onStatusNotify,
+  }) async {
     final current = state[userId] ?? getRelationship(userId);
-    state = {
-      ...state,
-      userId: current.copyWith(isMuted: !current.isMuted),
-    };
+    final enabled = !current.isMuted;
+    final ok = await _setFlag(
+      userId,
+      path: 'mute',
+      enabled: enabled,
+      optimistic: current.copyWith(isMuted: enabled),
+      previous: current,
+      onStatusNotify: onStatusNotify,
+      doneMessage: enabled ? 'Muted ${current.displayName}' : 'Unmuted ${current.displayName}',
+    );
+    if (ok && enabled && _ref != null && _ref.exists(postsControllerProvider)) {
+      _ref.read(postsControllerProvider.notifier).hideAuthor(userId);
+    }
+    return ok;
+  }
+
+  Future<bool> _setFlag(
+    String userId, {
+    required String path,
+    required bool enabled,
+    required FollowRelationship optimistic,
+    required FollowRelationship previous,
+    required String doneMessage,
+    void Function(String message)? onStatusNotify,
+  }) async {
+    state = {...state, userId: optimistic};
+    try {
+      final token = await _getToken();
+      if (token == null || token.isEmpty) {
+        state = {...state, userId: previous};
+        onStatusNotify?.call('Please log in first.');
+        return false;
+      }
+      final res = await _httpClient
+          .put(
+            Uri.parse('${ApiConfig.baseUrl}/api/follows/$userId/$path'),
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer $token',
+            },
+            body: jsonEncode({'enabled': enabled}),
+          )
+          .timeout(const Duration(seconds: 15));
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        if (data is Map<String, dynamic>) {
+          state = {...state, userId: FollowRelationship.fromJson(data)};
+        }
+        onStatusNotify?.call(doneMessage);
+        return true;
+      }
+      state = {...state, userId: previous};
+      onStatusNotify?.call(_extractError(res, 'Could not save that change.'));
+      return false;
+    } catch (e) {
+      state = {...state, userId: previous};
+      onStatusNotify?.call(_formatNetworkError(e));
+      return false;
+    }
+  }
+
+  /// Your Close Friends list from the server.
+  Future<List<FollowRelationship>> fetchCloseFriends() async {
+    final token = await _getToken();
+    if (token == null || token.isEmpty) return const [];
+    final res = await _httpClient
+        .get(
+          Uri.parse('${ApiConfig.baseUrl}/api/follows/close-friends'),
+          headers: {'Authorization': 'Bearer $token'},
+        )
+        .timeout(const Duration(seconds: 15));
+    if (res.statusCode != 200) {
+      throw Exception(_extractError(res, 'Could not load Close Friends.'));
+    }
+    final data = jsonDecode(res.body);
+    final items = (data is Map<String, dynamic> ? data['items'] as List? : null) ?? const [];
+    final list = items.whereType<Map<String, dynamic>>().map(FollowRelationship.fromJson).toList();
+    seedRelationships(list);
+    return list;
   }
 }
 

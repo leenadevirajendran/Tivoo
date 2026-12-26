@@ -372,6 +372,26 @@ class LiveStreamController extends StateNotifier<LiveStreamState> {
         }
         break;
 
+      case 'viewer_muted':
+        // Only the muted viewer is told; the server refuses their comments meanwhile.
+        if (data is Map<String, dynamic>) {
+          final mute = LiveMute.fromJson(data);
+          final me = _ref?.read(authControllerProvider).currentUser?.id;
+          if (me != null && mute.userId == me) {
+            if (!mute.isMuted) {
+              _notify('The host unmuted you — you can comment again');
+            } else if (mute.mutedUntil == null) {
+              _notify('🔇 The host muted you for the rest of this LIVE');
+            } else {
+              final minutes = mute.mutedUntil!.difference(DateTime.now()).inMinutes + 1;
+              _notify(minutes >= 60
+                  ? '🔇 The host muted you for 1 hour'
+                  : '🔇 The host muted you for $minutes minute${minutes == 1 ? '' : 's'}');
+            }
+          }
+        }
+        break;
+
       case 'error':
         if (data is Map<String, dynamic>) {
           final message = data['message']?.toString();

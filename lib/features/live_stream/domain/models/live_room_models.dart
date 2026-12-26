@@ -56,6 +56,12 @@ class LiveViewer {
   final bool isVerified;
   final DateTime? joinedAt;
 
+  /// Muted in this live's chat (only filled in for the host).
+  final bool isMuted;
+
+  /// When the mute runs out; null while [isMuted] = the rest of the live.
+  final DateTime? mutedUntil;
+
   const LiveViewer({
     required this.userId,
     required this.name,
@@ -63,7 +69,11 @@ class LiveViewer {
     this.avatarUrl = '',
     this.isVerified = false,
     this.joinedAt,
+    this.isMuted = false,
+    this.mutedUntil,
   });
+
+  String get displayName => username.isNotEmpty ? username : (name.isNotEmpty ? name : 'Viewer');
 
   factory LiveViewer.fromJson(Map<String, dynamic> json) => LiveViewer(
         userId: json['userId']?.toString() ?? '',
@@ -72,6 +82,25 @@ class LiveViewer {
         avatarUrl: ApiConfig.resolveMediaUrl(json['avatarUrl']?.toString()),
         isVerified: json['isVerified'] == true,
         joinedAt: _date(json['joinedAt']),
+        isMuted: json['isMuted'] == true,
+        mutedUntil: _date(json['mutedUntil']),
+      );
+}
+
+/// A viewer's chat mute in one live (`LiveMuteResponse`, also the `viewer_muted` event).
+class LiveMute {
+  final String roomId;
+  final String userId;
+  final bool isMuted;
+  final DateTime? mutedUntil;
+
+  const LiveMute({required this.roomId, required this.userId, required this.isMuted, this.mutedUntil});
+
+  factory LiveMute.fromJson(Map<String, dynamic> json) => LiveMute(
+        roomId: json['roomId']?.toString() ?? '',
+        userId: json['userId']?.toString() ?? '',
+        isMuted: json['isMuted'] == true,
+        mutedUntil: _date(json['mutedUntil']),
       );
 }
 

@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../../../../core/widgets/custom_avatar.dart';
+import '../../data/live_api.dart';
+import '../../domain/models/live_room_models.dart';
 import 'live_stream_viewers_sheet.dart';
 
 /// Creator "More Options" bottom sheet with an interactive icon grid
@@ -258,7 +261,8 @@ class CreatorMoreOptionsSheet extends StatelessWidget {
                   glowColor: const Color(0x55FF2D55),
                   onTap: () {
                     Navigator.of(context).pop();
-                    _showMuteUserDialog(context);
+                    final id = roomId;
+                    if (id != null) _showMuteUserDialog(context, id);
                   },
                 ),
               ],
@@ -297,12 +301,12 @@ class CreatorMoreOptionsSheet extends StatelessWidget {
   // ---------------------------------------------------------------------------
   // 5. Mute User Sub-sheet
   // ---------------------------------------------------------------------------
-  static void _showMuteUserDialog(BuildContext context) {
+  static void _showMuteUserDialog(BuildContext context, String roomId) {
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => const _MuteUserSheet(),
+      builder: (_) => _MuteUserSheet(roomId: roomId),
     );
   }
 }
@@ -669,24 +673,165 @@ class _LiveQualitySheetState extends State<_LiveQualitySheet> {
 // SUB-SHEET: Mute User
 // =============================================================================
 class _MuteUserSheet extends StatefulWidget {
-  const _MuteUserSheet();
+  final String roomId;
+  const _MuteUserSheet({required this.roomId});
 
   @override
   State<_MuteUserSheet> createState() => _MuteUserSheetState();
 }
 
+/// The people watching right now (from the server). Pick one and a duration; muted
+/// people can still watch but can't comment until it runs out.
 class _MuteUserSheetState extends State<_MuteUserSheet> {
-  String _selectedUser = '@Karthik_07';
-  String _duration = '5 Minutes';
+  static const _durations = <(String, int?)>[('5 Minutes', 5), ('1 Hour', 60), ('Entire LIVE', null)];
 
-  final List<String> _viewers = ['@Karthik_07', '@Queen_Anu', '@Priya_Love', '@Rohan_99', '@Guest_412'];
-  final List<String> _durations = ['5 Minutes', '1 Hour', 'Entire LIVE'];
+  List<LiveViewer>? _viewers;
+  String? _error;
+  String? _selectedId;
+  int _durationIndex = 0;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final list = await LiveApi.viewers(widget.roomId);
+      if (!mounted) return;
+      setState(() {
+        _viewers = list.viewers;
+        _error = null;
+        if (_selectedId != null && !list.viewers.any((v) => v.userId == _selectedId)) _selectedId = null;
+      });
+    } on LiveApiException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    }
+  }
+
+  LiveViewer? get _selected {
+    for (final v in _viewers ?? const <LiveViewer>[]) {
+      if (v.userId == _selectedId) return v;
+    }
+    return null;
+  }
+
+  static String _mutedLabel(LiveViewer v) {
+    final until = v.mutedUntil;
+    if (until == null) return 'Muted for this LIVE';
+    final left = until.difference(DateTime.now()).inMinutes + 1;
+    return left >= 60 ? 'Muted · about 1 hr' : 'Muted · $left min';
+  }
+
+  void _toast(String text) {
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      SnackBar(content: Text(text), behavior: SnackBarBehavior.floating, duration: const Duration(seconds: 2)),
+    );
+  }
+
+  Future<void> _apply() async {
+    final viewer = _selected;
+    if (viewer == null || _busy) return;
+    setState(() => _busy = true);
+    try {
+      if (viewer.isMuted) {
+        await LiveApi.unmuteViewer(widget.roomId, viewer.userId);
+        _toast('${viewer.displayName} can comment again');
+      } else {
+        final (label, minutes) = _durations[_durationIndex];
+        await LiveApi.muteViewer(widget.roomId, viewer.userId, minutes: minutes);
+        _toast('${viewer.displayName} is muted for ${label.toLowerCase()} 🔇');
+      }
+      await _load();
+    } on LiveApiException catch (e) {
+      _toast(e.message);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final bottomInset = MediaQuery.paddingOf(context).bottom;
+    final viewers = _viewers;
+    final selected = _selected;
+
+    Widget body;
+    if (_error != null) {
+      body = Padding(
+        padding: const EdgeInsets.symmetric(vertical: 24),
+        child: Center(child: Text(_error!, style: const TextStyle(color: Colors.white60, fontSize: 13))),
+      );
+    } else if (viewers == null) {
+      body = const Padding(
+        padding: EdgeInsets.symmetric(vertical: 28),
+        child: Center(child: CircularProgressIndicator(color: Color(0xFFFF2D55), strokeWidth: 2.5)),
+      );
+    } else if (viewers.isEmpty) {
+      body = const Padding(
+        padding: EdgeInsets.symmetric(vertical: 28),
+        child: Center(
+          child: Text('No one is watching right now', style: TextStyle(color: Colors.white60, fontSize: 13)),
+        ),
+      );
+    } else {
+      body = Flexible(
+        child: ListView.separated(
+          shrinkWrap: true,
+          itemCount: viewers.length,
+          separatorBuilder: (_, _) => const SizedBox(height: 6),
+          itemBuilder: (context, i) {
+            final v = viewers[i];
+            final isSel = v.userId == _selectedId;
+            return Material(
+              color: isSel ? const Color(0x33FF2D55) : const Color(0xFF1E2235),
+              borderRadius: BorderRadius.circular(14),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(14),
+                onTap: () => setState(() => _selectedId = v.userId),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  child: Row(
+                    children: [
+                      CustomAvatar(radius: 18, imageUrl: v.avatarUrl, fallbackText: v.displayName),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '@${v.displayName}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w700),
+                            ),
+                            if (v.isMuted)
+                              Text(
+                                _mutedLabel(v),
+                                style: const TextStyle(color: Color(0xFFFF8A65), fontSize: 11.5, fontWeight: FontWeight.w600),
+                              ),
+                          ],
+                        ),
+                      ),
+                      Icon(
+                        isSel ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
+                        color: isSel ? const Color(0xFFFF2D55) : Colors.white38,
+                        size: 20,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      );
+    }
 
     return Container(
+      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.8),
       decoration: const BoxDecoration(
         color: Color(0xFF141724),
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
@@ -707,11 +852,17 @@ class _MuteUserSheetState extends State<_MuteUserSheet> {
               ),
             ),
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text(
-                  'Mute User in Chat',
-                  style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800),
+                const Expanded(
+                  child: Text(
+                    'Mute User in Chat',
+                    style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800),
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Refresh',
+                  onPressed: _load,
+                  icon: const Icon(Icons.refresh_rounded, color: Colors.white70, size: 20),
                 ),
                 GestureDetector(
                   onTap: () => Navigator.of(context).pop(),
@@ -724,93 +875,81 @@ class _MuteUserSheetState extends State<_MuteUserSheet> {
                 ),
               ],
             ),
-            const SizedBox(height: 16),
-
+            const SizedBox(height: 4),
             const Text(
-              'Select User to Mute',
-              style: TextStyle(color: Colors.white70, fontSize: 13, fontWeight: FontWeight.bold),
+              'They can still watch, but can\'t comment until the mute ends.',
+              style: TextStyle(color: Colors.white54, fontSize: 12),
+            ),
+            const SizedBox(height: 14),
+            Text(
+              viewers == null ? 'Watching now' : 'Watching now (${viewers.length})',
+              style: const TextStyle(color: Colors.white70, fontSize: 13, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 8),
-
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              children: _viewers.map((user) {
-                final isSelected = _selectedUser == user;
-                return ChoiceChip(
-                  label: Text(user),
-                  selected: isSelected,
-                  selectedColor: const Color(0xFFFF2D55),
-                  backgroundColor: const Color(0xFF1E2235),
-                  labelStyle: TextStyle(
-                    color: isSelected ? Colors.white : Colors.white70,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 12,
-                  ),
-                  onSelected: (_) => setState(() => _selectedUser = user),
-                );
-              }).toList(),
-            ),
-            const SizedBox(height: 16),
-
-            const Text(
-              'Mute Duration',
-              style: TextStyle(color: Colors.white70, fontSize: 13, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 8),
-
-            Row(
-              children: _durations.map((dur) {
-                final isSelected = _duration == dur;
-                return Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
-                    child: ChoiceChip(
-                      label: Center(
-                        child: Text(
-                          dur,
-                          style: TextStyle(
-                            color: isSelected ? Colors.white : Colors.white70,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 11.5,
+            body,
+            if (selected != null && !selected.isMuted) ...[
+              const SizedBox(height: 16),
+              const Text(
+                'Mute Duration',
+                style: TextStyle(color: Colors.white70, fontSize: 13, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  for (var i = 0; i < _durations.length; i++)
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        child: ChoiceChip(
+                          label: Center(
+                            child: Text(
+                              _durations[i].$1,
+                              style: TextStyle(
+                                color: _durationIndex == i ? Colors.white : Colors.white70,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 11.5,
+                              ),
+                            ),
                           ),
+                          selected: _durationIndex == i,
+                          selectedColor: const Color(0xFFFF6D00),
+                          backgroundColor: const Color(0xFF1E2235),
+                          onSelected: (_) => setState(() => _durationIndex = i),
                         ),
                       ),
-                      selected: isSelected,
-                      selectedColor: const Color(0xFFFF6D00),
-                      backgroundColor: const Color(0xFF1E2235),
-                      onSelected: (_) => setState(() => _duration = dur),
                     ),
-                  ),
-                );
-              }).toList(),
-            ),
-            const SizedBox(height: 22),
-
+                ],
+              ),
+            ],
+            const SizedBox(height: 20),
             SizedBox(
               width: double.infinity,
               height: 46,
               child: ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFFFF2D55),
+                  backgroundColor: selected?.isMuted == true ? const Color(0xFF2E7D32) : const Color(0xFFFF2D55),
+                  disabledBackgroundColor: Colors.white12,
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(23)),
                 ),
-                icon: const Icon(Icons.volume_off_rounded, color: Colors.white, size: 18),
+                icon: _busy
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                      )
+                    : Icon(
+                        selected?.isMuted == true ? Icons.volume_up_rounded : Icons.volume_off_rounded,
+                        color: Colors.white,
+                        size: 18,
+                      ),
                 label: Text(
-                  'Mute $_selectedUser',
+                  selected == null
+                      ? 'Select someone to mute'
+                      : (selected.isMuted ? 'Unmute @${selected.displayName}' : 'Mute @${selected.displayName}'),
+                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w800),
                 ),
-                onPressed: () {
-                  Navigator.of(context).pop();
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text('$_selectedUser has been muted for $_duration 🔇'),
-                      backgroundColor: const Color(0xFF192233),
-                      behavior: SnackBarBehavior.floating,
-                      duration: const Duration(seconds: 2),
-                    ),
-                  );
-                },
+                onPressed: selected == null || _busy ? null : _apply,
               ),
             ),
           ],

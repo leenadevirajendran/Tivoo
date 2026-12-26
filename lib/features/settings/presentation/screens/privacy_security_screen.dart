@@ -4,7 +4,10 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/custom_avatar.dart';
 import '../../../../core/widgets/glow_icon_button.dart';
 import '../../../auth/presentation/controllers/auth_controller.dart';
+import '../../../profile/domain/models/follow_relationship.dart';
+import '../../../profile/presentation/controllers/follow_controller.dart';
 import '../../../profile/presentation/controllers/profile_controller.dart';
+import '../../../profile/presentation/open_user_profile.dart';
 import '../controllers/settings_controller.dart';
 import '../widgets/settings_tile.dart';
 
@@ -312,6 +315,13 @@ class _PrivacySecurityScreenState extends ConsumerState<PrivacySecurityScreen> {
                   onTap: _confirmLogoutOthers,
                 ),
                 SettingsTile(
+                  icon: Icons.stars_rounded,
+                  iconColor: const Color(0xFF00E676),
+                  title: 'Close Friends',
+                  subtitle: 'People you follow and keep close',
+                  onTap: () => _CloseFriendsSheet.show(context),
+                ),
+                SettingsTile(
                   icon: Icons.block_rounded,
                   iconColor: Colors.orangeAccent,
                   title: 'Blocked Accounts',
@@ -323,6 +333,192 @@ class _PrivacySecurityScreenState extends ConsumerState<PrivacySecurityScreen> {
               ],
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Your Close Friends list from the server; remove people here, add them from the
+/// Following menu on their profile.
+class _CloseFriendsSheet extends ConsumerStatefulWidget {
+  const _CloseFriendsSheet();
+
+  static Future<void> show(BuildContext context) => showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: AppColors.cardBackground,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+    ),
+    builder: (_) => const _CloseFriendsSheet(),
+  );
+
+  @override
+  ConsumerState<_CloseFriendsSheet> createState() => _CloseFriendsSheetState();
+}
+
+class _CloseFriendsSheetState extends ConsumerState<_CloseFriendsSheet> {
+  List<FollowRelationship>? _friends;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final list = await ref.read(followControllerProvider.notifier).fetchCloseFriends();
+      if (mounted) setState(() => _friends = list);
+    } catch (e) {
+      if (mounted) setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
+    }
+  }
+
+  Future<void> _remove(FollowRelationship friend) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final ok = await ref.read(followControllerProvider.notifier).toggleCloseFriend(
+          friend.userId,
+          onStatusNotify: (msg) => messenger.showSnackBar(SnackBar(content: Text(msg))),
+        );
+    if (ok && mounted) {
+      setState(() => _friends = _friends?.where((f) => f.userId != friend.userId).toList());
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final friends = _friends;
+    return SafeArea(
+      top: false,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.75),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.stars_rounded, color: Color(0xFF00E676)),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      friends == null ? 'Close Friends' : 'Close Friends (${friends.length})',
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close, color: AppColors.textSecondary),
+                    onPressed: () => Navigator.pop(context),
+                  ),
+                ],
+              ),
+              const Text(
+                'To add someone, open their profile, tap Following and turn on Close Friends.',
+                style: TextStyle(color: AppColors.textMuted, fontSize: 12.5, height: 1.4),
+              ),
+              const SizedBox(height: 14),
+              if (_error != null)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 24),
+                  child: Center(child: Text(_error!, style: const TextStyle(color: AppColors.textMuted))),
+                )
+              else if (friends == null)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 32),
+                  child: Center(child: CircularProgressIndicator(color: AppColors.primaryYellow)),
+                )
+              else if (friends.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 32),
+                  child: Center(
+                    child: Text('No one on your Close Friends list yet.', style: TextStyle(color: AppColors.textMuted)),
+                  ),
+                )
+              else
+                Flexible(
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: friends.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 10),
+                    itemBuilder: (context, i) {
+                      final f = friends[i];
+                      return Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: AppColors.surfaceColor,
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: () => openUserProfile(
+                                  context,
+                                  userId: f.userId,
+                                  name: f.userFullName,
+                                  username: f.userName,
+                                  avatarUrl: f.userAvatar,
+                                ),
+                                child: Row(
+                                  children: [
+                                    CustomAvatar(radius: 20, imageUrl: f.userAvatar, fallbackText: f.userName),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            f.userName,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              color: AppColors.textPrimary,
+                                              fontWeight: FontWeight.w600,
+                                              fontSize: 14,
+                                            ),
+                                          ),
+                                          if (f.userFullName.isNotEmpty)
+                                            Text(
+                                              f.userFullName,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
+                                            ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            OutlinedButton(
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: AppColors.primaryYellow,
+                                side: const BorderSide(color: AppColors.primaryYellow),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                              ),
+                              onPressed: () => _remove(f),
+                              child: const Text('Remove', style: TextStyle(fontSize: 12)),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );
