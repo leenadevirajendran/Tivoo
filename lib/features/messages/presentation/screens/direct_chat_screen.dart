@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:tivoo/features/profile/presentation/open_user_profile.dart';
 import '../../../../core/config/api_config.dart';
+import '../../../chat_room/chat_room_party_screen.dart';
 import '../../../../core/theme/luxe_theme.dart';
 import '../../../../core/widgets/custom_avatar.dart';
 import '../../../../core/widgets/tivoo_toast.dart';
@@ -522,6 +523,113 @@ class _DirectChatScreenState extends ConsumerState<DirectChatScreen> {
     }
   }
 
+  /// A chat room invite: who's hosting, the topic, and a Join button while it's open.
+  Widget _buildRoomInviteBubble(ChatMessage msg) {
+    final invite = msg.roomInvite;
+    final open = invite != null && invite.isOpen;
+    final time =
+        '${msg.timestamp.hour.toString().padLeft(2, '0')}:${msg.timestamp.minute.toString().padLeft(2, '0')}';
+    final card = Container(
+      width: 240,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(18),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [const Color(0xFF2A1458), LuxeColors.panelDeep.withValues(alpha: 0.95)],
+        ),
+        border: Border.all(color: const Color(0x66FFD600)),
+        boxShadow: const [BoxShadow(color: Color(0x33B455FF), blurRadius: 14, offset: Offset(0, 4))],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Row(
+            children: [
+              Icon(Icons.graphic_eq_rounded, color: Color(0xFFFFD600), size: 16),
+              SizedBox(width: 6),
+              Text('Chat room invite',
+                  style: TextStyle(color: Color(0xFFFFD600), fontSize: 11.5, fontWeight: FontWeight.w800)),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              CustomAvatar(radius: 18, imageUrl: invite?.hostAvatar),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      invite?.topic.isNotEmpty == true ? invite!.topic : 'Chat room',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.w800),
+                    ),
+                    if (invite != null && invite.hostName.isNotEmpty)
+                      Text('Hosted by ${invite.hostName}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: LuxeColors.textDim, fontSize: 12)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            height: 38,
+            child: open
+                ? ElevatedButton.icon(
+                    onPressed: () => _joinInvitedRoom(invite.roomId),
+                    icon: const Icon(Icons.login_rounded, size: 17),
+                    label: const Text('Join room', style: TextStyle(fontWeight: FontWeight.w800)),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFFFFD600),
+                      foregroundColor: const Color(0xFF161200),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                  )
+                : Container(
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.06),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Text('This room has ended',
+                        style: TextStyle(color: Colors.white60, fontSize: 12.5, fontWeight: FontWeight.w700)),
+                  ),
+          ),
+        ],
+      ),
+    );
+    return Align(
+      alignment: msg.isMe ? Alignment.centerRight : Alignment.centerLeft,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Column(
+          crossAxisAlignment: msg.isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            card,
+            const SizedBox(height: 4),
+            Text(time, style: const TextStyle(color: LuxeColors.textDim, fontSize: 10.5, fontWeight: FontWeight.w600)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _joinInvitedRoom(String roomId) {
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => ChatRoomPartyScreen(openRoomId: roomId)),
+    );
+  }
+
   Widget _buildReelBubble(ChatMessage msg) {
     final reel = msg.reel;
     final time =
@@ -793,6 +901,7 @@ class _DirectChatScreenState extends ConsumerState<DirectChatScreen> {
     final isHeart = msg.type == MessageType.heart;
 
     if (msg.type == MessageType.reel) return _buildReelBubble(msg);
+    if (msg.type == MessageType.roomInvite) return _buildRoomInviteBubble(msg);
 
     if (isHeart) {
       return Align(

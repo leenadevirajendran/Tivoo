@@ -316,10 +316,18 @@ class _PostPageState extends ConsumerState<_PostPage> {
     );
   }
 
-  void _openAuthor() {
+  /// While another screen is on top. Older Android phones draw this video as a native
+  /// surface above the app, so it leaves the screen or it would stay stuck on top.
+  bool _covered = false;
+
+  Future<void> _openAuthor() async {
     final post = widget.post;
-    if (_c.value.isPlaying) _c.pause();
-    openUserProfile(
+    if (_c.value.isPlaying) await _c.pause();
+    if (!mounted) return;
+    setState(() => _covered = true);
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted) return;
+    await openUserProfile(
       context,
       userId: post.authorId,
       name: post.authorName,
@@ -327,6 +335,9 @@ class _PostPageState extends ConsumerState<_PostPage> {
       avatarUrl: post.authorAvatar,
       isVerified: post.authorVerified,
     );
+    if (!mounted) return;
+    setState(() => _covered = false);
+    if (widget.isActive && !ScreenAwake.liveOpen.value) _c.play();
   }
 
   Future<void> _showOptions() async {
@@ -370,7 +381,7 @@ class _PostPageState extends ConsumerState<_PostPage> {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          if (_ready && widget.isActive) ...[
+          if (_ready && widget.isActive && !_covered) ...[
             FittedBox(
               fit: value.aspectRatio < 0.75 ? BoxFit.cover : BoxFit.contain,
               child: SizedBox(

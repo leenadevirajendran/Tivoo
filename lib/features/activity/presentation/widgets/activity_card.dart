@@ -214,6 +214,10 @@ class ActivityCard extends StatelessWidget {
         badgeIcon = Icons.group_add_rounded;
         badgeColor = const Color(0xFFFFC928);
         break;
+      case ActivityType.roomInvite:
+        badgeIcon = Icons.graphic_eq_rounded;
+        badgeColor = const Color(0xFFB455FF);
+        break;
       case ActivityType.liveNow:
         badgeIcon = Icons.podcasts_rounded;
         badgeColor = const Color(0xFFBA43F6);

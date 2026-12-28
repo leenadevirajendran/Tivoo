@@ -17,6 +17,43 @@ enum MessageType {
   image,
   heart,
   reel,
+  roomInvite,
+}
+
+/// A chat room invite in a direct message. [isOpen] turns false once the room ends.
+@immutable
+class RoomInvite {
+  final String roomId;
+  final String topic;
+  final String hostId;
+  final String hostName;
+  final String hostAvatar;
+  final bool isOpen;
+
+  const RoomInvite({
+    required this.roomId,
+    required this.topic,
+    this.hostId = '',
+    this.hostName = '',
+    this.hostAvatar = '',
+    this.isOpen = true,
+  });
+
+  static RoomInvite? fromJson(dynamic json, {String baseUrl = ''}) {
+    if (json is! Map) return null;
+    final id = json['roomId']?.toString() ?? '';
+    if (id.isEmpty) return null;
+    var avatar = json['hostAvatar']?.toString() ?? '';
+    if (avatar.startsWith('/')) avatar = '$baseUrl$avatar';
+    return RoomInvite(
+      roomId: id,
+      topic: json['topic']?.toString() ?? '',
+      hostId: json['hostId']?.toString() ?? '',
+      hostName: json['hostName']?.toString() ?? '',
+      hostAvatar: avatar,
+      isOpen: json['isOpen'] != false,
+    );
+  }
 }
 
 /// A reel shared in a direct message. Null on a reel message the viewer can't watch
@@ -82,6 +119,9 @@ class ChatMessage {
   /// Set on [MessageType.reel] messages the viewer may watch.
   final SharedReel? reel;
 
+  /// Set on [MessageType.roomInvite] messages.
+  final RoomInvite? roomInvite;
+
   const ChatMessage({
     required this.id,
     required this.conversationId,
@@ -95,6 +135,7 @@ class ChatMessage {
     this.type = MessageType.text,
     this.mediaPath,
     this.reel,
+    this.roomInvite,
   });
 
   ChatMessage copyWith({
@@ -110,6 +151,7 @@ class ChatMessage {
     MessageType? type,
     String? mediaPath,
     SharedReel? reel,
+    RoomInvite? roomInvite,
   }) {
     return ChatMessage(
       id: id ?? this.id,
@@ -124,6 +166,7 @@ class ChatMessage {
       type: type ?? this.type,
       mediaPath: mediaPath ?? this.mediaPath,
       reel: reel ?? this.reel,
+      roomInvite: roomInvite ?? this.roomInvite,
     );
   }
 }

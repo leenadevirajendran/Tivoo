@@ -38,7 +38,11 @@ class ChatRoomPartyScreen extends ConsumerStatefulWidget {
   final int initialStage;
   final VoidCallback? onBack;
 
-  const ChatRoomPartyScreen({super.key, this.initialStage = 1, this.onBack});
+  /// Join this room straight away (from an invite). Falls back to the room list if it
+  /// has ended or can't be joined.
+  final String? openRoomId;
+
+  const ChatRoomPartyScreen({super.key, this.initialStage = 1, this.onBack, this.openRoomId});
 
   @override
   ConsumerState<ChatRoomPartyScreen> createState() => _ChatRoomPartyScreenState();
@@ -64,6 +68,14 @@ class _ChatRoomPartyScreenState extends ConsumerState<ChatRoomPartyScreen> {
   void initState() {
     super.initState();
     ScreenAwake.acquire();
+    final roomId = widget.openRoomId?.trim() ?? '';
+    if (roomId.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (!mounted || ref.read(chatRoomControllerProvider).room?.id == roomId) return;
+        final ok = await _controller.open(roomId);
+        if (ok && mounted) setState(() => _selectedSeatIndex = 0);
+      });
+    }
   }
 
   @override
@@ -463,19 +475,16 @@ class _ChatRoomPartyScreenState extends ConsumerState<ChatRoomPartyScreen> {
   void _inviteFriends() {
     final room = _room;
     if (room == null) return;
-    final text = 'Join my chat room "${room.topic}" on Tivoo with ${room.host.displayName}! '
-        'Open Tivoo → Chat Room to join.';
+    final text = 'Join my chat room "${room.topic}" on Tivoo with ${room.host.displayName}!';
     final messages = ref.read(messagesControllerProvider.notifier);
     TivooShareSheet.show(
       context,
       title: 'Invite to Chat Room',
       subtitle: room.topic,
-      shareUrl: 'https://tivoo.app/chatroom/${room.id}',
+      shareUrl: 'https://tivoo.in/room/${room.id}',
       shareText: text,
-      onSendToUser: (userId) async {
-        await messages.sendMessage(peerId: userId, text: text);
-        return null;
-      },
+      // A real invite: a card with a Join button, and a notification that opens this room.
+      onSendToUser: (userId) => messages.sendRoomInvite(peerId: userId, roomId: room.id),
     );
   }
 

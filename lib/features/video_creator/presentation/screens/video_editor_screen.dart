@@ -759,11 +759,21 @@ class _VideoEditorScreenState extends State<VideoEditorScreen> {
     );
   }
 
-  void _onNext() {
-    _controller?.pause();
-    Navigator.of(context).push(
+  /// True while the next screen is open. On older Android phones the preview is a native
+  /// surface drawn above the app, so it must leave the screen or it stays stuck on top of
+  /// the Post screen.
+  bool _previewHidden = false;
+
+  Future<void> _onNext() async {
+    await _controller?.pause();
+    if (!mounted) return;
+    setState(() => _previewHidden = true);
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted) return;
+    await Navigator.of(context).push(
       MaterialPageRoute(builder: (_) => PostVideoScreen(creationState: _state)),
     );
+    if (mounted) setState(() => _previewHidden = false);
   }
 
   @override
@@ -849,7 +859,9 @@ class _VideoEditorScreenState extends State<VideoEditorScreen> {
                           child: Stack(
                             fit: StackFit.expand,
                             children: [
-                              if (isReady)
+                              if (isReady && _previewHidden)
+                                const ColoredBox(color: Colors.black)
+                              else if (isReady)
                                 ColorFiltered(
                                   colorFilter: filter ?? const ColorFilter.mode(Colors.transparent, BlendMode.multiply),
                                   child: FittedBox(

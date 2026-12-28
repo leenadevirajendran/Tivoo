@@ -1,3 +1,6 @@
+import 'package:tivoo/core/widgets/custom_avatar.dart';
+import 'package:tivoo/features/profile/domain/models/follow_relationship.dart';
+import 'package:tivoo/features/chat_room/chat_room_party_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -88,9 +91,9 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
     switch (item.type) {
       case ActivityType.followRequest:
         if (!mounted) return;
-        await Navigator.of(context).push(
-          MaterialPageRoute(builder: (_) => const FollowRequestsScreen()),
-        );
+        await Navigator.of(
+          context,
+        ).push(MaterialPageRoute(builder: (_) => const FollowRequestsScreen()));
         return;
 
       case ActivityType.follow:
@@ -105,9 +108,7 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
                 id: actorId,
                 userId: actorId,
                 streamerName: item.userName,
-                streamerBio: item.actorUsername != null
-                    ? '@${item.actorUsername}'
-                    : '',
+                streamerBio: item.actorUsername != null ? '@${item.actorUsername}' : '',
                 streamerAvatarUrl: item.userAvatarUrl,
                 viewersCount: '0',
                 diamondsCount: '0',
@@ -127,9 +128,7 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
       case ActivityType.mention:
         final videoId = item.videoId?.trim() ?? '';
         if (videoId.isNotEmpty) {
-          final video = await ref
-              .read(profileControllerProvider.notifier)
-              .fetchVideoById(videoId);
+          final video = await ref.read(profileControllerProvider.notifier).fetchVideoById(videoId);
           if (!mounted) return;
           if (video != null) {
             await VideoPostViewerScreen.open(context, [video]);
@@ -157,6 +156,14 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
         }
         return;
 
+      case ActivityType.roomInvite:
+        final roomId = item.roomId?.trim() ?? '';
+        if (roomId.isEmpty || !mounted) return;
+        await Navigator.of(
+          context,
+        ).push(MaterialPageRoute(builder: (_) => ChatRoomPartyScreen(openRoomId: roomId)));
+        return;
+
       case ActivityType.liveNow:
       case ActivityType.wentLive:
         final liveItems = allActivities.where((i) => i.isLive).toList();
@@ -165,10 +172,7 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
         if (!mounted || streams.isEmpty) return;
         await Navigator.of(context).push(
           MaterialPageRoute(
-            builder: (_) => LiveStreamScreen(
-              streams: streams,
-              initialIndex: liveIndex,
-            ),
+            builder: (_) => LiveStreamScreen(streams: streams, initialIndex: liveIndex),
           ),
         );
         return;
@@ -195,6 +199,39 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
     }
   }
 
+  Widget _buildActivityRow(
+    ActivityItemModel item,
+    List<ActivityItemModel> allActivities,
+    Map<String, FollowRelationship> followMap,
+  ) {
+    final actorId = item.actorId ?? '';
+    final rel = actorId.isNotEmpty ? followMap[actorId] : null;
+    final displayItem = item.copyWith(isFollowing: rel?.isFollowingOrMutual ?? item.isFollowing);
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: ActivityCard(
+        activity: displayItem,
+        onFollowBackTap: actorId.isEmpty
+            ? null
+            : () {
+                final followCtrl = ref.read(followControllerProvider.notifier);
+                if (displayItem.isFollowing) {
+                  followCtrl.unfollow(actorId, onStatusNotify: _toast);
+                } else {
+                  followCtrl.sendFollowRequest(
+                    actorId,
+                    targetName: item.userName,
+                    targetAvatar: item.userAvatarUrl ?? '',
+                    onStatusNotify: _toast,
+                  );
+                }
+              },
+        onTap: () => _onNotificationTap(item, allActivities),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     ref.listen<int>(bottomNavIndexProvider, (prev, next) {
@@ -207,6 +244,19 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
     final followRequestsCount = ref.watch(pendingFollowRequestsCountProvider);
     final followMap = ref.watch(followControllerProvider);
     final allActivities = state.filteredActivities;
+    // Headings (Today, Yesterday, ...) between the notifications, like Instagram.
+    final now = DateTime.now();
+    final rows = <Object>[];
+    String? lastSection;
+    for (final item in allActivities) {
+      final section = activitySection(item.createdAt, now);
+      if (section != lastSection) {
+        rows.add(section);
+        lastSection = section;
+      }
+      rows.add(item);
+    }
+    final requests = ref.watch(followRequestsProvider).requests;
 
     return Scaffold(
       backgroundColor: const Color(0xFF0C0B14),
@@ -219,17 +269,11 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
               color: const Color(0xFFFFD600),
               backgroundColor: const Color(0xFF16152B),
               onRefresh: () async {
-                await ref
-                    .read(activityControllerProvider.notifier)
-                    .fetchNotifications();
-                await ref
-                    .read(followRequestsProvider.notifier)
-                    .fetchRequests(silent: true);
+                await ref.read(activityControllerProvider.notifier).fetchNotifications();
+                await ref.read(followRequestsProvider.notifier).fetchRequests(silent: true);
               },
               child: CustomScrollView(
-                physics: const AlwaysScrollableScrollPhysics(
-                  parent: BouncingScrollPhysics(),
-                ),
+                physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
                 slivers: [
                   const SliverToBoxAdapter(child: ActivityHeader()),
 
@@ -237,89 +281,12 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
 
                   if (followRequestsCount > 0)
                     SliverToBoxAdapter(
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                        child: InkWell(
-                          onTap: () {
-                            Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (_) => const FollowRequestsScreen(),
-                              ),
-                            );
-                          },
-                          borderRadius: BorderRadius.circular(14),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 12,
-                            ),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF171333),
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(
-                                color: const Color(0xFFFFD600)
-                                    .withValues(alpha: 0.45),
-                              ),
-                            ),
-                            child: Row(
-                              children: [
-                                const Icon(
-                                  Icons.person_add_alt_1_rounded,
-                                  color: Color(0xFFFFD600),
-                                  size: 22,
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      const Text(
-                                        'Follow requests',
-                                        style: TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 14,
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                      ),
-                                      Text(
-                                        '$followRequestsCount pending ${followRequestsCount == 1 ? 'request' : 'requests'}',
-                                        style: const TextStyle(
-                                          color: Colors.white60,
-                                          fontSize: 12,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 2,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFFFFD600),
-                                    borderRadius: BorderRadius.circular(999),
-                                  ),
-                                  child: Text(
-                                    '$followRequestsCount',
-                                    style: const TextStyle(
-                                      color: Colors.black,
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w800,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 4),
-                                const Icon(
-                                  Icons.chevron_right_rounded,
-                                  color: Colors.white70,
-                                  size: 20,
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
+                      child: _FollowRequestsRow(
+                        requests: requests,
+                        count: followRequestsCount,
+                        onTap: () => Navigator.of(
+                          context,
+                        ).push(MaterialPageRoute(builder: (_) => const FollowRequestsScreen())),
                       ),
                     ),
 
@@ -327,11 +294,7 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
                     const SliverToBoxAdapter(
                       child: Padding(
                         padding: EdgeInsets.only(top: 64),
-                        child: Center(
-                          child: CircularProgressIndicator(
-                            color: Color(0xFFFFD600),
-                          ),
-                        ),
+                        child: Center(child: CircularProgressIndicator(color: Color(0xFFFFD600))),
                       ),
                     )
                   else if (state.errorMessage != null && allActivities.isEmpty)
@@ -340,19 +303,12 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
                         padding: const EdgeInsets.fromLTRB(24, 60, 24, 0),
                         child: Column(
                           children: [
-                            const Icon(
-                              Icons.cloud_off_rounded,
-                              color: Color(0xFFFFD600),
-                              size: 42,
-                            ),
+                            const Icon(Icons.cloud_off_rounded, color: Color(0xFFFFD600), size: 42),
                             const SizedBox(height: 12),
                             Text(
                               state.errorMessage!,
                               textAlign: TextAlign.center,
-                              style: const TextStyle(
-                                color: Colors.white70,
-                                fontSize: 14,
-                              ),
+                              style: const TextStyle(color: Colors.white70, fontSize: 14),
                             ),
                             const SizedBox(height: 14),
                             ElevatedButton(
@@ -405,10 +361,7 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
                               const SizedBox(height: 8),
                               const Text(
                                 'Follows, likes, comments, and gifts will appear here.',
-                                style: TextStyle(
-                                  color: Colors.white54,
-                                  fontSize: 13,
-                                ),
+                                style: TextStyle(color: Colors.white54, fontSize: 13),
                               ),
                             ],
                           ),
@@ -419,67 +372,161 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
                     SliverPadding(
                       padding: EdgeInsets.symmetric(
                         horizontal: context.isTablet
-                            ? ((context.screenWidth - 600) / 2)
-                                .clamp(16.0, 200.0)
+                            ? ((context.screenWidth - 600) / 2).clamp(16.0, 200.0)
                             : 16.0,
                       ),
                       sliver: SliverList(
-                        delegate: SliverChildBuilderDelegate(
-                          (context, index) {
-                            final item = allActivities[index];
-                            final actorId = item.actorId ?? '';
-                            final rel =
-                                actorId.isNotEmpty ? followMap[actorId] : null;
-                            final displayItem = item.copyWith(
-                              isFollowing:
-                                  rel?.isFollowingOrMutual ?? item.isFollowing,
-                            );
-
-                            return Padding(
-                              padding: const EdgeInsets.only(bottom: 12),
-                              child: ActivityCard(
-                                activity: displayItem,
-                                onFollowBackTap: actorId.isEmpty
-                                    ? null
-                                    : () {
-                                        final followCtrl = ref.read(
-                                          followControllerProvider.notifier,
-                                        );
-                                        if (displayItem.isFollowing) {
-                                          followCtrl.unfollow(
-                                            actorId,
-                                            onStatusNotify: _toast,
-                                          );
-                                        } else {
-                                          followCtrl.sendFollowRequest(
-                                            actorId,
-                                            targetName: item.userName,
-                                            targetAvatar:
-                                                item.userAvatarUrl ?? '',
-                                            onStatusNotify: _toast,
-                                          );
-                                        }
-                                      },
-                                onTap: () =>
-                                    _onNotificationTap(item, allActivities),
-                              ),
-                            );
-                          },
-                          childCount: allActivities.length,
-                        ),
+                        delegate: SliverChildBuilderDelegate((context, index) {
+                          final row = rows[index];
+                          if (row is String) return _SectionHeading(row);
+                          return _buildActivityRow(
+                            row as ActivityItemModel,
+                            allActivities,
+                            followMap,
+                          );
+                        }, childCount: rows.length),
                       ),
                     ),
 
                   SliverToBoxAdapter(
-                    child: SizedBox(
-                      height: 100 + MediaQuery.paddingOf(context).bottom,
-                    ),
+                    child: SizedBox(height: 100 + MediaQuery.paddingOf(context).bottom),
                   ),
                 ],
               ),
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// "Today", "Yesterday", ... above a group of notifications.
+class _SectionHeading extends StatelessWidget {
+  const _SectionHeading(this.label);
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 6, 4, 10),
+      child: Text(
+        label,
+        style: const TextStyle(
+          color: Colors.white,
+          fontSize: 16,
+          fontWeight: FontWeight.w800,
+          letterSpacing: 0.2,
+        ),
+      ),
+    );
+  }
+}
+
+/// Instagram-style "Follow requests" row: the requesters' pictures and
+/// "sapna_here + 2 others".
+class _FollowRequestsRow extends StatelessWidget {
+  const _FollowRequestsRow({required this.requests, required this.count, required this.onTap});
+
+  final List<FollowRelationship> requests;
+  final int count;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final first = requests.isNotEmpty ? requests.first : null;
+    final firstName = first == null
+        ? ''
+        : (first.userName.isNotEmpty ? first.userName : first.userFullName);
+    final others = count - 1;
+    final subtitle = firstName.isEmpty
+        ? '$count pending ${count == 1 ? 'request' : 'requests'}'
+        : others > 0
+        ? '$firstName + $others ${others == 1 ? 'other' : 'others'}'
+        : firstName;
+    final faces = requests.take(2).toList();
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+      child: Material(
+        color: const Color(0xFF171333),
+        borderRadius: BorderRadius.circular(16),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(16),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: const Color(0xFFFFD600).withValues(alpha: 0.45)),
+            ),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 56,
+                  height: 46,
+                  child: faces.isEmpty
+                      ? const Icon(
+                          Icons.person_add_alt_1_rounded,
+                          color: Color(0xFFFFD600),
+                          size: 26,
+                        )
+                      : Stack(
+                          children: [
+                            for (var i = faces.length - 1; i >= 0; i--)
+                              Positioned(
+                                left: i * 14.0,
+                                top: i * 8.0,
+                                child: Container(
+                                  padding: const EdgeInsets.all(2),
+                                  decoration: const BoxDecoration(
+                                    color: Color(0xFF171333),
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: CustomAvatar(
+                                    radius: faces.length == 1 ? 21 : 17,
+                                    imageUrl: faces[i].userAvatar,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Follow requests',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: Colors.white60, fontSize: 12.5),
+                      ),
+                    ],
+                  ),
+                ),
+                Container(
+                  width: 9,
+                  height: 9,
+                  decoration: const BoxDecoration(color: Color(0xFF2E9BFF), shape: BoxShape.circle),
+                ),
+                const SizedBox(width: 6),
+                const Icon(Icons.chevron_right_rounded, color: Colors.white70, size: 20),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

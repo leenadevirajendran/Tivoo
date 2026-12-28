@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Locally saved video draft stored on this phone via [SharedPreferences].
@@ -105,10 +106,14 @@ class LocalDraftsRepository {
     final durLabel =
         '${mins.toString().padLeft(2, '0')}:${secs.toString().padLeft(2, '0')}';
 
+    final id = 'draft_${DateTime.now().millisecondsSinceEpoch}';
+    // Camera recordings live in a temporary folder the phone may clear; keep our own copy.
+    final video = await _keep(videoFile, '$id.mp4');
+    final thumb = thumbnailFile == null ? null : await _keep(thumbnailFile, '${id}_cover.jpg');
     final draft = LocalDraft(
-      id: 'draft_${DateTime.now().millisecondsSinceEpoch}',
-      videoPath: videoFile.path,
-      thumbnailPath: thumbnailFile?.path,
+      id: id,
+      videoPath: video.path,
+      thumbnailPath: thumb?.path,
       caption: caption.trim(),
       duration: durLabel,
       createdAt: DateTime.now(),
@@ -120,8 +125,31 @@ class LocalDraftsRepository {
     return updated;
   }
 
+  /// Copies [file] into the app's drafts folder. Falls back to the original on any error.
+  static Future<File> _keep(File file, String name) async {
+    if (kIsWeb) return file;
+    try {
+      final dir = Directory('${(await getApplicationDocumentsDirectory()).path}/drafts');
+      if (file.path.startsWith(dir.path)) return file;
+      await dir.create(recursive: true);
+      return await file.copy('${dir.path}/$name');
+    } catch (_) {
+      return file;
+    }
+  }
+
   static Future<List<LocalDraft>> deleteDraft(String id) async {
     final drafts = await loadDrafts();
+    // Remove our own copies of the files too.
+    for (final d in drafts.where((d) => d.id == id)) {
+      for (final path in [d.videoPath, d.thumbnailPath]) {
+        if (path != null && path.contains('/drafts/$id')) {
+          try {
+            await File(path).delete();
+          } catch (_) {}
+        }
+      }
+    }
     final updated = drafts.where((d) => d.id != id).toList();
     final prefs = await SharedPreferences.getInstance();
     await _persist(prefs, updated);

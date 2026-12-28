@@ -115,4 +115,29 @@ void main() {
     expect(thread[1].mediaPath, '/media/dm/peer/x.jpg');
     expect(thread.last.status, MessageStatus.failed);
   });
+
+  test('a chat room invite is sent as an invite and shows as a card', () async {
+    Map<String, dynamic>? sent;
+    final client = MockClient((req) async {
+      sent = jsonDecode(req.body) as Map<String, dynamic>;
+      return http.Response(
+        jsonEncode({
+          ..._serverMsg('inv1', type: 'room_invite', content: 'Chat room invite'),
+          'senderId': 'me',
+          'roomInvite': {'roomId': 'r1', 'topic': 'Night chat', 'hostName': 'Leena', 'hostAvatar': '/media/a.jpg', 'isOpen': true},
+        }),
+        201,
+      );
+    });
+    final c = MessagesController(null, client);
+
+    expect(await c.sendRoomInvite(peerId: 'peer', roomId: 'r1'), isNull);
+    expect(sent, {'messageType': 'room_invite', 'roomId': 'r1'});
+    final card = c.state.threadMessages['peer']!.single;
+    expect(card.type, MessageType.roomInvite);
+    expect(card.roomInvite!.roomId, 'r1');
+    expect(card.roomInvite!.topic, 'Night chat');
+    expect(card.roomInvite!.isOpen, isTrue);
+    expect(card.roomInvite!.hostAvatar, endsWith('/media/a.jpg'));
+  });
 }

@@ -8,7 +8,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/theme/luxe_theme.dart';
 import '../../../../core/widgets/custom_avatar.dart';
 import '../../../../core/widgets/tivoo_toast.dart';
+import '../../../explore/presentation/controllers/background_upload_controller.dart';
 import '../../../explore/presentation/controllers/posts_controller.dart';
+import '../../../profile/data/local_drafts_repository.dart';
 import '../../../home/presentation/controllers/home_controller.dart';
 import '../../../profile/domain/models/user_profile_model.dart';
 import '../../../profile/presentation/controllers/profile_controller.dart';
@@ -29,8 +31,6 @@ class _PostVideoScreenState extends ConsumerState<PostVideoScreen> {
   late final VideoCreationState _state;
 
   bool _isPosting = false;
-  double _uploadProgress = 0.0;
-  String _uploadStatus = 'Preparing video...';
 
   static const List<String> _suggestedHashtags = [
     '#Dance',
@@ -223,88 +223,90 @@ class _PostVideoScreenState extends ConsumerState<PostVideoScreen> {
     );
   }
 
+  /// Hands the post to the background uploader and goes straight back to the app, so
+  /// nothing freezes while the video is prepared and sent.
   Future<void> _handlePost() async {
     if (_isPosting) return;
-
-    HapticFeedback.mediumImpact();
-    setState(() {
-      _isPosting = true;
-      _uploadProgress = 0.15;
-      _uploadStatus = 'Optimizing video for Explore...';
-    });
-
-    try {
-      var caption = _captionController.text.trim();
-      for (final tag in _state.taggedPeople) {
-        final handle = tag.startsWith('@') ? tag : '@$tag';
-        if (!caption.contains(handle)) {
-          caption = caption.isEmpty ? handle : '$caption $handle';
-        }
-      }
-
-      final activeLens = _state.activeSnapLens;
-      final lensName = (activeLens != null && !activeLens.isNone && activeLens.name.trim().isNotEmpty)
-          ? activeLens.name.trim()
-          : null;
-      final musicTitle = (_state.selectedMusicTitle != null && _state.selectedMusicTitle!.trim().isNotEmpty)
-          ? _state.selectedMusicTitle!.trim()
-          : null;
-
-      await ref.read(postsControllerProvider.notifier).upload(
-        _state.videoFile,
-        thumbnail: _state.coverThumbnail,
-        videoBytes: _state.videoBytes,
-        thumbnailBytes: _state.coverBytes,
-        caption: caption,
-        category: _state.category,
-        audience: _state.audience,
-        allowComments: _state.allowComments,
-        allowDownloads: _state.allowDownload,
-        allowShare: _state.allowShare,
-        location: _state.location,
-        musicTitle: musicTitle,
-        snapLensName: lensName,
-        taggedUsernames: _state.taggedPeople,
-        onProgress: (step, p) {
-          if (mounted) {
-            setState(() {
-              _uploadProgress = 0.2 + p * 0.75;
-              _uploadStatus = step == UploadStep.converting ? 'Optimizing 1080p video...' : 'Publishing reel...';
-            });
-          }
-        },
-      );
-
-      if (!mounted) return;
-      setState(() {
-        _uploadProgress = 1.0;
-        _uploadStatus = 'Posted successfully!';
-      });
-
-      await Future.delayed(const Duration(milliseconds: 300));
-      if (!mounted) return;
-
-      // Pop all creator screens back to root
-      Navigator.of(context).popUntil((route) => route.isFirst);
-
-      // Switch to Explore or Profile feed
-      ref.read(bottomNavIndexProvider.notifier).state = 0;
-
+    final uploads = ref.read(backgroundUploadProvider.notifier);
+    if (uploads.isBusy) {
       TivooToast.show(
         context,
-        title: 'Your reel is live',
-        message: 'Posted to Explore and your profile.',
+        title: 'Another post is still uploading',
+        message: 'Wait for it to finish, or save this one as a draft.',
+        icon: Icons.hourglass_top_rounded,
       );
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _isPosting = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Upload failed: ${PostsController.formatError(e)}'),
-          backgroundColor: Colors.redAccent,
-        ),
-      );
+      return;
     }
+    HapticFeedback.mediumImpact();
+    setState(() => _isPosting = true);
+
+    var caption = _captionController.text.trim();
+    for (final tag in _state.taggedPeople) {
+      final handle = tag.startsWith('@') ? tag : '@$tag';
+      if (!caption.contains(handle)) {
+        caption = caption.isEmpty ? handle : '$caption $handle';
+      }
+    }
+    final activeLens = _state.activeSnapLens;
+    final lensName = (activeLens != null && !activeLens.isNone && activeLens.name.trim().isNotEmpty)
+        ? activeLens.name.trim()
+        : null;
+    final musicTitle = (_state.selectedMusicTitle != null && _state.selectedMusicTitle!.trim().isNotEmpty)
+        ? _state.selectedMusicTitle!.trim()
+        : null;
+    // Everything the upload needs is read now; the screens can close.
+    final s = _state;
+    final posts = ref.read(postsControllerProvider.notifier);
+    final tagged = List<String>.from(s.taggedPeople);
+
+    uploads.start(UploadJob(
+      video: s.videoFile,
+      thumbnail: s.coverThumbnail,
+      caption: caption,
+      duration: s.duration,
+      run: (report) => posts.upload(
+        s.videoFile,
+        thumbnail: s.coverThumbnail,
+        videoBytes: s.videoBytes,
+        thumbnailBytes: s.coverBytes,
+        caption: caption,
+        category: s.category,
+        audience: s.audience,
+        allowComments: s.allowComments,
+        allowDownloads: s.allowDownload,
+        allowShare: s.allowShare,
+        location: s.location,
+        musicTitle: musicTitle,
+        snapLensName: lensName,
+        taggedUsernames: tagged,
+        onProgress: (step, p) => step == UploadStep.converting
+            ? report(0.05 + p * 0.45, 'Preparing your reel…')
+            : report(0.5 + p * 0.5, 'Uploading…'),
+      ),
+    ));
+
+    if (!mounted) return;
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    ref.read(bottomNavIndexProvider.notifier).state = 0;
+  }
+
+  Future<void> _saveDraft() async {
+    if (_isPosting) return;
+    HapticFeedback.selectionClick();
+    await LocalDraftsRepository.saveDraft(
+      videoFile: _state.videoFile,
+      thumbnailFile: _state.coverThumbnail,
+      caption: _captionController.text,
+      duration: _state.duration,
+    );
+    if (!mounted) return;
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    TivooToast.show(
+      context,
+      title: 'Saved to Drafts',
+      message: 'Find it on your profile under Drafts.',
+      icon: Icons.bookmark_added_rounded,
+    );
   }
 
   Widget _defaultCoverCard() {
@@ -373,6 +375,55 @@ class _PostVideoScreenState extends ConsumerState<PostVideoScreen> {
 
     return Scaffold(
       backgroundColor: const Color(0xFF0B0E17),
+      // Save draft / Post at the bottom, within thumb reach (like Instagram).
+      bottomNavigationBar: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
+          child: Row(
+            children: [
+              Expanded(
+                child: SizedBox(
+                  height: 48,
+                  child: OutlinedButton.icon(
+                    onPressed: _isPosting ? null : _saveDraft,
+                    icon: const Icon(Icons.bookmark_border_rounded, size: 20),
+                    label: const Text('Save draft', style: TextStyle(fontWeight: FontWeight.w800)),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.white,
+                      side: BorderSide(color: Colors.white.withValues(alpha: 0.25)),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: SizedBox(
+                  height: 48,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(14),
+                      gradient: const LinearGradient(colors: [Color(0xFF9D4EDD), Color(0xFFFF2A85)]),
+                    ),
+                    child: ElevatedButton.icon(
+                      onPressed: _isPosting ? null : _handlePost,
+                      icon: const Icon(Icons.send_rounded, size: 19),
+                      label: const Text('Post', style: TextStyle(fontWeight: FontWeight.w800)),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.transparent,
+                        shadowColor: Colors.transparent,
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
       appBar: AppBar(
         backgroundColor: const Color(0xFF0B0E17),
         elevation: 0,
@@ -621,42 +672,6 @@ class _PostVideoScreenState extends ConsumerState<PostVideoScreen> {
               ],
             ),
           ),
-          if (_isPosting)
-            Container(
-              color: Colors.black87,
-              child: Center(
-                child: Container(
-                  padding: const EdgeInsets.all(24),
-                  margin: const EdgeInsets.symmetric(horizontal: 32),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF131526),
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: const Color(0xFF00E5FF), width: 1.2),
-                    boxShadow: const [
-                      BoxShadow(color: Color(0x6600E5FF), blurRadius: 20),
-                    ],
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const CircularProgressIndicator(color: Color(0xFFFF2A85)),
-                      const SizedBox(height: 18),
-                      Text(
-                        _uploadStatus,
-                        style: const TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.bold),
-                        textAlign: TextAlign.center,
-                      ),
-                      const SizedBox(height: 12),
-                      LinearProgressIndicator(
-                        value: _uploadProgress,
-                        backgroundColor: Colors.white12,
-                        valueColor: const AlwaysStoppedAnimation(Color(0xFF00E5FF)),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
         ],
       ),
     );

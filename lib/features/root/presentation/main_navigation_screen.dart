@@ -1,3 +1,4 @@
+import 'package:tivoo/features/explore/presentation/widgets/background_upload_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/services/reel_video_manager.dart';
@@ -74,6 +75,14 @@ class MainNavigationScreen extends ConsumerWidget {
                   child: RepaintBoundary(child: pages[i]),
                 ),
             ],
+          ),
+
+          // A post uploading in the background: "Posting… 45%", then "Posted".
+          const Positioned(
+            left: 0,
+            right: 0,
+            top: 0,
+            child: SafeArea(bottom: false, child: BackgroundUploadBar()),
           ),
 
           // Floating Curved Bottom Navigation Bar

@@ -55,4 +55,26 @@ void main() {
     expect(c.state.allActivities, isEmpty);
     expect(c.state.unreadCount, 0);
   });
+
+  test('a chat room invite notification carries the room to open', () {
+    final c = _controller();
+    c.receiveLive({..._note('n9', type: 'chat_room_invite'), 'data': {'roomId': 'r1'}});
+    final item = c.state.allActivities.single;
+    expect(item.type, ActivityType.roomInvite);
+    expect(item.roomId, 'r1');
+  });
+
+  test('notifications are grouped Today / Yesterday / This week / This month / Earlier', () {
+    final now = DateTime(2026, 12, 28, 10);
+    expect(activitySection(DateTime(2026, 12, 28, 0, 5), now), 'Today');
+    expect(activitySection(DateTime(2026, 12, 27, 23, 59), now), 'Yesterday');
+    expect(activitySection(DateTime(2026, 12, 23), now), 'This week');
+    expect(activitySection(DateTime(2026, 12, 10), now), 'This month');
+    expect(activitySection(DateTime(2026, 10, 1), now), 'Earlier');
+    expect(activitySection(null, now), 'Earlier');
+
+    final c = _controller();
+    c.receiveLive(_note('n1'));
+    expect(c.state.allActivities.single.createdAt, isNotNull);
+  });
 }

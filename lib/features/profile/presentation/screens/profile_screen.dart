@@ -1,3 +1,4 @@
+import 'package:tivoo/core/widgets/tivoo_toast.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -70,6 +71,16 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     if (mounted) {
       setState(() => _drafts = drafts);
     }
+  }
+
+  /// Private account you don't follow: only the counts are shown, not the lists.
+  void _showPrivateListNotice() {
+    TivooToast.show(
+      context,
+      title: 'This account is private',
+      message: 'Follow this account to see their followers and following.',
+      icon: Icons.lock_outline_rounded,
+    );
   }
 
   Future<void> _loadViewedStreamerProfile() async {
@@ -712,6 +723,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                             likesCount: likesCountStr,
                             onFollowersTap: targetId.isEmpty
                                 ? null
+                                : isPrivateLocked
+                                ? _showPrivateListNotice
                                 : () => _open(
                                     FollowListScreen(
                                       userId: targetId,
@@ -722,6 +735,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                   ),
                             onFollowingTap: targetId.isEmpty
                                 ? null
+                                : isPrivateLocked
+                                ? _showPrivateListNotice
                                 : () => _open(
                                     FollowListScreen(
                                       userId: targetId,

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 import 'dart:ui' show ImageFilter;
 
@@ -65,6 +66,16 @@ class ActiveGiftAnimationOverlayState extends State<ActiveGiftAnimationOverlay> 
   VoidCallback? _onComplete;
   VideoPlayerController? _giftVideoController;
 
+  /// Gifts waiting their turn. Every gift is shown, one after another.
+  final List<_QueuedGift> _queue = [];
+  Timer? _gapTimer;
+
+  /// Pause between one gift finishing and the next starting.
+  static const Duration gapBetweenGifts = Duration(seconds: 2);
+
+  /// Number of gifts waiting (for tests).
+  int get queuedCount => _queue.length;
+
   void _disposeVideoController() {
     if (_giftVideoController != null) {
       final ctrl = _giftVideoController!;
@@ -89,6 +100,8 @@ class ActiveGiftAnimationOverlayState extends State<ActiveGiftAnimationOverlay> 
 
   @override
   void dispose() {
+    _gapTimer?.cancel();
+    _queue.clear();
     _disposeVideoController();
     _timeline.dispose();
     _combo.dispose();
@@ -103,11 +116,35 @@ class ActiveGiftAnimationOverlayState extends State<ActiveGiftAnimationOverlay> 
       _onComplete = null;
       setState(() => _gift = null);
       cb?.call();
+      _scheduleNext();
     }
   }
 
+  /// After a short pause, plays the next waiting gift.
+  void _scheduleNext() {
+    if (_queue.isEmpty || _gapTimer != null) return;
+    _gapTimer = Timer(gapBetweenGifts, () {
+      _gapTimer = null;
+      if (!mounted || _queue.isEmpty || _isBusy) return;
+      final next = _queue.removeAt(0);
+      _start(next.gift,
+          senderName: next.senderName,
+          count: next.count,
+          toLeft: next.toLeft,
+          recipient: next.recipient,
+          target: next.target,
+          onComplete: next.onComplete);
+    });
+  }
+
+  /// A gift is on screen, or the pause before the next one is running.
+  bool get _isBusy => _gift != null || _gapTimer != null;
+
   /// Immediately stops the running animation and hides everything.
   void clear() {
+    _gapTimer?.cancel();
+    _gapTimer = null;
+    _queue.clear();
     _disposeVideoController();
     _timeline.stop();
     _timeline.reset();
@@ -151,6 +188,35 @@ class ActiveGiftAnimationOverlayState extends State<ActiveGiftAnimationOverlay> 
       return;
     }
 
+    if (_isBusy) {
+      // Another gift is showing: wait in line. The same gift from the same person
+      // already waiting just raises its count.
+      final i = _queue.indexWhere((q) => q.gift.id == gift.id && q.senderName == senderName);
+      if (i >= 0) {
+        _queue[i] = _queue[i].plus(count, onComplete);
+      } else {
+        _queue.add(_QueuedGift(gift, senderName, count, toLeft, recipient, target, onComplete));
+      }
+      return;
+    }
+    _start(gift,
+        senderName: senderName,
+        count: count,
+        toLeft: toLeft,
+        recipient: recipient,
+        target: target,
+        onComplete: onComplete);
+  }
+
+  void _start(
+    GiftItem gift, {
+    required String senderName,
+    required int count,
+    required bool toLeft,
+    required String recipient,
+    Offset? target,
+    VoidCallback? onComplete,
+  }) {
     _onComplete = onComplete;
     _disposeVideoController();
 
@@ -2257,4 +2323,20 @@ class _StagePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _StagePainter oldDelegate) => true;
+}
+
+/// A gift waiting for its turn on screen.
+class _QueuedGift {
+  const _QueuedGift(this.gift, this.senderName, this.count, this.toLeft, this.recipient, this.target, this.onComplete);
+
+  final GiftItem gift;
+  final String senderName;
+  final int count;
+  final bool toLeft;
+  final String recipient;
+  final Offset? target;
+  final VoidCallback? onComplete;
+
+  _QueuedGift plus(int more, VoidCallback? done) =>
+      _QueuedGift(gift, senderName, count + more, toLeft, recipient, target, done ?? onComplete);
 }

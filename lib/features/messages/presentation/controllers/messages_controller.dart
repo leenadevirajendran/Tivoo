@@ -234,6 +234,7 @@ class MessagesController extends StateNotifier<MessagesState> {
       'heart' => MessageType.heart,
       'image' => MessageType.image,
       'reel' => MessageType.reel,
+      'room_invite' => MessageType.roomInvite,
       _ => MessageType.text,
     };
 
@@ -252,16 +253,27 @@ class MessagesController extends StateNotifier<MessagesState> {
       isMe: isMe,
       status: m['isRead'] == true ? MessageStatus.read : MessageStatus.delivered,
       type: type,
-      mediaPath: type == MessageType.reel ? null : m['mediaUrl']?.toString(),
+      mediaPath: type == MessageType.reel || type == MessageType.roomInvite ? null : m['mediaUrl']?.toString(),
       reel: type == MessageType.reel ? SharedReel.fromJson(m['reel'], baseUrl: ApiConfig.baseUrl) : null,
+      roomInvite: type == MessageType.roomInvite
+          ? RoomInvite.fromJson(m['roomInvite'], baseUrl: ApiConfig.baseUrl)
+          : null,
     );
   }
 
   /// Sends a reel to [peerId] as a direct message. Returns null on success, or a message to show.
-  Future<String?> sendReel({required String peerId, required String videoId}) async {
+  Future<String?> sendReel({required String peerId, required String videoId}) =>
+      _sendSpecial(peerId, {'messageType': 'reel', 'videoId': videoId});
+
+  /// Invites [peerId] to the chat room [roomId]: they get a card with a Join button,
+  /// and a notification that opens the room. Returns null on success, or a message to show.
+  Future<String?> sendRoomInvite({required String peerId, required String roomId}) =>
+      _sendSpecial(peerId, {'messageType': 'room_invite', 'roomId': roomId});
+
+  Future<String?> _sendSpecial(String peerId, Map<String, dynamic> payload) async {
     String? token = _ref?.read(authControllerProvider).accessToken;
     if (token == null || token.isEmpty) token = await SessionStorage.getAccessToken();
-    if (token == null || token.isEmpty) return 'Please log in to send reels.';
+    if (token == null || token.isEmpty) return 'Please log in first.';
 
     try {
       final res = await _http.post(
@@ -270,7 +282,7 @@ class MessagesController extends StateNotifier<MessagesState> {
           'Content-Type': 'application/json',
           'Authorization': 'Bearer $token',
         },
-        body: jsonEncode({'messageType': 'reel', 'videoId': videoId}),
+        body: jsonEncode(payload),
       ).timeout(const Duration(seconds: 15));
 
       final body = res.body.isEmpty ? null : jsonDecode(res.body);

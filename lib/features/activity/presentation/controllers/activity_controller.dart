@@ -361,6 +361,7 @@ class ActivityController extends StateNotifier<ActivityState> {
       title: raw['title']?.toString() ?? '',
       subtitle: raw['body']?.toString(),
       timeAgo: _formatTimeAgo(raw['createdAt']?.toString()),
+      createdAt: parseServerTime(raw['createdAt']),
       giftMultiplier: (qty != null && qty.isNotEmpty) ? 'x$qty' : null,
       isLive: type == ActivityType.liveNow,
       isRead: raw['isRead'] == true,
@@ -373,6 +374,7 @@ class ActivityController extends StateNotifier<ActivityState> {
   }
 
   ActivityType _mapType(String type) {
+    if (type == 'chat_room_invite') return ActivityType.roomInvite;
     if (type == 'follow_request') return ActivityType.followRequest;
     if (type == 'follow_request_accepted') return ActivityType.followAccepted;
     if (type == 'new_follower' || type.contains('follow')) {
