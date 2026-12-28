@@ -1,3 +1,4 @@
+import 'package:tivoo/core/services/share_links.dart';
 import 'package:flutter/material.dart';
 
 import '../../../../core/widgets/tivoo_share_sheet.dart';
@@ -153,7 +154,7 @@ class ViewerMoreOptionsSheet extends StatelessWidget {
                   glowColor: const Color(0x5500E5FF),
                   onTap: () {
                     Navigator.of(context).pop();
-                    final shareUrl = 'https://tivoo.app/live/$streamerId';
+                    final shareUrl = ShareLinks.live(streamerId);
                     TivooShareSheet.show(
                       context,
                       title: 'Share Live Stream',

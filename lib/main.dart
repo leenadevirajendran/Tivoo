@@ -1,3 +1,4 @@
+import 'core/services/share_links.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -43,6 +44,9 @@ Future<void> main() async {
       systemNavigationBarIconBrightness: Brightness.light,
     ),
   );
+
+  // tivoo.in links (share links) that open the app, now or while it runs.
+  DeepLinks.start();
 
   runApp(
     const ProviderScope(

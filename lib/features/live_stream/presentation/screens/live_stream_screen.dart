@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:tivoo/core/services/share_links.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:livekit_client/livekit_client.dart' as lk;
@@ -1208,7 +1209,7 @@ class _LiveStreamPageState extends ConsumerState<_LiveStreamPage> {
 
   void _showShareModal() {
     final stream = widget.stream;
-    final shareUrl = 'https://tivoo.app/live/${stream.id}';
+    final shareUrl = ShareLinks.live(stream.id);
     final shareText = 'Watch ${stream.streamerName} live on Tivoo! $shareUrl';
 
     TivooShareSheet.show(

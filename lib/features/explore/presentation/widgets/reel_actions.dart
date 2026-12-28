@@ -1,3 +1,4 @@
+import 'package:tivoo/core/services/share_links.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -27,7 +28,7 @@ TextStyle reelFont(
       shadows: shadow ? const [Shadow(color: Color(0x99000000), blurRadius: 8)] : null,
     );
 
-String reelShareUrl(String videoId) => 'https://tivoo.app/video/$videoId';
+String reelShareUrl(String videoId) => ShareLinks.reel(videoId);
 
 /// Opens the share sheet. "Send" delivers the reel as a message that opens inside Tivoo.
 void showReelShareSheet(

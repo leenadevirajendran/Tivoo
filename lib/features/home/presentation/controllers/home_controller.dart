@@ -6,6 +6,7 @@ import '../../../../core/network/tivoo_http_client.dart';
 import '../../../../core/services/session_storage.dart';
 import '../../../../core/services/tivoo_websocket_service.dart';
 import '../../../auth/presentation/controllers/auth_controller.dart';
+import '../../../profile/domain/models/user_profile_model.dart';
 import '../../../profile/presentation/controllers/profile_controller.dart';
 import '../../data/mock_live_data.dart';
 import '../../../broadcast/domain/models/live_filter.dart';
@@ -117,59 +118,8 @@ class HomeController extends StateNotifier<HomeState> with WidgetsBindingObserve
           final currentUser = _ref?.read(authControllerProvider).currentUser;
           final rooms = (data['rooms'] as List)
               .whereType<Map<String, dynamic>>()
-              .map((r) {
-            final hostId = r['hostId']?.toString() ?? '';
-            final cover = ApiConfig.resolveMediaUrl(r['coverUrl']?.toString());
-            final avatar = ApiConfig.resolveMediaUrl(r['hostAvatar']?.toString());
-            final rawUsername = (r['hostUsername']?.toString() ?? '').trim();
-            final rawName = (r['hostName']?.toString() ?? '').trim();
-
-            String displayName;
-            if (rawName.isNotEmpty &&
-                rawName.toLowerCase() != 'creator' &&
-                rawName.toLowerCase() != 'host') {
-              displayName = rawName;
-            } else if (rawUsername.isNotEmpty &&
-                rawUsername.toLowerCase() != 'creator') {
-              displayName = rawUsername;
-            } else if (currentUser != null && hostId == currentUser.id) {
-              final selfUsername = currentUser.username.trim();
-              final selfName = currentUser.name.trim();
-              displayName = selfUsername.isNotEmpty
-                  ? selfUsername
-                  : (selfName.isNotEmpty ? selfName : 'Tivoo user');
-            } else {
-              displayName = 'Tivoo user';
-            }
-
-            final title = (r['title']?.toString() ?? '').trim();
-            final category = (r['category']?.toString() ?? '').trim();
-            final viewerCount = (r['viewerCount'] as num?)?.toInt() ?? 0;
-            final likesCount = (r['likesCount'] as num?)?.toInt() ?? 0;
-
-            return LiveStreamCardModel(
-              id: r['id']?.toString() ?? '',
-              userId: hostId,
-              streamerName: displayName,
-              streamerBio: title,
-              streamTitle: title,
-              coverImageUrl: cover.isNotEmpty ? cover : null,
-              streamerAvatarUrl: avatar.isNotEmpty ? avatar : null,
-              viewersCount: '$viewerCount',
-              diamondsCount: '${(r['totalGiftsDiamonds'] as num?)?.toInt() ?? 0}',
-              likesCount: '$likesCount',
-              heatScore: likesCount,
-              isLive: r['status'] == 'live',
-              activeFilter: LiveFilter.fromId(r['activeFilter']?.toString()),
-              pkBattleId: (r['pkBattleId']?.toString() ?? '').isEmpty ? null : r['pkBattleId'].toString(),
-              isPk: (r['pkBattleId']?.toString() ?? '').isNotEmpty,
-              category: category.isNotEmpty ? category : 'Popular',
-              tags: [
-                if (category.isNotEmpty) category else 'Live',
-                if (r['allowPk'] == true) 'PK Battle',
-              ],
-            );
-          }).toList();
+              .map((r) => liveCardFromRoomJson(r, currentUser: currentUser))
+              .toList();
           if (mounted) state = state.copyWith(allStreams: rooms, isLoading: false);
           return;
         }
@@ -227,3 +177,58 @@ final homeControllerProvider = StateNotifierProvider<HomeController, HomeState>(
 
 // Selected navigation bar tab index provider
 final bottomNavIndexProvider = StateProvider<int>((ref) => 0);
+
+/// One live room from `GET /api/live/rooms` (or `/rooms/{id}`) as a Home card.
+LiveStreamCardModel liveCardFromRoomJson(Map<String, dynamic> r, {UserProfileModel? currentUser}) {
+  final hostId = r['hostId']?.toString() ?? '';
+  final cover = ApiConfig.resolveMediaUrl(r['coverUrl']?.toString());
+  final avatar = ApiConfig.resolveMediaUrl(r['hostAvatar']?.toString());
+  final rawUsername = (r['hostUsername']?.toString() ?? '').trim();
+  final rawName = (r['hostName']?.toString() ?? '').trim();
+
+  String displayName;
+  if (rawName.isNotEmpty &&
+      rawName.toLowerCase() != 'creator' &&
+      rawName.toLowerCase() != 'host') {
+    displayName = rawName;
+  } else if (rawUsername.isNotEmpty &&
+      rawUsername.toLowerCase() != 'creator') {
+    displayName = rawUsername;
+  } else if (currentUser != null && hostId == currentUser.id) {
+    final selfUsername = currentUser.username.trim();
+    final selfName = currentUser.name.trim();
+    displayName = selfUsername.isNotEmpty
+        ? selfUsername
+        : (selfName.isNotEmpty ? selfName : 'Tivoo user');
+  } else {
+    displayName = 'Tivoo user';
+  }
+
+  final title = (r['title']?.toString() ?? '').trim();
+  final category = (r['category']?.toString() ?? '').trim();
+  final viewerCount = (r['viewerCount'] as num?)?.toInt() ?? 0;
+  final likesCount = (r['likesCount'] as num?)?.toInt() ?? 0;
+
+  return LiveStreamCardModel(
+    id: r['id']?.toString() ?? '',
+    userId: hostId,
+    streamerName: displayName,
+    streamerBio: title,
+    streamTitle: title,
+    coverImageUrl: cover.isNotEmpty ? cover : null,
+    streamerAvatarUrl: avatar.isNotEmpty ? avatar : null,
+    viewersCount: '$viewerCount',
+    diamondsCount: '${(r['totalGiftsDiamonds'] as num?)?.toInt() ?? 0}',
+    likesCount: '$likesCount',
+    heatScore: likesCount,
+    isLive: r['status'] == 'live',
+    activeFilter: LiveFilter.fromId(r['activeFilter']?.toString()),
+    pkBattleId: (r['pkBattleId']?.toString() ?? '').isEmpty ? null : r['pkBattleId'].toString(),
+    isPk: (r['pkBattleId']?.toString() ?? '').isNotEmpty,
+    category: category.isNotEmpty ? category : 'Popular',
+    tags: [
+      if (category.isNotEmpty) category else 'Live',
+      if (r['allowPk'] == true) 'PK Battle',
+    ],
+  );
+}

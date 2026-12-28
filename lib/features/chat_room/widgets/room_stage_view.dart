@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:tivoo/core/services/share_links.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/constants/app_assets.dart';
@@ -169,6 +170,7 @@ class _RoomStageViewState extends State<RoomStageView> {
             ),
           ),
           _RoomDock(
+            roomId: widget.room.id,
             micMuted: widget.micMuted,
             soundMuted: widget.soundMuted,
             isTyping: isTyping,
@@ -1070,6 +1072,7 @@ class _JoinFloatingButton extends StatelessWidget {
 
 /// Dock: Mic / Sound / Stars / Comments / Share (evenly spaced bottom panel).
 class _RoomDock extends StatefulWidget {
+  final String roomId;
   final bool micMuted;
   final bool soundMuted;
   final bool isTyping;
@@ -1083,6 +1086,7 @@ class _RoomDock extends StatefulWidget {
   final ValueChanged<String> onSend;
 
   const _RoomDock({
+    required this.roomId,
     required this.micMuted,
     required this.soundMuted,
     required this.isTyping,
@@ -1331,8 +1335,8 @@ class _RoomDockState extends State<_RoomDock> {
                         context,
                         title: 'Share Chat Room',
                         subtitle: 'Invite friends to the room party',
-                        shareUrl: 'https://tivoo.app/chatroom/party',
-                        shareText: 'Join our live room party on Tivoo! https://tivoo.app/chatroom/party',
+                        shareUrl: ShareLinks.room(widget.roomId),
+                        shareText: 'Join our live room party on Tivoo! ${ShareLinks.room(widget.roomId)}',
                       );
                     },
                   ),

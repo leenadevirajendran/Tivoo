@@ -1,5 +1,6 @@
 import 'package:tivoo/core/widgets/tivoo_toast.dart';
 import 'dart:io';
+import 'package:tivoo/core/services/share_links.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -851,8 +852,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                               ),
                               onAngels: () => _toast('Your angels'),
                               onShare: () {
-                                final shareUrl =
-                                    'https://tivoo.app/profile/${ownProfile.username}';
+                                final shareUrl = ShareLinks.profile(ownProfile.username);
                                 final shareText =
                                     'Check out ${ownProfile.name} (@${ownProfile.username}) on Tivoo! $shareUrl';
                                 TivooShareSheet.show(

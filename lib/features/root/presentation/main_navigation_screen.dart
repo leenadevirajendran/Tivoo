@@ -2,6 +2,7 @@ import 'package:tivoo/features/messages/presentation/controllers/messages_contro
 import 'package:tivoo/features/messages/presentation/screens/direct_chat_screen.dart';
 import 'package:tivoo/features/messages/presentation/screens/messages_inbox_screen.dart';
 import 'package:tivoo/features/explore/presentation/widgets/background_upload_bar.dart';
+import 'package:tivoo/features/root/presentation/share_link_listener.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/services/reel_video_manager.dart';
@@ -82,6 +83,8 @@ class MainNavigationScreen extends ConsumerWidget {
       backgroundColor: Colors.transparent,
       body: Stack(
         children: [
+          // Opens tivoo.in links (live, room, reel, profile) tapped outside the app.
+          const ShareLinkListener(),
           // Global Luxury Atmosphere Background (keep video off so hardware decoders stay free for Reels/Live).
           // Reels covers it completely, so its animations stop there instead of costing every frame.
           Positioned.fill(

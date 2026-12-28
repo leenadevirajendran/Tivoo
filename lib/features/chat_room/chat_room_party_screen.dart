@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:tivoo/core/services/share_links.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -481,7 +482,7 @@ class _ChatRoomPartyScreenState extends ConsumerState<ChatRoomPartyScreen> {
       context,
       title: 'Invite to Chat Room',
       subtitle: room.topic,
-      shareUrl: 'https://tivoo.in/room/${room.id}',
+      shareUrl: ShareLinks.room(room.id),
       shareText: text,
       // A real invite: a card with a Join button, and a notification that opens this room.
       onSendToUser: (userId) => messages.sendRoomInvite(peerId: userId, roomId: room.id),
