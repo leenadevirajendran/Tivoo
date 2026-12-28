@@ -20,6 +20,7 @@ class TivooToast {
     IconData icon = Icons.check_rounded,
     bool isError = false,
     Duration duration = const Duration(milliseconds: 2800),
+    VoidCallback? onTap,
   }) {
     final overlay = Overlay.maybeOf(context, rootOverlay: true);
     if (overlay == null) return;
@@ -35,6 +36,12 @@ class TivooToast {
         onDismiss: () {
           if (identical(_current, entry)) dismiss();
         },
+        onTap: onTap == null
+            ? null
+            : () {
+                if (identical(_current, entry)) dismiss();
+                onTap();
+              },
       ),
     );
     _current = entry;
@@ -59,8 +66,10 @@ class _ToastCard extends StatefulWidget {
   final IconData icon;
   final bool isError;
   final VoidCallback onDismiss;
+  final VoidCallback? onTap;
 
   const _ToastCard({
+    this.onTap,
     required this.title,
     required this.message,
     required this.icon,
@@ -111,7 +120,7 @@ class _ToastCardState extends State<_ToastCard> with SingleTickerProviderStateMi
                   direction: DismissDirection.up,
                   onDismissed: (_) => widget.onDismiss(),
                   child: GestureDetector(
-                    onTap: widget.onDismiss,
+                    onTap: widget.onTap ?? widget.onDismiss,
                     child: Material(
                       type: MaterialType.transparency,
                       child: Container(

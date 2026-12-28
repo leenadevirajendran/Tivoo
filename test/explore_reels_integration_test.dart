@@ -17,7 +17,13 @@ import 'package:tivoo/features/explore/presentation/controllers/explore_controll
 import 'package:tivoo/features/explore/presentation/controllers/posts_controller.dart';
 import 'package:tivoo/features/explore/presentation/screens/explore_screen.dart';
 import 'package:tivoo/features/explore/presentation/screens/video_post_viewer_screen.dart';
+import 'package:tivoo/features/messages/presentation/controllers/messages_controller.dart';
 import 'package:tivoo/features/video_creator/presentation/widgets/cover_picker_dialog.dart';
+
+/// The Messages button on Reels needs a messages controller; this one never goes online.
+final _offlineMessages = messagesControllerProvider.overrideWith(
+  (ref) => MessagesController(null, MockClient((_) async => http.Response('{}', 200))),
+);
 
 class _FeedTestRepository implements PostsRepository {
   bool shouldFail = false;
@@ -335,7 +341,7 @@ void main() {
       final repo = _FeedTestRepository()..shouldFail = true;
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [postsRepositoryProvider.overrideWithValue(repo)],
+          overrides: [postsRepositoryProvider.overrideWithValue(repo), _offlineMessages],
           child: const MaterialApp(home: ExploreScreen()),
         ),
       );
@@ -361,7 +367,7 @@ void main() {
       final repo = _FeedTestRepository();
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [postsRepositoryProvider.overrideWithValue(repo)],
+          overrides: [postsRepositoryProvider.overrideWithValue(repo), _offlineMessages],
           child: const MaterialApp(home: ExploreScreen()),
         ),
       );
@@ -386,7 +392,7 @@ void main() {
       final repo = _FeedTestRepository();
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [postsRepositoryProvider.overrideWithValue(repo)],
+          overrides: [postsRepositoryProvider.overrideWithValue(repo), _offlineMessages],
           child: const MaterialApp(home: ExploreScreen()),
         ),
       );

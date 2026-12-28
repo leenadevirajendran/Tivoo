@@ -140,4 +140,31 @@ void main() {
     expect(card.roomInvite!.isOpen, isTrue);
     expect(card.roomInvite!.hostAvatar, endsWith('/media/a.jpg'));
   });
+
+  test('a new message shows a banner without its text, and a badge for unread chats', () {
+    final c = MessagesController(null, MockClient((_) async => http.Response('{}', 200)));
+    Map<String, dynamic> msg(String from) => {
+          ..._serverMsg('x', content: 'my secret text'),
+          'senderId': from,
+          'senderUsername': from,
+        };
+
+    c.receiveIncoming(msg('anna'));
+    expect(c.state.incoming!.title, 'anna');
+    expect(c.state.incoming!.message, 'sent you a message');
+    expect(c.state.incomingId, 1);
+
+    c.receiveIncoming(msg('anna'));
+    expect(c.state.incoming!.message, '2 new messages');
+
+    c.receiveIncoming(msg('bala'));
+    expect(c.state.incoming!.title, '3 new messages');
+    expect(c.state.incoming!.message, 'From 2 people');
+    expect('${c.state.incoming!.title} ${c.state.incoming!.message}', isNot(contains('secret')));
+
+    // Nothing pops up for the chat that is already open.
+    c.setOpenChat('anna');
+    c.receiveIncoming(msg('anna'));
+    expect(c.state.incomingId, 3);
+  });
 }

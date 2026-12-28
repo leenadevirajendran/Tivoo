@@ -1,3 +1,6 @@
+import 'package:tivoo/features/messages/presentation/controllers/messages_controller.dart';
+import 'package:tivoo/features/messages/presentation/screens/direct_chat_screen.dart';
+import 'package:tivoo/features/messages/presentation/screens/messages_inbox_screen.dart';
 import 'package:tivoo/features/explore/presentation/widgets/background_upload_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -36,6 +39,31 @@ class MainNavigationScreen extends ConsumerWidget {
         message: body.isEmpty || body == title ? null : body,
         icon: _iconFor(item.type),
         duration: const Duration(milliseconds: 3200),
+      );
+    });
+    // A message arrived: "anna sent you a message" / "3 new messages", never the text.
+    // Tapping opens that chat (or the inbox when several people wrote).
+    ref.listen<int>(messagesControllerProvider.select((s) => s.incomingId), (_, _) {
+      final alert = ref.read(messagesControllerProvider).incoming;
+      if (alert == null) return;
+      TivooToast.show(
+        context,
+        title: alert.title,
+        message: alert.message,
+        icon: Icons.send_rounded,
+        duration: const Duration(milliseconds: 3600),
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => alert.senders > 1
+                ? const MessagesInboxScreen()
+                : DirectChatScreen(
+                    peerId: alert.peerId,
+                    peerName: alert.name,
+                    peerAvatar: alert.avatar,
+                    peerUsername: alert.name,
+                  ),
+          ),
+        ),
       );
     });
     final unreadNotifications =

@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
+
+import '../../../messages/presentation/controllers/messages_controller.dart';
+import '../../../messages/presentation/screens/messages_inbox_screen.dart';
 
 import '../../../../core/theme/app_colors.dart';
 
@@ -57,7 +61,72 @@ class ExploreHeader extends StatelessWidget {
             margin: const EdgeInsets.only(top: 8),
             decoration: const BoxDecoration(shape: BoxShape.circle, gradient: AppColors.vipGoldGradient),
           ),
+          const Spacer(),
+          const MessagesButton(),
         ],
+      ),
+    );
+  }
+}
+
+/// Paper-plane button with the number of unread chats, like Instagram's.
+class MessagesButton extends ConsumerWidget {
+  const MessagesButton({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final unread = ref.watch(unreadChatsCountProvider);
+    return Semantics(
+      button: true,
+      label: unread > 0 ? 'Messages, $unread unread' : 'Messages',
+      child: InkWell(
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => const MessagesInboxScreen()),
+        ),
+        customBorder: const CircleBorder(),
+        child: SizedBox(
+          width: 44,
+          height: 44,
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: Colors.black.withValues(alpha: 0.35),
+                    border: Border.all(color: AppColors.primaryYellow.withValues(alpha: 0.35)),
+                  ),
+                  child: Transform.rotate(
+                    angle: -0.4,
+                    child: const Icon(Icons.send_outlined, color: Colors.white, size: 20),
+                  ),
+                ),
+              ),
+              if (unread > 0)
+                Positioned(
+                  right: -2,
+                  top: -2,
+                  child: Container(
+                    constraints: const BoxConstraints(minWidth: 19, minHeight: 19),
+                    padding: const EdgeInsets.symmetric(horizontal: 5),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFF2D55),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: Colors.black, width: 1.5),
+                    ),
+                    child: Text(
+                      unread > 9 ? '9+' : '$unread',
+                      style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w900),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
       ),
     );
   }

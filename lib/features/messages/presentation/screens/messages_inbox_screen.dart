@@ -610,7 +610,11 @@ class _MessagesInboxScreenState extends ConsumerState<MessagesInboxScreen> {
                         children: [
                           Expanded(
                             child: Text(
-                              conv.lastMessage,
+                              isUnread
+                                  ? (conv.unreadCount == 1
+                                      ? '1 new message'
+                                      : '${conv.unreadCount > 9 ? '9+' : conv.unreadCount} new messages')
+                                  : conv.lastMessage,
                               style: TextStyle(
                                 color: isUnread ? Colors.white : LuxeColors.textMuted,
                                 fontSize: 13,

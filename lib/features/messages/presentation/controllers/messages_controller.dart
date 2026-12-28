@@ -11,6 +11,33 @@ import '../../domain/models/chat_message.dart';
 import '../../domain/models/message_privacy_settings.dart';
 import '../../../../core/utils/server_time.dart';
 
+/// A banner about new messages. Never carries the message text, like Instagram.
+class IncomingMessageAlert {
+  const IncomingMessageAlert({
+    required this.peerId,
+    required this.name,
+    required this.avatar,
+    required this.count,
+    required this.senders,
+  });
+
+  /// The one person who wrote (when [senders] is 1).
+  final String peerId;
+  final String name;
+  final String avatar;
+
+  /// New messages since the last banner went away.
+  final int count;
+
+  /// How many different people wrote.
+  final int senders;
+
+  String get title => senders > 1 ? '$count new messages' : name;
+  String get message => senders > 1
+      ? 'From $senders people'
+      : (count == 1 ? 'sent you a message' : '$count new messages');
+}
+
 /// State of the Messages feature.
 class MessagesState {
   final List<ChatConversation> conversations;
@@ -18,6 +45,10 @@ class MessagesState {
   final MessagePrivacySettings privacySettings;
   final String searchQuery;
   final bool isLoading;
+
+  /// Latest banner, and a counter that changes every time a new one should show.
+  final IncomingMessageAlert? incoming;
+  final int incomingId;
 
   const MessagesState({
     this.conversations = const [],
@@ -27,7 +58,12 @@ class MessagesState {
     ),
     this.searchQuery = '',
     this.isLoading = false,
+    this.incoming,
+    this.incomingId = 0,
   });
+
+  /// Chats with something unread: the number on the Messages button.
+  int get unreadChats => conversations.where((c) => c.unreadCount > 0).length;
 
   int get totalUnreadCount =>
       conversations.fold<int>(0, (sum, conv) => sum + conv.unreadCount);
@@ -48,8 +84,12 @@ class MessagesState {
     MessagePrivacySettings? privacySettings,
     String? searchQuery,
     bool? isLoading,
+    IncomingMessageAlert? incoming,
+    int? incomingId,
   }) {
     return MessagesState(
+      incoming: incoming ?? this.incoming,
+      incomingId: incomingId ?? this.incomingId,
       conversations: conversations ?? this.conversations,
       threadMessages: threadMessages ?? this.threadMessages,
       privacySettings: privacySettings ?? this.privacySettings,
@@ -97,6 +137,7 @@ class MessagesController extends StateNotifier<MessagesState> {
           final peerId = senderId == myId ? data['recipientId']?.toString() ?? '' : senderId;
           if (peerId.isNotEmpty) {
             if (peerId == _openPeerId) fetchThreadMessages(peerId);
+            if (senderId != myId) receiveIncoming(data);
             fetchConversations();
           }
         } else if (event == 'dm_read' && data is Map<String, dynamic>) {
@@ -107,7 +148,55 @@ class MessagesController extends StateNotifier<MessagesState> {
   }
 
   /// The chat screen with [peerId] opened (or closed, with null).
-  void setOpenChat(String? peerId) => _openPeerId = peerId;
+  void setOpenChat(String? peerId) {
+    _openPeerId = peerId;
+    if (peerId != null) {
+      _recent.remove(peerId);
+      // Opening the chat reads it: clear its unread count straight away.
+      state = state.copyWith(conversations: [
+        for (final c in state.conversations) c.peerId == peerId ? c.copyWith(unreadCount: 0) : c,
+      ]);
+    }
+  }
+
+  /// New messages per person since the last banner was dismissed (for "3 new messages").
+  final Map<String, int> _recent = {};
+  DateTime _recentSince = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// Someone else's message arrived: raise the chat's unread count and show a banner,
+  /// unless that chat is already open.
+  void receiveIncoming(Map<String, dynamic> data) {
+    final senderId = data['senderId']?.toString() ?? '';
+    if (senderId.isEmpty || senderId == _openPeerId) return;
+    final now = DateTime.now();
+    // Messages within a few seconds of each other share one banner.
+    if (now.difference(_recentSince) > const Duration(seconds: 8)) _recent.clear();
+    _recentSince = now;
+    _recent[senderId] = (_recent[senderId] ?? 0) + 1;
+
+    final known = state.conversations.any((c) => c.peerId == senderId);
+    final name = (data['senderUsername']?.toString().isNotEmpty ?? false)
+        ? data['senderUsername'].toString()
+        : (data['senderName']?.toString() ?? 'Someone');
+    var avatar = data['senderAvatar']?.toString() ?? '';
+    if (avatar.startsWith('/')) avatar = '${ApiConfig.baseUrl}$avatar';
+    state = state.copyWith(
+      conversations: known
+          ? [
+              for (final c in state.conversations)
+                c.peerId == senderId ? c.copyWith(unreadCount: c.unreadCount + 1) : c,
+            ]
+          : null,
+      incoming: IncomingMessageAlert(
+        peerId: senderId,
+        name: name,
+        avatar: avatar,
+        count: _recent.values.fold(0, (a, b) => a + b),
+        senders: _recent.length,
+      ),
+      incomingId: state.incomingId + 1,
+    );
+  }
 
   /// The other person read the chat: my messages to them now show "Seen".
   void applyRead(String readerId) {
@@ -614,3 +703,6 @@ final messagesControllerProvider =
     StateNotifierProvider<MessagesController, MessagesState>((ref) {
   return MessagesController(ref);
 });
+
+/// Number of chats with unread messages (badge on the Messages button).
+final unreadChatsCountProvider = Provider<int>((ref) => ref.watch(messagesControllerProvider).unreadChats);
