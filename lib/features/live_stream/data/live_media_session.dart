@@ -69,6 +69,20 @@ class LiveHostMedia {
     preview.value = track;
   }
 
+  /// A still picture from the camera (used as the live's cover when none was chosen).
+  /// Returns null if this phone can't take one.
+  Future<Uint8List?> captureFrame() async {
+    final track = _camera;
+    if (track == null) return null;
+    try {
+      final buffer = await track.mediaStreamTrack.captureFrame().timeout(const Duration(seconds: 3));
+      final bytes = buffer.asUint8List();
+      return bytes.isEmpty ? null : bytes;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Turns the back-camera light on or off. Returns false when this camera has none.
   Future<bool> setTorch(bool on) async {
     final track = _camera;

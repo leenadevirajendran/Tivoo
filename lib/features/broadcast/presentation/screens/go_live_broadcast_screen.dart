@@ -1,8 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
@@ -14,7 +14,6 @@ import '../../../../core/network/tivoo_http_client.dart';
 import '../../../../core/services/session_storage.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
-import '../../../../core/theme/luxe_theme.dart';
 import '../../../../core/widgets/custom_avatar.dart';
 import '../../../../core/widgets/glow_icon_button.dart';
 import '../../../../core/widgets/gradient_button.dart';
@@ -250,6 +249,8 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
         return;
       }
 
+      // No cover chosen: use a picture from the camera, so the live list never shows a blank card.
+      _coverBytes ??= await _media.captureFrame();
       final uploadedCoverUrl = await _uploadCoverIfSelected(token);
       String? streamId;
 
@@ -838,6 +839,7 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
 
   @override
   void dispose() {
+    _countdownTimer?.cancel();
     ScreenAwake.release();
     unawaited(LiveKeepAlive.stop());
     WidgetsBinding.instance.removeObserver(this);
@@ -999,84 +1001,405 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
     );
   }
 
-  Widget _buildPreLiveBottomPanel() {
-    final bottomPadding = MediaQuery.paddingOf(context).bottom;
-    return Container(
-      decoration: BoxDecoration(
-        color: const Color(0xF20E0A28),
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.10)),
-      ),
-      padding: EdgeInsets.fromLTRB(0, 14, 0, bottomPadding > 0 ? bottomPadding + 8 : 16),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Padding(
-            padding: EdgeInsets.fromLTRB(20, 0, 20, 10),
-            child: Row(
+  // ---------------------------------------------------------------------------
+  // SCREEN 2: Go Live setup – full-screen camera, one title line, a big Go Live button
+  // ---------------------------------------------------------------------------
+
+  /// 3, 2, 1 before going live; null when no countdown is running.
+  int? _countdown;
+  Timer? _countdownTimer;
+
+  void _beginCountdown() {
+    if (_isStartingLive || _isLive || _countdown != null) return;
+    HapticFeedback.mediumImpact();
+    setState(() => _countdown = 3);
+    _countdownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      final next = (_countdown ?? 1) - 1;
+      if (next <= 0) {
+        timer.cancel();
+        _countdownTimer = null;
+        setState(() => _countdown = null);
+        HapticFeedback.heavyImpact();
+        unawaited(_startGoLive());
+      } else {
+        HapticFeedback.selectionClick();
+        setState(() => _countdown = next);
+      }
+    });
+  }
+
+  void _cancelCountdown() {
+    _countdownTimer?.cancel();
+    _countdownTimer = null;
+    if (mounted) setState(() => _countdown = null);
+  }
+
+  String get _displayTitle {
+    final typed = _titleController.text.trim();
+    return typed.isNotEmpty ? typed : 'Add a title';
+  }
+
+  /// Title, category and cover in one sheet, so the camera stays uncluttered.
+  Future<void> _openDetailsSheet({bool focusTitle = false}) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) => Padding(
+          padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
+          child: Container(
+            padding: EdgeInsets.fromLTRB(20, 12, 20, 20 + MediaQuery.paddingOf(ctx).bottom),
+            decoration: const BoxDecoration(
+              color: Color(0xFF141226),
+              borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(Icons.auto_awesome_rounded, color: LuxeColors.gold, size: 16),
-                SizedBox(width: 6),
-                Text(
-                  'Filters',
-                  style: TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w700),
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(2)),
+                  ),
                 ),
-                Spacer(),
-                Text(
-                  'Your viewers see this filter too',
-                  style: TextStyle(color: Colors.white54, fontSize: 11.5),
+                const SizedBox(height: 14),
+                const Text('Live details',
+                    style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 16),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    GestureDetector(
+                      onTap: () {
+                        Navigator.of(ctx).pop();
+                        _showCoverImagePickerSheet();
+                      },
+                      child: Container(
+                        width: 72,
+                        height: 96,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF221F3C),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: const Color(0xFFFFD600).withValues(alpha: 0.6)),
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: _coverBytes != null
+                            ? Image.memory(_coverBytes!, fit: BoxFit.cover)
+                            : const Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(Icons.add_photo_alternate_rounded, color: Color(0xFFFFD600), size: 24),
+                                  SizedBox(height: 4),
+                                  Text('Cover', style: TextStyle(color: Colors.white70, fontSize: 11)),
+                                ],
+                              ),
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          TextField(
+                            controller: _titleController,
+                            autofocus: focusTitle,
+                            maxLength: 80,
+                            textCapitalization: TextCapitalization.sentences,
+                            onChanged: (_) => setState(() {}),
+                            style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700),
+                            decoration: InputDecoration(
+                              hintText: 'What is your live about?',
+                              hintStyle: const TextStyle(color: Colors.white38),
+                              counterStyle: const TextStyle(color: Colors.white38, fontSize: 10),
+                              filled: true,
+                              fillColor: const Color(0xFF0E0C1C),
+                              contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(12),
+                                borderSide: BorderSide.none,
+                              ),
+                              focusedBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(12),
+                                borderSide: const BorderSide(color: Color(0xFFFFD600)),
+                              ),
+                            ),
+                          ),
+                          const Text(
+                            'No cover? We use a picture from your camera.',
+                            style: TextStyle(color: Colors.white38, fontSize: 11),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                const Text('Category',
+                    style: TextStyle(color: Colors.white70, fontSize: 13, fontWeight: FontWeight.w700)),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final cat in _categories)
+                      ChoiceChip(
+                        label: Text(cat),
+                        selected: _selectedCategory == cat,
+                        onSelected: (_) {
+                          setState(() => _selectedCategory = cat);
+                          setSheet(() {});
+                        },
+                        selectedColor: const Color(0xFFFFD600),
+                        backgroundColor: const Color(0xFF221F3C),
+                        labelStyle: TextStyle(
+                          color: _selectedCategory == cat ? Colors.black : Colors.white70,
+                          fontWeight: FontWeight.w700,
+                        ),
+                        side: BorderSide(color: Colors.white.withValues(alpha: 0.12)),
+                        showCheckmark: false,
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 18),
+                SizedBox(
+                  width: double.infinity,
+                  height: 48,
+                  child: ElevatedButton(
+                    onPressed: () => Navigator.of(ctx).pop(),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFFFFD600),
+                      foregroundColor: Colors.black,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    ),
+                    child: const Text('Done', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+                  ),
                 ),
               ],
             ),
           ),
+        ),
+      ),
+    );
+    if (mounted) setState(() {});
+  }
+
+  Widget _buildPreLiveUI() {
+    final topPadding = MediaQuery.paddingOf(context).top;
+    final user = ref.watch(authControllerProvider).currentUser;
+    final avatar = user != null && user.avatarUrl.isNotEmpty ? ApiConfig.resolveMediaUrl(user.avatarUrl) : null;
+
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        // Soft shade at the top and bottom so the buttons stay readable over any scene.
+        const IgnorePointer(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [Color(0x99000000), Colors.transparent, Colors.transparent, Color(0xCC000000)],
+                stops: [0, 0.18, 0.55, 1],
+              ),
+            ),
+          ),
+        ),
+
+        // Close on the left; camera tools down the right side.
+        Positioned(
+          top: topPadding + 8,
+          left: 16,
+          child: GlowIconButton(icon: Icons.close_rounded, onTap: () => Navigator.of(context).pop()),
+        ),
+        Positioned(
+          top: topPadding + 8,
+          right: 14,
+          child: Column(
+            children: [
+              _SetupTool(icon: Icons.cameraswitch_rounded, label: 'Flip', onTap: _flipCamera),
+              const SizedBox(height: 14),
+              _SetupTool(
+                icon: Icons.photo_rounded,
+                label: 'Cover',
+                image: _coverBytes,
+                onTap: _showCoverImagePickerSheet,
+              ),
+              const SizedBox(height: 14),
+              _SetupTool(icon: Icons.tune_rounded, label: 'Details', onTap: _openDetailsSheet),
+            ],
+          ),
+        ),
+
+        // Bottom: who is going live and the title, then filters and the Go Live button.
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                child: Row(
+                  children: [
+                    CustomAvatar(radius: 20, imageUrl: avatar),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: GestureDetector(
+                        onTap: () => _openDetailsSheet(focusTitle: true),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    _displayTitle,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: _titleController.text.trim().isEmpty ? Colors.white70 : Colors.white,
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w800,
+                                      shadows: const [Shadow(color: Colors.black54, blurRadius: 6)],
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                const Icon(Icons.edit_rounded, color: Colors.white70, size: 15),
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFFFD600).withValues(alpha: 0.18),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(color: const Color(0xFFFFD600).withValues(alpha: 0.5)),
+                              ),
+                              child: Text(
+                                '# $_selectedCategory',
+                                style: const TextStyle(
+                                    color: Color(0xFFFFD600), fontSize: 11.5, fontWeight: FontWeight.w800),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              _buildPreLiveBottomPanel(),
+            ],
+          ),
+        ),
+
+        // 3, 2, 1 — tap anywhere to cancel.
+        if (_countdown != null)
+          Positioned.fill(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: _cancelCountdown,
+              child: ColoredBox(
+                color: Colors.black45,
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    TweenAnimationBuilder<double>(
+                      key: ValueKey(_countdown),
+                      tween: Tween(begin: 1.6, end: 1),
+                      duration: const Duration(milliseconds: 450),
+                      curve: Curves.easeOutBack,
+                      builder: (context, scale, child) => Transform.scale(scale: scale, child: child),
+                      child: Text(
+                        '$_countdown',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 120,
+                          fontWeight: FontWeight.w900,
+                          shadows: [Shadow(color: Color(0xFFFF2DC0), blurRadius: 30)],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    const Text('Going live… tap to cancel',
+                        style: TextStyle(color: Colors.white70, fontSize: 14, fontWeight: FontWeight.w600)),
+                  ],
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildPreLiveBottomPanel() {
+    final bottomPadding = MediaQuery.paddingOf(context).bottom;
+    return Container(
+      decoration: BoxDecoration(
+        color: const Color(0xE60E0A28),
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.10)),
+      ),
+      padding: EdgeInsets.fromLTRB(0, 12, 0, bottomPadding > 0 ? bottomPadding + 8 : 16),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
           LiveFilterPicker(selected: _filter, onSelected: _setFilter),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 20),
             child: SizedBox(
               width: double.infinity,
-              height: 52,
+              height: 60,
               child: DecoratedBox(
                 decoration: BoxDecoration(
                   gradient: const LinearGradient(
                     colors: [Color(0xFF8B2CFF), Color(0xFFFF2DC0), Color(0xFFFF5282)],
                   ),
-                  borderRadius: BorderRadius.circular(26),
+                  borderRadius: BorderRadius.circular(30),
+                  boxShadow: const [BoxShadow(color: Color(0x66FF2DC0), blurRadius: 22, offset: Offset(0, 6))],
                 ),
                 child: Material(
                   color: Colors.transparent,
                   child: InkWell(
-                    borderRadius: BorderRadius.circular(26),
-                    onTap: _isStartingLive ? null : _startGoLive,
+                    borderRadius: BorderRadius.circular(30),
+                    onTap: _isStartingLive ? null : _beginCountdown,
                     child: Center(
                       child: _isStartingLive
                           ? const Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 SizedBox(
-                                  width: 18,
-                                  height: 18,
-                                  child: CircularProgressIndicator(strokeWidth: 2.2, color: Colors.white),
+                                  width: 20,
+                                  height: 20,
+                                  child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white),
                                 ),
-                                SizedBox(width: 10),
-                                Text(
-                                  'Starting your live…',
-                                  style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700),
-                                ),
+                                SizedBox(width: 12),
+                                Text('Starting your live…',
+                                    style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800)),
                               ],
                             )
                           : const Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Icon(Icons.sensors_rounded, color: Colors.white, size: 22),
-                                SizedBox(width: 8),
+                                Icon(Icons.sensors_rounded, color: Colors.white, size: 26),
+                                SizedBox(width: 10),
                                 Text(
                                   'Go Live',
                                   style: TextStyle(
                                     color: Colors.white,
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w800,
-                                    letterSpacing: 0.5,
+                                    fontSize: 19,
+                                    fontWeight: FontWeight.w900,
+                                    letterSpacing: 0.6,
                                   ),
                                 ),
                               ],
@@ -1085,252 +1408,6 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
                   ),
                 ),
               ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ---------------------------------------------------------------------------
-  // SCREEN 2: Pre-Live Filter Selection Studio
-  // ---------------------------------------------------------------------------
-  Widget _buildPreLiveUI() {
-    final topPadding = MediaQuery.paddingOf(context).top;
-
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        // Top Header: [ X ] [ Go Live Title ] [ Flip Camera ]
-        Positioned(
-          top: topPadding + 8,
-          left: 16,
-          right: 16,
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              GlowIconButton(
-                icon: Icons.close_rounded,
-                onTap: () => Navigator.of(context).pop(),
-              ),
-              const Text(
-                'Go Live',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 18,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 0.5,
-                ),
-              ),
-              GlowIconButton(
-                icon: Icons.cameraswitch_rounded,
-                onTap: _flipCamera,
-              ),
-            ],
-          ),
-        ),
-
-        // Live Setup Card: Cover Image (Camera / File Manager), Title, Category
-        Positioned(
-          top: topPadding + 62,
-          left: 16,
-          right: 16,
-          child: _buildPreLiveSetupCard(),
-        ),
-
-        // Bottom Filter Studio Panel
-        Positioned(
-          left: 0,
-          right: 0,
-          bottom: 0,
-          child: _buildPreLiveBottomPanel(),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildPreLiveSetupCard() {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: const Color(0xFF141226).withValues(alpha: 0.90),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: const Color(0xFFFFD600).withValues(alpha: 0.35),
-          width: 1.2,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.55),
-            blurRadius: 18,
-            offset: const Offset(0, 6),
-          ),
-        ],
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Cover Image Box (Camera / Gallery / File Manager)
-              GestureDetector(
-                onTap: _showCoverImagePickerSheet,
-                child: Stack(
-                  children: [
-                    Container(
-                      width: 80,
-                      height: 80,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF221F3C),
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(
-                          color: const Color(0xFFFFD600).withValues(alpha: 0.7),
-                          width: 1.5,
-                        ),
-                      ),
-                      clipBehavior: Clip.antiAlias,
-                      child: _coverBytes != null
-                          ? Image.memory(_coverBytes!, fit: BoxFit.cover)
-                          : Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                const Icon(
-                                  Icons.add_a_photo_rounded,
-                                  color: Color(0xFFFFD600),
-                                  size: 26,
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  'Set Cover',
-                                  style: TextStyle(
-                                    color: Colors.white.withValues(alpha: 0.9),
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              ],
-                            ),
-                    ),
-                    Positioned(
-                      right: 4,
-                      bottom: 4,
-                      child: Container(
-                        padding: const EdgeInsets.all(4),
-                        decoration: const BoxDecoration(
-                          color: Color(0xFFFFD600),
-                          shape: BoxShape.circle,
-                        ),
-                        child: const Icon(
-                          Icons.camera_alt_rounded,
-                          color: Colors.black,
-                          size: 13,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 12),
-              // Stream Title & Details
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    TextField(
-                      controller: _titleController,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 14.5,
-                        fontWeight: FontWeight.w700,
-                      ),
-                      decoration: InputDecoration(
-                        isDense: true,
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                        hintText: 'Enter stream title...',
-                        hintStyle: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.4),
-                          fontSize: 13.5,
-                        ),
-                        filled: true,
-                        fillColor: const Color(0xFF0E0C1C),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
-                          borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.15)),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
-                          borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.2)),
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
-                          borderSide: const BorderSide(color: Color(0xFFFFD600)),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    // Hint row
-                    Row(
-                      children: [
-                        const Icon(Icons.touch_app_rounded, color: Color(0xFFFFD600), size: 14),
-                        const SizedBox(width: 4),
-                        Expanded(
-                          child: Text(
-                            'Tap cover to choose from Camera / Files',
-                            style: TextStyle(
-                              color: Colors.white.withValues(alpha: 0.7),
-                              fontSize: 10.5,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          // Category selection pills
-          SizedBox(
-            height: 28,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              itemCount: _categories.length,
-              separatorBuilder: (context, index) => const SizedBox(width: 8),
-              itemBuilder: (context, index) {
-                final cat = _categories[index];
-                final isSelected = _selectedCategory == cat;
-                return GestureDetector(
-                  onTap: () => setState(() => _selectedCategory = cat),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 180),
-                    padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: isSelected
-                          ? const Color(0xFFFFD600)
-                          : const Color(0xFF221F3C),
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(
-                        color: isSelected
-                            ? const Color(0xFFFFD600)
-                            : Colors.white.withValues(alpha: 0.15),
-                      ),
-                    ),
-                    child: Text(
-                      cat,
-                      style: TextStyle(
-                        color: isSelected ? Colors.black : Colors.white70,
-                        fontSize: 11.5,
-                        fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                );
-              },
             ),
           ),
         ],
@@ -1687,6 +1764,54 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
               child: const Text(
                 'Cancel',
                 style: TextStyle(color: Colors.white54),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Round tool button down the right side of the Go Live camera (Flip, Cover, Details).
+class _SetupTool extends StatelessWidget {
+  const _SetupTool({required this.icon, required this.label, required this.onTap, this.image});
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  final Uint8List? image;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: label,
+      child: GestureDetector(
+        onTap: onTap,
+        child: Column(
+          children: [
+            Container(
+              width: 46,
+              height: 46,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: Colors.black.withValues(alpha: 0.4),
+                border: Border.all(color: Colors.white.withValues(alpha: 0.25)),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: image != null
+                  ? Image.memory(image!, fit: BoxFit.cover)
+                  : Icon(icon, color: Colors.white, size: 22),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              label,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                shadows: [Shadow(color: Colors.black54, blurRadius: 4)],
               ),
             ),
           ],
