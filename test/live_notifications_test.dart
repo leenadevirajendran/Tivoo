@@ -23,6 +23,15 @@ ActivityController _controller() =>
     ActivityController(null, MockClient((_) async => http.Response('{}', 200)), false);
 
 void main() {
+  test('a follow request shows a banner but stays out of the list and the badge', () {
+    final c = _controller();
+    c.receiveLive(_note('fr1', type: 'follow_request'));
+    expect(c.state.allActivities, isEmpty);
+    expect(c.state.unreadCount, 0);
+    expect(c.state.live?.type, ActivityType.followRequest);
+    expect(c.state.liveId, 1);
+  });
+
   test('a live notification goes to the top and raises the badge', () {
     final c = _controller();
     c.receiveLive(_note('n1'));

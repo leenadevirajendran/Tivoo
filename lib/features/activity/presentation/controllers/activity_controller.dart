@@ -136,6 +136,12 @@ class ActivityController extends StateNotifier<ActivityState> {
   void receiveLive(Map<String, dynamic> raw) {
     final item = _parseItem(raw);
     if (item.id.isEmpty || state.allActivities.any((a) => a.id == item.id)) return;
+    // Follow requests live in the "Follow requests" row, not in the list or the badge.
+    if (item.type == ActivityType.followRequest) {
+      state = state.copyWith(live: item, liveId: state.liveId + 1);
+      _ref?.read(followRequestsProvider.notifier).fetchRequests(silent: true);
+      return;
+    }
     state = state.copyWith(
       allActivities: [item, ...state.allActivities],
       unreadCount: item.isRead ? state.unreadCount : state.unreadCount + 1,
@@ -193,7 +199,7 @@ class ActivityController extends StateNotifier<ActivityState> {
           final parsed = <ActivityItemModel>[
             for (final raw in (data['notifications'] as List))
               if (raw is Map<String, dynamic>) _parseItem(raw),
-          ];
+          ]..removeWhere((n) => n.type == ActivityType.followRequest);
 
           final serverUnread = (data['unreadCount'] as num?)?.toInt() ??
               parsed.where((n) => !n.isRead).length;

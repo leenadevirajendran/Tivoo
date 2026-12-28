@@ -228,3 +228,17 @@ class ChatConversation {
     );
   }
 }
+
+/// Where the "N new messages" divider goes when a chat opens with [unread] unread messages:
+/// the index of the oldest of the last [unread] messages the other person sent, or -1.
+int firstUnreadIndex(List<ChatMessage> thread, int unread) {
+  if (unread <= 0) return -1;
+  var seen = 0;
+  for (var i = thread.length - 1; i >= 0; i--) {
+    if (thread[i].isMe) continue;
+    seen++;
+    if (seen == unread) return i;
+  }
+  // Fewer loaded than unread: start at the oldest loaded message from them.
+  return thread.indexWhere((m) => !m.isMe);
+}

@@ -312,7 +312,15 @@ void main() {
         );
       }
       if (req.url.path == '/api/follows/requests') {
-        return http.Response(jsonEncode({'items': [], 'total': 0}), 200);
+        return http.Response(
+          jsonEncode({
+            'items': [
+              {'userId': 'u_2', 'userName': 'rhea_k', 'userFullName': 'Rhea Kapoor', 'status': 'requested'},
+            ],
+            'total': 1,
+          }),
+          200,
+        );
       }
       return http.Response('{}', 200);
     });
@@ -363,13 +371,15 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
 
-    expect(find.textContaining('Rhea Kapoor', findRichText: true), findsOneWidget);
+    // Follow requests show only in the "Follow requests" row, not as list cards.
+    expect(find.text('Follow requests'), findsOneWidget);
+    expect(find.textContaining('requested to follow', findRichText: true), findsNothing);
     expect(find.textContaining('Kabir Shah', findRichText: true), findsOneWidget);
     expect(readAllCalled, isTrue);
     expect(container.read(activityControllerProvider).unreadCount, 0);
 
-    // Tapping follow_request opens FollowRequestsScreen
-    await tester.tap(find.text('Review'));
+    // Tapping the Follow requests row opens FollowRequestsScreen
+    await tester.tap(find.text('Follow requests'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.byType(FollowRequestsScreen), findsOneWidget);

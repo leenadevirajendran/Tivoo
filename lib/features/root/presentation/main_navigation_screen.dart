@@ -51,8 +51,9 @@ class MainNavigationScreen extends ConsumerWidget {
         context,
         title: alert.title,
         message: alert.message,
-        icon: Icons.send_rounded,
-        duration: const Duration(milliseconds: 3600),
+        icon: Icons.forum_rounded,
+        duration: const Duration(seconds: 3),
+        tag: 'incoming_message',
         onTap: () => Navigator.of(context).push(
           MaterialPageRoute(
             builder: (_) => alert.senders > 1

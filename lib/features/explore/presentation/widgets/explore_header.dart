@@ -101,7 +101,7 @@ class MessagesButton extends ConsumerWidget {
                   ),
                   child: Transform.rotate(
                     angle: -0.4,
-                    child: const Icon(Icons.send_outlined, color: Colors.white, size: 20),
+                    child: const Icon(Icons.forum_outlined, color: Colors.white, size: 21),
                   ),
                 ),
               ),

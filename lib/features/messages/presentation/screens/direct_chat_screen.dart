@@ -43,16 +43,57 @@ class _DirectChatScreenState extends ConsumerState<DirectChatScreen> {
   bool _isComposing = false;
   late final MessagesController _messages;
 
+  /// Unread messages when the chat opened, and the first of them: the "N new messages"
+  /// divider sits above it (Instagram style) and the chat opens there.
+  int _unreadAtOpen = 0;
+  String? _firstUnreadId;
+  bool _threadLoaded = false;
+  final GlobalKey _unreadDividerKey = GlobalKey();
+
   @override
   void initState() {
     super.initState();
     _messages = ref.read(messagesControllerProvider.notifier);
+    for (final c in ref.read(messagesControllerProvider).conversations) {
+      if (c.peerId == widget.peerId) _unreadAtOpen = c.unreadCount;
+    }
     _messages.setOpenChat(widget.peerId);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      ref.read(messagesControllerProvider.notifier).fetchThreadMessages(widget.peerId);
-      ref.read(messagesControllerProvider.notifier).markAsRead(widget.peerId);
-      _scrollToBottom();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final load = _messages.fetchThreadMessages(widget.peerId);
+      _messages.markAsRead(widget.peerId);
+      _jumpToBottom();
+      await load;
+      if (!mounted) return;
+      setState(() => _threadLoaded = true);
+      await WidgetsBinding.instance.endOfFrame;
+      await _openAtUnread();
     });
+  }
+
+  void _jumpToBottom() {
+    if (_scrollController.hasClients) {
+      _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
+    }
+  }
+
+  /// Opens at the newest messages, or at the unread divider when there is one.
+  Future<void> _openAtUnread() async {
+    _jumpToBottom();
+    if (_firstUnreadId == null) return;
+    // The list builds lazily: step up until the divider is built, then bring it into view.
+    for (var i = 0; i < 30 && mounted; i++) {
+      await WidgetsBinding.instance.endOfFrame;
+      final ctx = _unreadDividerKey.currentContext;
+      if (ctx != null) {
+        if (!ctx.mounted) return;
+        await Scrollable.ensureVisible(ctx, alignment: 0.15, duration: Duration.zero);
+        return;
+      }
+      if (!_scrollController.hasClients) return;
+      final pos = _scrollController.position;
+      if (pos.pixels <= pos.minScrollExtent) return;
+      _scrollController.jumpTo((pos.pixels - pos.viewportDimension * 0.8).clamp(pos.minScrollExtent, pos.maxScrollExtent));
+    }
   }
 
   @override
@@ -123,6 +164,10 @@ class _DirectChatScreenState extends ConsumerState<DirectChatScreen> {
         .canMessageUser(widget.peerId, isFollowing: isFollowing);
 
     final thread = messagesState.threadMessages[widget.peerId] ?? [];
+    if (_threadLoaded && _firstUnreadId == null && _unreadAtOpen > 0 && thread.isNotEmpty) {
+      final i = firstUnreadIndex(thread, _unreadAtOpen);
+      if (i >= 0) _firstUnreadId = thread[i].id;
+    }
     // Instagram-style "Seen" / "Sent" goes under my latest message only.
     final lastMine = thread.lastIndexWhere((m) => m.isMe);
 
@@ -157,6 +202,7 @@ class _DirectChatScreenState extends ConsumerState<DirectChatScreen> {
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 if (showDateHeader) _buildDateHeader(msg.timestamp),
+                                if (msg.id == _firstUnreadId) _buildUnreadDivider(),
                                 _buildMessageBubble(msg),
                                 if (index == lastMine || msg.status == MessageStatus.failed) _buildSeenLabel(msg),
                               ],
@@ -168,6 +214,35 @@ class _DirectChatScreenState extends ConsumerState<DirectChatScreen> {
               ],
             ),
           ),
+        ],
+      ),
+    );
+  }
+
+  /// "──── 3 new messages ────" above the first message that was unread when the chat opened.
+  Widget _buildUnreadDivider() {
+    final label = _unreadAtOpen == 1 ? '1 new message' : '$_unreadAtOpen new messages';
+    final line = Expanded(
+      child: Container(height: 1, color: LuxeColors.purple.withValues(alpha: 0.45)),
+    );
+    return Padding(
+      key: _unreadDividerKey,
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: Row(
+        children: [
+          line,
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: Text(
+              label,
+              style: const TextStyle(
+                color: Colors.white70,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          line,
         ],
       ),
     );

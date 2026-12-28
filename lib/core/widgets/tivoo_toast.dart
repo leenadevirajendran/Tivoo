@@ -12,6 +12,7 @@ class TivooToast {
 
   static OverlayEntry? _current;
   static Timer? _timer;
+  static String? _tag;
 
   static void show(
     BuildContext context, {
@@ -21,10 +22,20 @@ class TivooToast {
     bool isError = false,
     Duration duration = const Duration(milliseconds: 2800),
     VoidCallback? onTap,
+    String? tag,
   }) {
     final overlay = Overlay.maybeOf(context, rootOverlay: true);
     if (overlay == null) return;
-    dismiss();
+    // An update to a banner already on screen (same [tag]) keeps its timer, so a run of
+    // new messages can't keep it up forever.
+    final keepTimer = tag != null && tag == _tag && _current != null && (_timer?.isActive ?? false);
+    final timer = keepTimer ? _timer : null;
+    if (keepTimer) {
+      _timer = null;
+      _removeEntry();
+    } else {
+      dismiss();
+    }
 
     late final OverlayEntry entry;
     entry = OverlayEntry(
@@ -45,15 +56,19 @@ class TivooToast {
       ),
     );
     _current = entry;
+    _tag = tag;
     overlay.insert(entry);
-    _timer = Timer(duration, () {
-      if (identical(_current, entry)) dismiss();
-    });
+    _timer = timer ?? Timer(duration, dismiss);
   }
 
   static void dismiss() {
     _timer?.cancel();
     _timer = null;
+    _tag = null;
+    _removeEntry();
+  }
+
+  static void _removeEntry() {
     final entry = _current;
     _current = null;
     if (entry != null && entry.mounted) entry.remove();
