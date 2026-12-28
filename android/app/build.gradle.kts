@@ -47,3 +47,11 @@ kotlin {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    // Face effects for the live camera (app/src/main/kotlin/.../effects):
+    // on-device face finding (free, no account) and the WebRTC classes the live camera uses.
+    implementation("com.google.mlkit:face-detection:16.1.7")
+    compileOnly(project(":flutter_webrtc"))
+    compileOnly("io.github.webrtc-sdk:android:150.7871.09")
+}

@@ -4,6 +4,7 @@ import android.os.Build
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import com.example.tivoo.effects.FaceEffectsChannel
 
 class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -16,5 +17,7 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+        // Beauty and face stickers drawn into the live camera's video.
+        FaceEffectsChannel.register(flutterEngine.dartExecutor.binaryMessenger)
     }
 }

@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:tivoo/core/services/face_effects.dart';
+import 'package:tivoo/features/broadcast/presentation/widgets/face_effects_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -169,6 +171,33 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
         behavior: SnackBarBehavior.floating,
         backgroundColor: error ? Colors.redAccent : const Color(0xFF1E1840),
       ));
+  }
+
+  /// Beauty and face stickers. They are drawn into the camera's video itself, so the host's
+  /// preview and every viewer see them; nothing goes to the server.
+  void _openEffectsSheet() {
+    if (_useFallbackFeed) {
+      _showSnack('Effects need the camera.');
+      return;
+    }
+    if (!FaceEffects.isSupported) {
+      _showSnack('Effects are available on Android for now.');
+      return;
+    }
+    var warned = false;
+    FaceEffectsSheet.show(
+      context,
+      initial: _media.effect,
+      onChanged: (effect) async {
+        final ok = await _media.setEffect(effect);
+        if (!mounted) return;
+        setState(() {});
+        if (!ok && effect.isOn && !warned) {
+          warned = true;
+          _showSnack("Effects couldn't start on this camera.", error: true);
+        }
+      },
+    );
   }
 
   /// The host picks a filter. Once live, the server stores it and tells every viewer.
@@ -1232,6 +1261,8 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
                 onTap: _showCoverImagePickerSheet,
               ),
               const SizedBox(height: 14),
+              _SetupTool(icon: Icons.face_retouching_natural_rounded, label: 'Effects', onTap: _openEffectsSheet),
+              const SizedBox(height: 14),
               _SetupTool(icon: Icons.tune_rounded, label: 'Details', onTap: _openDetailsSheet),
             ],
           ),
@@ -1564,6 +1595,13 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
                 onTap: _openLiveFilterSheet,
                 label: 'Filters',
                 hasGlow: true,
+              ),
+              SizedBox(height: _pkActionsTop() == null ? 12 : 8),
+              _buildRightAction(
+                icon: Icons.face_retouching_natural_rounded,
+                color: _media.effect.isOn ? const Color(0xFFFFD21F) : Colors.white,
+                onTap: _openEffectsSheet,
+                label: 'Effects',
               ),
               SizedBox(height: _pkActionsTop() == null ? 12 : 8),
               _buildRightAction(

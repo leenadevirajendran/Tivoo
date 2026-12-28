@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:livekit_client/livekit_client.dart' as lk;
 
 import '../../../core/services/device_profile.dart';
+import '../../../core/services/face_effects.dart';
 
 /// Where a live video connection stands, for the "Connecting…" / "Reconnecting…" overlays.
 enum LiveMediaStatus { idle, connecting, live, reconnecting, ended, failed }
@@ -40,12 +41,30 @@ class LiveHostMedia {
   lk.EventsListener<lk.RoomEvent>? _listener;
   lk.CameraPosition _position = lk.CameraPosition.front;
   bool _torch = false;
+  FaceEffect _effect = FaceEffect.off;
 
   final ValueNotifier<lk.LocalVideoTrack?> preview = ValueNotifier(null);
   final ValueNotifier<LiveMediaStatus> status = ValueNotifier(LiveMediaStatus.idle);
 
   bool get isFrontCamera => _position == lk.CameraPosition.front;
   bool get torchOn => _torch;
+  FaceEffect get effect => _effect;
+
+  /// Beauty and face stickers, drawn into the camera's video on the phone, so the preview
+  /// and every viewer see them. Returns false when this phone can't draw them.
+  Future<bool> setEffect(FaceEffect effect) async {
+    _effect = effect;
+    final attached = await _attachEffects();
+    await FaceEffects.apply(effect);
+    return attached;
+  }
+
+  /// The effects engine works on one camera track; flipping the camera makes a new one.
+  Future<bool> _attachEffects() async {
+    final track = _camera;
+    if (track == null) return false;
+    return FaceEffects.attach(track.mediaStreamTrack.id ?? '');
+  }
 
   /// Opens the camera for the preview. The same track is published later, so the camera
   /// isn't closed and reopened when the host taps Go Live.
@@ -56,6 +75,7 @@ class LiveHostMedia {
     );
     _camera = track;
     preview.value = track;
+    if (_effect.isOn) await setEffect(_effect);
   }
 
   Future<void> flipCamera() async {
@@ -64,6 +84,7 @@ class LiveHostMedia {
     _position = isFrontCamera ? lk.CameraPosition.back : lk.CameraPosition.front;
     await track.setCameraPosition(_position);
     _torch = false;
+    if (_effect.isOn) await setEffect(_effect);
     // Rebuild the renderer so the mirror setting follows the camera.
     preview.value = null;
     preview.value = track;
@@ -142,6 +163,7 @@ class LiveHostMedia {
     final camera = _camera;
     _camera = null;
     preview.value = null;
+    await FaceEffects.detach();
     await camera?.stop();
     await camera?.dispose();
   }
