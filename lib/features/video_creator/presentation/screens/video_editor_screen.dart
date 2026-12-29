@@ -9,6 +9,7 @@ import 'package:video_player/video_player.dart';
 import '../../../../core/constants/app_assets.dart';
 import '../../../../core/theme/luxe_theme.dart';
 import '../../../../core/utils/video_source.dart';
+import '../../data/music_cache.dart';
 import '../../domain/models/video_creation_state.dart';
 import '../widgets/editor_trim_timeline.dart';
 import '../widgets/music_picker_sheet.dart';
@@ -47,6 +48,7 @@ class _VideoEditorScreenState extends State<VideoEditorScreen> {
   AudioPlayer? _music;
   String? _musicUrl; // song loaded in [_music]
   bool _musicLoading = false;
+  bool _musicSyncBusy = false;
   DateTime? _lastMusicSyncAt;
 
   @override
@@ -183,8 +185,12 @@ class _VideoEditorScreenState extends State<VideoEditorScreen> {
     _musicLoading = true;
     try {
       await player.stop();
+      _musicUrl = null;
       await player.setReleaseMode(ReleaseMode.loop);
-      await player.setSource(UrlSource(track.url));
+      // Played from a file on the phone: jumping with the video is instant that way.
+      final file = await MusicCache.fileFor(track);
+      if (!mounted || _state.selectedMusic?.id != track.id) return; // changed meanwhile
+      await player.setSource(DeviceFileSource(file.path));
       _musicUrl = track.url;
       _lastMusicSyncAt = null;
     } catch (_) {
@@ -204,25 +210,31 @@ class _VideoEditorScreenState extends State<VideoEditorScreen> {
   /// Keeps the song playing, paused and placed with the video. Checked about once a second.
   void _syncMusic(VideoPlayerController c, {bool force = false}) {
     final player = _music;
-    if (player == null || _musicUrl == null || _musicLoading || _previewHidden) return;
+    if (player == null || _musicUrl == null || _musicLoading || _previewHidden || _musicSyncBusy) return;
     final now = DateTime.now();
     if (!force && _lastMusicSyncAt != null && now.difference(_lastMusicSyncAt!).inMilliseconds < 1000) return;
     _lastMusicSyncAt = now;
+    _musicSyncBusy = true;
     unawaited(() async {
       try {
-        final want = _musicPositionFor(c.value.position);
         if (!c.value.isPlaying) {
           if (player.state == PlayerState.playing) await player.pause();
           return;
         }
         if (player.state != PlayerState.playing) {
-          await player.seek(want);
+          // Start first, then place it: playing never waits on the jump.
           await player.resume();
+          await player.seek(_musicPositionFor(c.value.position));
           return;
         }
         final at = await player.getCurrentPosition();
+        final want = _musicPositionFor(c.value.position);
         if (at == null || (at - want).inMilliseconds.abs() > 350) await player.seek(want);
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('Editor music sync: $e');
+      } finally {
+        _musicSyncBusy = false;
+      }
     }());
   }
 
