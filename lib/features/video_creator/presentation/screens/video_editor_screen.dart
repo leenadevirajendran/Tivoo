@@ -6,12 +6,9 @@ import 'package:video_player/video_player.dart';
 import '../../../../core/constants/app_assets.dart';
 import '../../../../core/theme/luxe_theme.dart';
 import '../../../../core/utils/video_source.dart';
-import '../../../broadcast/domain/models/camera_filter_model.dart';
-import '../../../broadcast/presentation/widgets/filter_overlay_widget.dart';
 import '../../domain/models/video_creation_state.dart';
 import '../widgets/editor_trim_timeline.dart';
 import '../widgets/music_picker_sheet.dart';
-import '../widgets/snap_lens_studio_sheet.dart';
 import '../widgets/video_filters.dart';
 import '../widgets/video_filter_overlay.dart';
 import 'post_video_screen.dart';
@@ -34,19 +31,13 @@ class _VideoEditorScreenState extends State<VideoEditorScreen> {
   // Overlays
   String? _activeText;
   Color _activeTextColor = const Color(0xFFFFD700);
-  String? _activeSticker;
   late VideoFilterItem _activeFilterItem;
   double _filterIntensity = 1.0;
   String? _activeEffect;
-  CameraFilterModel? _activeSnapLens;
 
   // Adjustments
   double _brightness = 0.0;
   double _contrast = 1.0;
-
-  static const List<String> _stickers = [
-    '🔥', '👑', '⭐', '💖', '💃', '🎉', '🚀', '💎', '✨', '🎧', '⚡', '💯',
-  ];
 
   @override
   void initState() {
@@ -54,27 +45,11 @@ class _VideoEditorScreenState extends State<VideoEditorScreen> {
     _state = widget.creationState;
     _activeText = _state.textOverlay;
     _activeTextColor = _state.textOverlayColor;
-    _activeSticker = _state.stickerEmoji;
     _activeFilterItem = VideoFilterRepository.filters.firstWhere(
       (f) => f.name.toLowerCase() == _state.filterName.toLowerCase() || f.id.toLowerCase() == _state.filterName.toLowerCase(),
       orElse: () => VideoFilterRepository.filters.length > 1 ? VideoFilterRepository.filters[1] : VideoFilterRepository.filters.first,
     );
-    _activeSnapLens = _state.activeSnapLens;
     _initVideo();
-  }
-
-  void _openSnapLensSheet() {
-    SnapLensStudioSheet.show(
-      context,
-      selectedLens: _activeSnapLens,
-      onSelectLens: (lens) {
-        setState(() {
-          _activeSnapLens = lens;
-          
-          _state.activeSnapLens = lens;
-        });
-      },
-    );
   }
 
   Future<void> _initVideo() async {
@@ -298,73 +273,6 @@ class _VideoEditorScreenState extends State<VideoEditorScreen> {
               ],
             );
           },
-        );
-      },
-    );
-  }
-
-  void _openStickersSheet() {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: const Color(0xFF131526),
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-      builder: (ctx) {
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(width: 36, height: 4, decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(2))),
-                const SizedBox(height: 14),
-                const Text('Choose a Sticker', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800)),
-                const SizedBox(height: 14),
-                GridView.builder(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 6,
-                    crossAxisSpacing: 10,
-                    mainAxisSpacing: 10,
-                  ),
-                  itemCount: _stickers.length,
-                  itemBuilder: (context, i) {
-                    final s = _stickers[i];
-                    return GestureDetector(
-                      onTap: () {
-                        setState(() {
-                          _activeSticker = s;
-                          _state.stickerEmoji = s;
-                        });
-                        Navigator.of(ctx).pop();
-                      },
-                      child: Container(
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.08),
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                        child: Center(child: Text(s, style: const TextStyle(fontSize: 26))),
-                      ),
-                    );
-                  },
-                ),
-                if (_activeSticker != null) ...[
-                  const SizedBox(height: 12),
-                  TextButton.icon(
-                    onPressed: () {
-                      setState(() {
-                        _activeSticker = null;
-                        _state.stickerEmoji = null;
-                      });
-                      Navigator.of(ctx).pop();
-                    },
-                    icon: const Icon(Icons.delete_outline_rounded, color: Colors.redAccent, size: 18),
-                    label: const Text('Remove Current Sticker', style: TextStyle(color: Colors.redAccent)),
-                  ),
-                ],
-              ],
-            ),
-          ),
         );
       },
     );
@@ -878,14 +786,6 @@ class _VideoEditorScreenState extends State<VideoEditorScreen> {
                                   child: CircularProgressIndicator(color: Color(0xFFFF2A85)),
                                 ),
 
-                              // Active Snap Lens Studio AR Overlay
-                              if (_activeSnapLens != null && !_activeSnapLens!.isNone)
-                                Positioned.fill(
-                                  child: IgnorePointer(
-                                    child: FilterOverlayWidget(filter: _activeSnapLens!),
-                                  ),
-                                ),
-
                               // Active Video Filter AR / Atmospheric Overlay
                               if (_activeFilterItem.overlayType != 'none')
                                 Positioned.fill(
@@ -939,21 +839,6 @@ class _VideoEditorScreenState extends State<VideoEditorScreen> {
                                   ),
                                 ),
 
-                              // Sticker Overlay
-                              if (_activeSticker != null)
-                                Positioned(
-                                  bottom: 40,
-                                  right: 24,
-                                  child: Container(
-                                    padding: const EdgeInsets.all(8),
-                                    decoration: BoxDecoration(
-                                      color: Colors.black.withValues(alpha: 0.4),
-                                      shape: BoxShape.circle,
-                                    ),
-                                    child: Text(_activeSticker!, style: const TextStyle(fontSize: 34)),
-                                  ),
-                                ),
-
                               // Music Pill Badge (if music attached)
                               if (_state.selectedMusicTitle != null)
                                 Positioned(
@@ -998,62 +883,6 @@ class _VideoEditorScreenState extends State<VideoEditorScreen> {
                                   ),
                                 ),
 
-                              // Active Snap Lens Pill Badge
-                              if (_activeSnapLens != null && !_activeSnapLens!.isNone)
-                                Positioned(
-                                  top: _activeEffect != null ? 38 : 10,
-                                  right: 12,
-                                  child: GestureDetector(
-                                    onTap: _openSnapLensSheet,
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                      decoration: BoxDecoration(
-                                        color: const Color(0xE60D0F1A),
-                                        borderRadius: BorderRadius.circular(12),
-                                        border: Border.all(color: const Color(0xFFFFFC00), width: 1.2),
-                                        boxShadow: const [
-                                          BoxShadow(
-                                            color: Color(0x66FFFC00),
-                                            blurRadius: 8,
-                                            spreadRadius: 1,
-                                          ),
-                                        ],
-                                      ),
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Container(
-                                            width: 7,
-                                            height: 7,
-                                            decoration: const BoxDecoration(
-                                              shape: BoxShape.circle,
-                                              color: Color(0xFFFFFC00),
-                                            ),
-                                          ),
-                                          const SizedBox(width: 5),
-                                          Text(
-                                            _activeSnapLens!.name,
-                                            style: const TextStyle(
-                                              color: Colors.white,
-                                              fontSize: 10.5,
-                                              fontWeight: FontWeight.w800,
-                                            ),
-                                          ),
-                                          const SizedBox(width: 4),
-                                          GestureDetector(
-                                            onTap: () {
-                                              setState(() {
-                                                _activeSnapLens = null;
-                                                _state.activeSnapLens = null;
-                                              });
-                                            },
-                                            child: const Icon(Icons.close_rounded, color: Colors.white70, size: 12),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ),
                             ],
                           ),
                         ),
@@ -1093,7 +922,7 @@ class _VideoEditorScreenState extends State<VideoEditorScreen> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  // Row 1: Trim, Music, Text, Stickers, Effects
+                  // Row 1: Trim, Music, Text, Effects
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceAround,
                     children: [
@@ -1127,13 +956,6 @@ class _VideoEditorScreenState extends State<VideoEditorScreen> {
                         onTap: _openTextDialog,
                       ),
                       _buildToolButton(
-                        icon: Icons.sentiment_satisfied_alt_rounded,
-                        label: 'Stickers',
-                        iconColor: const Color(0xFFFF8F00),
-                        badge: _activeSticker,
-                        onTap: _openStickersSheet,
-                      ),
-                      _buildToolButton(
                         icon: Icons.auto_awesome_rounded,
                         label: 'Effects',
                         iconColor: const Color(0xFF9D4EDD),
@@ -1143,20 +965,12 @@ class _VideoEditorScreenState extends State<VideoEditorScreen> {
                     ],
                   ),
                   const SizedBox(height: 10),
-                  // Row 2: Snap Lens, Filters, Adjust, Volume, Voice-over, Speed
+                  // Row 2: Filters, Adjust, Volume, Voice-over, Speed
                   SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
                     child: Row(
                       children: [
                         const SizedBox(width: 4),
-                        _buildToolButton(
-                          icon: Icons.auto_awesome_rounded,
-                          label: 'Snap Lens',
-                          iconColor: const Color(0xFFFFFC00),
-                          badge: (_activeSnapLens != null && !_activeSnapLens!.isNone) ? 'ON' : null,
-                          onTap: _openSnapLensSheet,
-                        ),
-                        const SizedBox(width: 14),
                         _buildToolButton(
                           icon: Icons.palette_outlined,
                           label: 'Filters',
