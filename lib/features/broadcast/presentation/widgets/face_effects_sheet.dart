@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../../../core/services/face_effects.dart';
@@ -31,6 +33,26 @@ class FaceEffectsSheet extends StatefulWidget {
 
 class _FaceEffectsSheetState extends State<FaceEffectsSheet> {
   late FaceEffect _effect = widget.initial;
+  String? _status;
+  Timer? _poll;
+
+  @override
+  void initState() {
+    super.initState();
+    _refreshStatus();
+    _poll = Timer.periodic(const Duration(seconds: 1), (_) => _refreshStatus());
+  }
+
+  @override
+  void dispose() {
+    _poll?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _refreshStatus() async {
+    final line = await FaceEffects.statusLine();
+    if (mounted && line != _status) setState(() => _status = line);
+  }
 
   void _update(FaceEffect next) {
     setState(() => _effect = next);
@@ -165,6 +187,14 @@ class _FaceEffectsSheetState extends State<FaceEffectsSheet> {
               },
             ),
           ),
+          if (_status != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+              child: Text(
+                _status!,
+                style: const TextStyle(color: Colors.white38, fontSize: 11),
+              ),
+            ),
         ],
       ),
     );

@@ -21,4 +21,17 @@ void main() {
     final e = const FaceEffect(beauty: 0.4).copyWith(sticker: FaceSticker.dog);
     expect(e, const FaceEffect(sticker: FaceSticker.dog, beauty: 0.4));
   });
+
+  test('status line says where the engine stops', () {
+    expect(describeStatus({'attach': 'camera not found'}), 'Engine: not connected (camera not found)');
+    expect(describeStatus({'attach': 'ok', 'seen': 0}), 'Engine: no camera frames yet');
+    expect(
+      describeStatus({'attach': 'ok', 'seen': 120, 'drawn': 118, 'faces': 1, 'shared': true}),
+      'Engine: shared camera · 118 of 120 frames drawn · 1 face found',
+    );
+    expect(
+      describeStatus({'attach': 'ok', 'seen': 50, 'drawn': 0, 'error': 'IllegalAccessError: x'}),
+      'Engine: 0 of 50 frames drawn · error: IllegalAccessError: x',
+    );
+  });
 }

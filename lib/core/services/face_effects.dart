@@ -57,13 +57,24 @@ class FaceEffects {
 
   static bool get isSupported => !kIsWeb && Platform.isAndroid;
 
+  /// Why the last [attach] failed (for the host's error message), or null.
+  static String? lastError;
+
   /// Connects the engine to the camera track with this WebRTC id. Returns false if it couldn't.
   static Future<bool> attach(String trackId) async {
-    if (!isSupported || trackId.isEmpty) return false;
+    if (!isSupported) return false;
+    if (trackId.isEmpty) {
+      lastError = 'no camera id';
+      return false;
+    }
     try {
-      return await _channel.invokeMethod<bool>('attach', {'trackId': trackId}) ?? false;
+      final result = await _channel.invokeMethod<Object?>('attach', {'trackId': trackId});
+      final ok = result == 'ok' || result == true;
+      lastError = ok ? null : (result?.toString() ?? 'no answer');
+      return ok;
     } catch (e) {
       debugPrint('Face effects attach failed: $e');
+      lastError = e.runtimeType.toString();
       return false;
     }
   }
@@ -80,6 +91,19 @@ class FaceEffects {
     }
   }
 
+  /// One line about the engine, for the Effects panel: connected, frames drawn, face found
+  /// or the last error. Null when there's nothing to report.
+  static Future<String?> statusLine() async {
+    if (!isSupported) return null;
+    try {
+      final m = await _channel.invokeMapMethod<String, Object?>('status');
+      if (m == null) return null;
+      return describeStatus(m);
+    } catch (e) {
+      return 'Engine not available (${e.runtimeType})';
+    }
+  }
+
   static Future<void> detach() async {
     if (!isSupported) return;
     try {
@@ -87,4 +111,24 @@ class FaceEffects {
       await _channel.invokeMethod<void>('detach');
     } catch (_) {}
   }
+}
+
+/// Turns the engine's status into a short line for the host.
+String describeStatus(Map<String, Object?> m) {
+  final attach = m['attach']?.toString() ?? 'not started';
+  if (attach != 'ok') return 'Engine: not connected ($attach)';
+  final seen = (m['seen'] as num?)?.toInt() ?? 0;
+  final drawn = (m['drawn'] as num?)?.toInt() ?? 0;
+  final faces = (m['faces'] as num?)?.toInt() ?? 0;
+  final error = m['error']?.toString();
+  final skip = m['skip']?.toString();
+  final parts = <String>[
+    if (m['shared'] == true) 'shared camera',
+    if (seen == 0) 'no camera frames yet' else '$drawn of $seen frames drawn',
+    if (faces > 0) '$faces face${faces == 1 ? '' : 's'} found',
+    if (m['stopped'] == true) 'stopped',
+    if (skip != null && skip.isNotEmpty) 'skipped: $skip',
+    if (error != null && error.isNotEmpty) 'error: $error',
+  ];
+  return 'Engine: ${parts.join(' · ')}';
 }

@@ -18,6 +18,6 @@ class MainActivity : FlutterActivity() {
                 }
             }
         // Beauty and face stickers drawn into the live camera's video.
-        FaceEffectsChannel.register(flutterEngine.dartExecutor.binaryMessenger)
+        FaceEffectsChannel.register(flutterEngine)
     }
 }

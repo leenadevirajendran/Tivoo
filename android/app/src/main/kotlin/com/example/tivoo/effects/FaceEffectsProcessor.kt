@@ -53,18 +53,45 @@ class FaceEffectsProcessor : LocalVideoTrack.ExternalVideoFrameProcessing {
     private var stickerName = ""
     private var stickerVisible = false
 
-    private val tracker = FaceTracker()
+    // Face finding; if Google's face model can't start, beauty still works.
+    private var trackerFailure: String? = null
+    private val tracker: FaceTracker? = try {
+        FaceTracker()
+    } catch (t: Throwable) {
+        Log.w(TAG, "Face tracking unavailable", t)
+        trackerFailure = "face tracking unavailable: ${FaceEffectsChannel.describe(t)} ${t.message ?: ""}".take(160)
+        null
+    }
+    val trackerError: String? get() = trackerFailure
     private val stickers = StickerRenderer()
 
     @Volatile private var released = false
     private var failures = 0
 
+    // For the status line in the Effects panel.
+    @Volatile var framesSeen = 0L
+        private set
+    @Volatile var framesDrawn = 0L
+        private set
+    @Volatile var lastError: String? = null
+        private set
+    @Volatile var skipReason: String? = null
+        private set
+    val facesInView: Int get() = tracker?.faces?.size ?: 0
+    val isStopped: Boolean get() = released
+
     override fun onFrame(frame: VideoFrame): VideoFrame {
+        framesSeen++
         if (released || !FaceEffectsSettings.active) return frame
         return try {
-            process(frame) ?: frame
+            val out = process(frame)
+            if (out == null) frame else {
+                framesDrawn++
+                out
+            }
         } catch (t: Throwable) {
             failures++
+            lastError = FaceEffectsChannel.describe(t).take(140)
             Log.w(TAG, "Effect frame failed ($failures)", t)
             if (failures >= MAX_FAILURES) {
                 Log.w(TAG, "Turning face effects off for this camera")
@@ -79,19 +106,22 @@ class FaceEffectsProcessor : LocalVideoTrack.ExternalVideoFrameProcessing {
         released = true
         val h = handler
         if (h == null) {
-            tracker.close()
+            tracker?.close()
             return
         }
         h.post {
             releaseGl()
             stickers.release()
-            tracker.close()
+            tracker?.close()
         }
     }
 
     private fun process(frame: VideoFrame): VideoFrame? {
         val context = EGL14.eglGetCurrentContext()
-        if (context == null || context == EGL14.EGL_NO_CONTEXT) return null
+        if (context == null || context == EGL14.EGL_NO_CONTEXT) {
+            skipReason = "no graphics context"
+            return null
+        }
         if (context != glContext) {
             // A new camera thread: the old graphics objects belonged to the old one, so
             // forget them instead of deleting ids that mean something else here.
@@ -110,9 +140,14 @@ class FaceEffectsProcessor : LocalVideoTrack.ExternalVideoFrameProcessing {
         val height = frame.rotatedHeight
         if (width <= 0 || height <= 0) return null
 
-        if (sticker != "none") tracker.maybeDetect(frame)
+        if (sticker != "none") tracker?.maybeDetect(frame)
 
-        val target = freeTarget(width, height) ?: return null
+        val target = freeTarget(width, height)
+        if (target == null) {
+            skipReason = "busy"
+            return null
+        }
+        skipReason = null
         target.inUse.set(true)
         try {
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, target.buffer.frameBufferId)
@@ -125,7 +160,7 @@ class FaceEffectsProcessor : LocalVideoTrack.ExternalVideoFrameProcessing {
             // Upright picture (rotation applied), so stickers are drawn the way people see it.
             frameDrawer!!.drawFrame(frame, drawer, null, 0, 0, width, height)
 
-            if (sticker != "none") drawStickers(sticker, width, height)
+            if (sticker != "none" && tracker != null) drawStickers(sticker, tracker, width, height)
 
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
             // The encoder and the preview read this picture on other threads.
@@ -158,7 +193,7 @@ class FaceEffectsProcessor : LocalVideoTrack.ExternalVideoFrameProcessing {
         return Target(buffer).also { targets.add(it) }
     }
 
-    private fun drawStickers(sticker: String, width: Int, height: Int) {
+    private fun drawStickers(sticker: String, tracker: FaceTracker, width: Int, height: Int) {
         val now = SystemClock.uptimeMillis()
         val layerW = width / 2
         val layerH = height / 2

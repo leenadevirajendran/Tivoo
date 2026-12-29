@@ -81,8 +81,21 @@ class LiveHostMedia {
   Future<void> flipCamera() async {
     final track = _camera;
     if (track == null) return;
-    _position = isFrontCamera ? lk.CameraPosition.back : lk.CameraPosition.front;
-    await track.setCameraPosition(_position);
+    final next = isFrontCamera ? lk.CameraPosition.back : lk.CameraPosition.front;
+    // Switch the lens on the same camera track. LiveKit's setCameraPosition rebuilds the
+    // track and throws before the live is published (on the setup screen); this way works
+    // before and during the live, and the effects stay attached to the same camera.
+    await track.switchCamera('', fastSwitch: true);
+    _position = next;
+    final options = track.currentOptions;
+    if (options is lk.CameraCaptureOptions) {
+      // Keep LiveKit's own record right, so a reconnect reopens the camera in use.
+      track.currentOptions = lk.CameraCaptureOptions(
+        cameraPosition: next,
+        maxFrameRate: options.maxFrameRate,
+        params: options.params,
+      );
+    }
     _torch = false;
     if (_effect.isOn) await setEffect(_effect);
     // Rebuild the renderer so the mirror setting follows the camera.

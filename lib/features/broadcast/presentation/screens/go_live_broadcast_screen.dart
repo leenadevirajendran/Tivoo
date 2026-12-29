@@ -147,7 +147,10 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
     try {
       await _media.flipCamera();
       if (mounted) setState(() => _isFlashOn = false);
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('Flip camera failed: $e');
+      if (mounted) _showSnack("Couldn't switch the camera. Please try again.", error: true);
+    }
   }
 
   Future<void> _toggleFlash() async {
@@ -194,7 +197,8 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
         setState(() {});
         if (!ok && effect.isOn && !warned) {
           warned = true;
-          _showSnack("Effects couldn't start on this camera.", error: true);
+          final why = FaceEffects.lastError;
+          _showSnack("Effects couldn't start on this camera${why == null ? '' : ' ($why)'}.", error: true);
         }
       },
     );

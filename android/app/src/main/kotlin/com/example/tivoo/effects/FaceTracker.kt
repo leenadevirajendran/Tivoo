@@ -9,7 +9,9 @@ import com.google.mlkit.vision.face.FaceDetector
 import com.google.mlkit.vision.face.FaceDetectorOptions
 import com.google.mlkit.vision.face.FaceLandmark
 import org.webrtc.VideoFrame
+import java.util.concurrent.Executor
 import java.util.concurrent.ExecutorService
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.atan2
@@ -38,7 +40,16 @@ class FaceTracker {
             .setMinFaceSize(0.12f)
             .build()
     )
-    private val executor: ExecutorService = Executors.newSingleThreadExecutor()
+    private val worker: ExecutorService = Executors.newSingleThreadExecutor()
+    // ML Kit can deliver one last result after close() (e.g. when the camera flips);
+    // drop it instead of crashing the app.
+    private val executor = Executor { task ->
+        try {
+            worker.execute(task)
+        } catch (_: RejectedExecutionException) {
+        }
+    }
+    @Volatile private var closed = false
     private val busy = AtomicBoolean(false)
     private var lastStart = 0L
 
@@ -52,7 +63,7 @@ class FaceTracker {
     /** Starts a search on [frame] unless one is running or the last one was very recent. */
     fun maybeDetect(frame: VideoFrame) {
         val now = SystemClock.uptimeMillis()
-        if (busy.get() || now - lastStart < INTERVAL_MS) return
+        if (closed || busy.get() || now - lastStart < INTERVAL_MS) return
         val buffer = frame.buffer
         val scale = DETECT_SIDE.toFloat() / max(buffer.width, buffer.height)
         val w = ((buffer.width * scale).toInt() / 2) * 2
@@ -94,11 +105,12 @@ class FaceTracker {
     }
 
     fun close() {
+        closed = true
         try {
             detector.close()
         } catch (_: Throwable) {
         }
-        executor.shutdown()
+        worker.shutdown()
     }
 
     private fun toShape(face: Face, w: Float, h: Float): FaceShape {
@@ -110,11 +122,15 @@ class FaceTracker {
         val dist: Float
         val angle: Float
         if (left != null && right != null) {
-            // The subject's left eye is on the right of the picture.
             cx = (left.x + right.x) / 2f
             cy = (left.y + right.y) / 2f
             dist = max(hypot(left.x - right.x, left.y - right.y), box.width() * 0.25f)
-            angle = Math.toDegrees(atan2((left.y - right.y).toDouble(), (left.x - right.x).toDouble())).toFloat()
+            // Measure the tilt from the eye on the left of the picture to the one on the right.
+            // Which eye ML Kit calls "left" flips with the front camera's mirroring, and taking
+            // it as-is turned the head (and the sticker) upside down.
+            val a = if (left.x <= right.x) left else right
+            val b = if (a === left) right else left
+            angle = Math.toDegrees(atan2((b.y - a.y).toDouble(), (b.x - a.x).toDouble())).toFloat()
         } else {
             cx = box.exactCenterX()
             cy = box.top + box.height() * 0.42f
