@@ -3,59 +3,19 @@ import 'package:flutter/material.dart';
 import '../../../../core/theme/luxe_theme.dart';
 import '../../domain/models/live_filter.dart';
 
-/// Colour matrices for the live filters. They run on the GPU as one cheap pass, so they stay
-/// smooth on older phones. The host and every viewer use the same values, so everyone sees the
-/// same picture.
-const Map<LiveFilter, List<double>> _matrices = {
-  LiveFilter.warm: [
-    1.10, 0.04, 0.00, 0, 8, //
-    0.02, 1.02, 0.00, 0, 4,
-    0.00, 0.00, 0.88, 0, -4,
-    0, 0, 0, 1, 0,
-  ],
-  LiveFilter.cool: [
-    0.90, 0.00, 0.02, 0, -4, //
-    0.00, 1.00, 0.04, 0, 0,
-    0.02, 0.06, 1.12, 0, 10,
-    0, 0, 0, 1, 0,
-  ],
-  LiveFilter.vintage: [
-    0.62, 0.32, 0.10, 0, 14, //
-    0.30, 0.56, 0.10, 0, 8,
-    0.24, 0.26, 0.40, 0, 4,
-    0, 0, 0, 1, 0,
-  ],
-  LiveFilter.mono: [
-    0.2126, 0.7152, 0.0722, 0, 0, //
-    0.2126, 0.7152, 0.0722, 0, 0,
-    0.2126, 0.7152, 0.0722, 0, 0,
-    0, 0, 0, 1, 0,
-  ],
-  LiveFilter.glow: [
-    1.16, 0.00, 0.00, 0, 12, //
-    0.00, 1.12, 0.00, 0, 12,
-    0.00, 0.00, 1.10, 0, 14,
-    0, 0, 0, 1, 0,
-  ],
-  // Soft beauty tone: lower contrast, a little lift and a gentle rosy warmth.
-  LiveFilter.soft: [
-    0.92, 0.04, 0.02, 0, 22, //
-    0.02, 0.90, 0.02, 0, 16,
-    0.02, 0.02, 0.88, 0, 18,
-    0, 0, 0, 1, 0,
-  ],
-};
-
 /// Draws [child] (the camera or the host's video) with [filter] on top.
+/// When [colorInVideo] is true the effects engine already drew the colour into the video,
+/// so only a frame (if any) is added here.
 class LiveFilterView extends StatelessWidget {
-  const LiveFilterView({super.key, required this.filter, required this.child});
+  const LiveFilterView({super.key, required this.filter, required this.child, this.colorInVideo = false});
 
   final LiveFilter filter;
   final Widget child;
+  final bool colorInVideo;
 
   @override
   Widget build(BuildContext context) {
-    final matrix = _matrices[filter];
+    final matrix = colorInVideo ? null : filter.matrix;
     Widget view = matrix == null ? child : ColorFiltered(colorFilter: ColorFilter.matrix(matrix), child: child);
     if (filter.isFrame) {
       view = Stack(
@@ -127,10 +87,13 @@ class _FramePainter extends CustomPainter {
 
 /// The host's filter row: round previews of each filter, the chosen one ringed in gold.
 class LiveFilterPicker extends StatelessWidget {
-  const LiveFilterPicker({super.key, required this.selected, required this.onSelected});
+  const LiveFilterPicker({super.key, required this.selected, required this.onSelected, this.filters});
 
   final LiveFilter selected;
   final ValueChanged<LiveFilter> onSelected;
+
+  /// Which filters to offer; all of them when null (the Post camera leaves out the frames).
+  final List<LiveFilter>? filters;
 
   @override
   Widget build(BuildContext context) {
@@ -142,10 +105,10 @@ class LiveFilterPicker extends StatelessWidget {
         scrollDirection: Axis.horizontal,
         physics: const BouncingScrollPhysics(),
         padding: const EdgeInsets.symmetric(horizontal: 16),
-        itemCount: LiveFilter.values.length,
+        itemCount: (filters ?? LiveFilter.values).length,
         separatorBuilder: (context, index) => const SizedBox(width: 12),
         itemBuilder: (context, index) {
-          final filter = LiveFilter.values[index];
+          final filter = (filters ?? LiveFilter.values)[index];
           final isSelected = filter == selected;
           return Semantics(
             button: true,

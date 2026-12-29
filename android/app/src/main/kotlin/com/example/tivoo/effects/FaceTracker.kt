@@ -63,7 +63,8 @@ class FaceTracker {
     /** Starts a search on [frame] unless one is running or the last one was very recent. */
     fun maybeDetect(frame: VideoFrame) {
         val now = SystemClock.uptimeMillis()
-        if (closed || busy.get() || now - lastStart < INTERVAL_MS) return
+        val interval = if (FaceEffectsSettings.lowEnd) INTERVAL_LOW_END_MS else INTERVAL_MS
+        if (closed || busy.get() || now - lastStart < interval) return
         val buffer = frame.buffer
         val scale = DETECT_SIDE.toFloat() / max(buffer.width, buffer.height)
         val w = ((buffer.width * scale).toInt() / 2) * 2
@@ -167,6 +168,7 @@ class FaceTracker {
 
     companion object {
         private const val INTERVAL_MS = 90L
+        private const val INTERVAL_LOW_END_MS = 140L
         private const val DETECT_SIDE = 400
         private const val MAX_FACES = 3
     }

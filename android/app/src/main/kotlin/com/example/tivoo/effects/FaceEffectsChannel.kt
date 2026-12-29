@@ -1,14 +1,19 @@
 package com.example.tivoo.effects
 
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import com.cloudwebrtc.webrtc.FlutterWebRTCPlugin
+import com.cloudwebrtc.webrtc.utils.EglUtils
 import com.cloudwebrtc.webrtc.video.LocalVideoTrack
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import org.webrtc.VideoTrack
 
 /**
- * "tivoo/face_effects": Flutter attaches the effects to the live camera track, then picks
- * the sticker and beauty strength. See lib/core/services/face_effects.dart.
+ * "tivoo/face_effects": Flutter attaches the effects to the camera track, then picks the
+ * sticker, beauty strength and colour filter, and can record the track to a file (Post
+ * camera). See lib/core/services/face_effects.dart.
  */
 object FaceEffectsChannel {
     private var track: LocalVideoTrack? = null
@@ -29,8 +34,21 @@ object FaceEffectsChannel {
                     FaceEffectsSettings.sticker = call.argument<String>("sticker") ?: "none"
                     FaceEffectsSettings.beauty =
                         (call.argument<Double>("beauty") ?: 0.0).toFloat().coerceIn(0f, 1f)
+                    val filter = call.argument<List<Number>>("filter")
+                    FaceEffectsSettings.filter =
+                        if (filter != null && filter.size >= 12) FloatArray(12) { filter[it].toFloat() } else null
+                    FaceEffectsSettings.lowEnd = call.argument<Boolean>("lowEnd") ?: false
                     result.success(null)
                 }
+                "startRecording" -> result.success(
+                    startRecording(
+                        call.argument<String>("trackId") ?: "",
+                        call.argument<String>("path") ?: "",
+                        call.argument<Boolean>("audio") ?: true,
+                        call.argument<Int>("maxSide") ?: 1280,
+                    )
+                )
+                "stopRecording" -> stopRecording { result.success(it) }
                 else -> result.notImplemented()
             }
         }
@@ -125,6 +143,7 @@ object FaceEffectsChannel {
             "error" to (p?.lastError ?: p?.trackerError),
             "skip" to p?.skipReason,
             "stopped" to (p?.isStopped ?: false),
+            "ms" to (p?.averageMs?.toDouble() ?: 0.0),
         )
     }
 
@@ -146,7 +165,61 @@ object FaceEffectsChannel {
         }
     }
 
+    // ---------------------------------------------------------------- recording
+
+    private var recorder: TivooRecorder? = null
+    private var recordedTrack: VideoTrack? = null
+    private var recordingPath: String? = null
+    private val main = Handler(Looper.getMainLooper())
+
+    /** "ok", or why recording couldn't start. */
+    private fun startRecording(trackId: String, path: String, audio: Boolean, maxSide: Int): String {
+        if (path.isEmpty()) return "no file path"
+        if (recorder != null) return "already recording"
+        return try {
+            val local = findCamera(trackId) ?: return lastFind
+            val video = local.track as? VideoTrack ?: return "not a video track"
+            val next = TivooRecorder(path, audio, maxSide, EglUtils.getRootEglBaseContext())
+            video.addSink(next)
+            recorder = next
+            recordedTrack = video
+            recordingPath = path
+            "ok"
+        } catch (t: Throwable) {
+            Log.w(TAG, "Could not start recording", t)
+            "error ${describe(t)}"
+        }
+    }
+
+    /** Finishes the file off the main thread, then answers with {ok, path, frames, error}. */
+    private fun stopRecording(reply: (Map<String, Any?>) -> Unit) {
+        val r = recorder
+        if (r == null) {
+            reply(mapOf("ok" to false, "error" to "not recording"))
+            return
+        }
+        try {
+            recordedTrack?.removeSink(r)
+        } catch (_: Throwable) {
+        }
+        val path = recordingPath
+        recorder = null
+        recordedTrack = null
+        recordingPath = null
+        Thread {
+            val ok = try {
+                r.stop()
+            } catch (t: Throwable) {
+                Log.w(TAG, "Could not finish recording", t)
+                false
+            }
+            val answer = mapOf("ok" to ok, "path" to path, "frames" to r.framesWritten, "error" to r.failure)
+            main.post { reply(answer) }
+        }.start()
+    }
+
     private fun detach() {
+        lastAttach = "waiting"
         val p = processor ?: return
         try {
             track?.removeProcessor(p)

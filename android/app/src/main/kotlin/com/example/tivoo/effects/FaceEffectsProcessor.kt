@@ -23,8 +23,12 @@ import java.util.concurrent.atomic.AtomicBoolean
 object FaceEffectsSettings {
     @Volatile var sticker: String = "none"
     @Volatile var beauty: Float = 0f
+    /** Colour filter: a 3x3 matrix (row by row) then 3 offsets (0..1), or null for none. */
+    @Volatile var filter: FloatArray? = null
+    /** Older phones: a lighter beauty pass and slower face search. */
+    @Volatile var lowEnd: Boolean = false
 
-    val active: Boolean get() = sticker != "none" || beauty > 0.01f
+    val active: Boolean get() = sticker != "none" || beauty > 0.01f || filter != null
 }
 
 /**
@@ -77,6 +81,9 @@ class FaceEffectsProcessor : LocalVideoTrack.ExternalVideoFrameProcessing {
         private set
     @Volatile var skipReason: String? = null
         private set
+    /** How long drawing one frame takes, smoothed (milliseconds). */
+    @Volatile var averageMs = 0f
+        private set
     val facesInView: Int get() = tracker?.faces?.size ?: 0
     val isStopped: Boolean get() = released
 
@@ -84,9 +91,12 @@ class FaceEffectsProcessor : LocalVideoTrack.ExternalVideoFrameProcessing {
         framesSeen++
         if (released || !FaceEffectsSettings.active) return frame
         return try {
+            val started = System.nanoTime()
             val out = process(frame)
             if (out == null) frame else {
                 framesDrawn++
+                val ms = (System.nanoTime() - started) / 1_000_000f
+                averageMs = if (averageMs == 0f) ms else averageMs * 0.95f + ms * 0.05f
                 out
             }
         } catch (t: Throwable) {
@@ -152,8 +162,13 @@ class FaceEffectsProcessor : LocalVideoTrack.ExternalVideoFrameProcessing {
         try {
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, target.buffer.frameBufferId)
             GLES20.glViewport(0, 0, width, height)
-            val drawer = if (beauty > 0.01f) {
-                beautyDrawer!!.also { it.strength = beauty }
+            val filter = FaceEffectsSettings.filter
+            val drawer = if (beauty > 0.01f || filter != null) {
+                beautyDrawer!!.also {
+                    it.strength = beauty
+                    it.colorMatrix = filter
+                    it.wide = !FaceEffectsSettings.lowEnd
+                }
             } else {
                 plainDrawer!!
             }
@@ -292,36 +307,49 @@ class FaceEffectsProcessor : LocalVideoTrack.ExternalVideoFrameProcessing {
 
         /**
          * Soft skin: blur only where the picture is smooth (keeps eyes, hair and edges sharp),
-         * more on skin tones, then a gentle lift in brightness. `sample(` is WebRTC's sampler.
+         * more on skin tones, then a gentle lift in brightness. Then the colour filter, so
+         * filters and beauty cost one pass together. `sample(` is WebRTC's sampler.
          */
         private const val BEAUTY_SHADER = """
 uniform vec2 texel;
 uniform float strength;
+uniform float wide;
+uniform float useColor;
+uniform mat3 colorMat;
+uniform vec3 colorOff;
 void main() {
   vec4 c = sample(tc);
-  vec2 o = texel * 2.5;
-  vec3 sum = c.rgb * 4.0;
-  sum += sample(tc + vec2(o.x, 0.0)).rgb * 2.0;
-  sum += sample(tc - vec2(o.x, 0.0)).rgb * 2.0;
-  sum += sample(tc + vec2(0.0, o.y)).rgb * 2.0;
-  sum += sample(tc - vec2(0.0, o.y)).rgb * 2.0;
-  sum += sample(tc + o).rgb;
-  sum += sample(tc - o).rgb;
-  sum += sample(tc + vec2(o.x, -o.y)).rgb;
-  sum += sample(tc + vec2(-o.x, o.y)).rgb;
-  vec3 blur = sum / 16.0;
-  vec2 p = texel * 6.0;
-  vec3 wide = (sample(tc + vec2(p.x, 0.0)).rgb + sample(tc - vec2(p.x, 0.0)).rgb
-             + sample(tc + vec2(0.0, p.y)).rgb + sample(tc - vec2(0.0, p.y)).rgb) * 0.25;
-  blur = mix(blur, wide, 0.35);
-  float edge = 1.0 - smoothstep(0.05, 0.18, length(c.rgb - blur));
-  float cb = -0.1687 * c.r - 0.3313 * c.g + 0.5 * c.b;
-  float cr = 0.5 * c.r - 0.4187 * c.g - 0.0813 * c.b;
-  float skin = smoothstep(-0.26, -0.18, cb) * (1.0 - smoothstep(0.0, 0.05, cb))
-             * smoothstep(0.0, 0.04, cr) * (1.0 - smoothstep(0.18, 0.25, cr));
-  float amount = strength * edge * mix(0.3, 1.0, skin);
-  vec3 col = mix(c.rgb, blur, clamp(amount * 0.9, 0.0, 1.0));
-  col += strength * 0.07 * (1.0 - col);
+  vec3 col = c.rgb;
+  if (strength > 0.001) {
+    vec2 o = texel * 2.5;
+    vec3 sum = c.rgb * 4.0;
+    sum += sample(tc + vec2(o.x, 0.0)).rgb * 2.0;
+    sum += sample(tc - vec2(o.x, 0.0)).rgb * 2.0;
+    sum += sample(tc + vec2(0.0, o.y)).rgb * 2.0;
+    sum += sample(tc - vec2(0.0, o.y)).rgb * 2.0;
+    sum += sample(tc + o).rgb;
+    sum += sample(tc - o).rgb;
+    sum += sample(tc + vec2(o.x, -o.y)).rgb;
+    sum += sample(tc + vec2(-o.x, o.y)).rgb;
+    vec3 blur = sum / 16.0;
+    if (wide > 0.5) {
+      vec2 p = texel * 6.0;
+      vec3 far = (sample(tc + vec2(p.x, 0.0)).rgb + sample(tc - vec2(p.x, 0.0)).rgb
+                + sample(tc + vec2(0.0, p.y)).rgb + sample(tc - vec2(0.0, p.y)).rgb) * 0.25;
+      blur = mix(blur, far, 0.35);
+    }
+    float edge = 1.0 - smoothstep(0.05, 0.18, length(c.rgb - blur));
+    float cb = -0.1687 * c.r - 0.3313 * c.g + 0.5 * c.b;
+    float cr = 0.5 * c.r - 0.4187 * c.g - 0.0813 * c.b;
+    float skin = smoothstep(-0.26, -0.18, cb) * (1.0 - smoothstep(0.0, 0.05, cb))
+               * smoothstep(0.0, 0.04, cr) * (1.0 - smoothstep(0.18, 0.25, cr));
+    float amount = strength * edge * mix(0.3, 1.0, skin);
+    col = mix(c.rgb, blur, clamp(amount * 0.9, 0.0, 1.0));
+    col += strength * 0.07 * (1.0 - col);
+  }
+  if (useColor > 0.5) {
+    col = clamp(colorMat * col + colorOff, 0.0, 1.0);
+  }
   gl_FragColor = vec4(col, 1.0);
 }
 """

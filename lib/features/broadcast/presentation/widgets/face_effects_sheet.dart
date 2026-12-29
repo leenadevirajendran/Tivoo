@@ -92,9 +92,10 @@ class _FaceEffectsSheetState extends State<FaceEffectsSheet> {
                   style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800),
                 ),
                 const Spacer(),
-                if (_effect.isOn)
+                if (_effect.sticker != FaceSticker.none || _effect.beauty > 0.01)
                   TextButton(
-                    onPressed: () => _update(FaceEffect.off),
+                    // The colour filter has its own row on the camera screen, so keep it.
+                    onPressed: () => _update(_effect.copyWith(sticker: FaceSticker.none, beauty: 0)),
                     child: const Text('Reset', style: TextStyle(color: LuxeColors.gold)),
                   ),
               ],

@@ -5,12 +5,18 @@ import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:livekit_client/livekit_client.dart' as lk;
 import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import '../../../../core/constants/app_assets.dart';
+import '../../../../core/services/face_effects.dart';
 import '../../../../core/theme/luxe_theme.dart';
 import '../../../broadcast/domain/models/camera_filter_model.dart';
+import '../../../broadcast/domain/models/live_filter.dart';
+import '../../../broadcast/presentation/widgets/face_effects_sheet.dart';
+import '../../../broadcast/presentation/widgets/live_filter_layer.dart';
+import '../../data/post_camera_engine.dart';
 import '../../../broadcast/presentation/widgets/filter_overlay_widget.dart';
 import '../../domain/models/video_creation_state.dart';
 import '../widgets/camera_effects_overlay.dart';
@@ -44,6 +50,13 @@ class _VideoCameraScreenState extends State<VideoCameraScreen>
     with WidgetsBindingObserver, SingleTickerProviderStateMixin {
   CameraController? _cameraController;
   List<CameraDescription> _cameras = [];
+
+  // Android: the effects engine's camera. Filter, beauty and face stickers are drawn into the
+  // recorded video. When it runs, the camera plugin above stays closed.
+  final PostCameraEngine? _engine = PostCameraEngine.isSupported ? PostCameraEngine() : null;
+  bool _engineReady = false;
+  bool _engineStarting = false;
+  bool _editing = false; // The editor is open on top; keep the camera closed.
   int _cameraIndex = 0;
 
   bool _isCameraReady = false;
@@ -107,11 +120,22 @@ class _VideoCameraScreenState extends State<VideoCameraScreen>
     _recordingAnimController.dispose();
     _countdownTimer?.cancel();
     _cameraController?.dispose();
+    _engine?.dispose();
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    final engine = _engine;
+    if (engine != null && _engineReady) {
+      if (state == AppLifecycleState.inactive || state == AppLifecycleState.paused) {
+        if (_isRecording) unawaited(_cancelRecording());
+        unawaited(engine.stop());
+      } else if (state == AppLifecycleState.resumed && !engine.isRunning && !_editing) {
+        unawaited(_startEngine());
+      }
+      return;
+    }
     final c = _cameraController;
     if (c == null || !c.value.isInitialized) return;
 
@@ -136,6 +160,8 @@ class _VideoCameraScreenState extends State<VideoCameraScreen>
       return;
     }
 
+    if (_engine != null && await _startEngine()) return;
+
     try {
       _cameras = await availableCameras();
       if (_cameras.isEmpty) {
@@ -152,6 +178,55 @@ class _VideoCameraScreenState extends State<VideoCameraScreen>
       debugPrint('VideoCameraScreen initCamera error: $e');
       if (mounted) setState(() => _useFallbackViewfinder = true);
     }
+  }
+
+  /// Opens the engine camera. Returns false (and the camera plugin is used) if it can't.
+  Future<bool> _startEngine() async {
+    final engine = _engine;
+    if (engine == null || _engineStarting) return false;
+    _engineStarting = true;
+    try {
+      await engine.start();
+      if (mounted) {
+        setState(() {
+          _engineReady = true;
+          _isCameraReady = true;
+          _useFallbackViewfinder = false;
+          _isPermissionDenied = false;
+        });
+      }
+      return true;
+    } catch (e) {
+      debugPrint('Post camera engine could not start: $e');
+      return false;
+    } finally {
+      _engineStarting = false;
+    }
+  }
+
+  /// Filter, beauty or sticker changed: the engine draws it into the video.
+  Future<void> _setEngineEffect(FaceEffect effect) async {
+    final engine = _engine;
+    if (engine == null) return;
+    final ok = await engine.setEffect(effect);
+    if (!mounted) return;
+    setState(() {});
+    if (!ok && effect.isOn) {
+      final why = FaceEffects.lastError;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text("Effects couldn't start on this camera${why == null ? '' : ' ($why)'}.")),
+      );
+    }
+  }
+
+  void _openFaceEffectsSheet() {
+    final engine = _engine;
+    if (engine == null) return;
+    FaceEffectsSheet.show(
+      context,
+      initial: engine.effect,
+      onChanged: _setEngineEffect,
+    );
   }
 
   Future<void> _startCameraController(CameraDescription desc) async {
@@ -181,6 +256,17 @@ class _VideoCameraScreenState extends State<VideoCameraScreen>
 
   Future<void> _flipCamera() async {
     HapticFeedback.lightImpact();
+    final engine = _engine;
+    if (engine != null && _engineReady) {
+      if (_isRecording) return;
+      try {
+        await engine.flip();
+        if (mounted) setState(() => _flashMode = FlashMode.off);
+      } catch (e) {
+        debugPrint('Flip camera failed: $e');
+      }
+      return;
+    }
     if (_cameras.length < 2) {
       setState(() => _cameraIndex = (_cameraIndex + 1) % 2);
       return;
@@ -201,6 +287,23 @@ class _VideoCameraScreenState extends State<VideoCameraScreen>
       next = FlashMode.off;
     }
 
+    final engine = _engine;
+    if (engine != null && _engineReady) {
+      // The engine camera has the light on or off only (no auto).
+      final on = _flashMode == FlashMode.off;
+      final ok = await engine.setTorch(on);
+      if (!mounted) return;
+      if (ok) {
+        setState(() => _flashMode = on ? FlashMode.torch : FlashMode.off);
+      } else if (on) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(engine.isFrontCamera
+              ? 'Flash works with the back camera. Flip the camera first.'
+              : "This camera doesn't have a flash.")),
+        );
+      }
+      return;
+    }
     setState(() => _flashMode = next);
     if (c != null && c.value.isInitialized) {
       try {
@@ -283,7 +386,18 @@ class _VideoCameraScreenState extends State<VideoCameraScreen>
     final c = _cameraController;
     if (_isRecording) return;
 
-    if (c != null && c.value.isInitialized) {
+    final engine = _engine;
+    if (engine != null && _engineReady) {
+      final error = await engine.startRecording();
+      if (error != null) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text("Couldn't start recording ($error).")),
+          );
+        }
+        return;
+      }
+    } else if (c != null && c.value.isInitialized) {
       try {
         await c.startVideoRecording();
       } catch (e) {
@@ -306,7 +420,13 @@ class _VideoCameraScreenState extends State<VideoCameraScreen>
     _recordingAnimController.stop();
     _recordingAnimController.reset();
 
-    if (c != null && c.value.isInitialized && c.value.isRecordingVideo) {
+    final engine = _engine;
+    if (engine != null && engine.isRecording) {
+      final file = await engine.stopRecording();
+      try {
+        await file?.delete();
+      } catch (_) {}
+    } else if (c != null && c.value.isInitialized && c.value.isRecordingVideo) {
       try {
         await c.stopVideoRecording();
       } catch (_) {}
@@ -325,7 +445,16 @@ class _VideoCameraScreenState extends State<VideoCameraScreen>
     _recordingAnimController.stop();
 
     File? outputFile;
-    if (c != null && c.value.isInitialized && c.value.isRecordingVideo) {
+    final engine = _engine;
+    final fromEngine = engine != null && engine.isRecording;
+    if (fromEngine) {
+      outputFile = await engine.stopRecording();
+      if (outputFile == null && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Recording failed. Please try again.')),
+        );
+      }
+    } else if (c != null && c.value.isInitialized && c.value.isRecordingVideo) {
       try {
         final xfile = await c.stopVideoRecording();
         outputFile = File(xfile.path);
@@ -354,7 +483,7 @@ class _VideoCameraScreenState extends State<VideoCameraScreen>
     });
 
     if (outputFile != null && outputFile.existsSync()) {
-      _proceedToEditor(outputFile);
+      _proceedToEditor(outputFile, effectsInVideo: fromEngine);
     }
   }
 
@@ -364,27 +493,41 @@ class _VideoCameraScreenState extends State<VideoCameraScreen>
     return '$m:$s';
   }
 
-  void _proceedToEditor(File file, {String? pickedPath, Uint8List? videoBytes}) {
+  /// [effectsInVideo]: the engine already drew the filter and effects into the file, so the
+  /// editor starts plain (it would otherwise colour the video a second time).
+  void _proceedToEditor(File file, {String? pickedPath, Uint8List? videoBytes, bool effectsInVideo = false}) {
     final selectedFilter = VideoFilterRepository.filters.firstWhere(
       (f) => f.id == _selectedFilterId,
       orElse: () => VideoFilterRepository.filters.first,
     );
+    final usesEngine = _engineReady || effectsInVideo;
 
     final state = VideoCreationState(
       videoFile: file,
       videoPath: pickedPath ?? file.path,
       videoBytes: videoBytes,
-      filterName: selectedFilter.name,
-      colorFilter: selectedFilter.getColorFilter(_filterIntensity),
+      filterName: usesEngine ? 'Original' : selectedFilter.name,
+      colorFilter: usesEngine ? null : selectedFilter.getColorFilter(_filterIntensity),
       selectedMusicTitle: _selectedMusicTitle,
-      activeEffectName: _activeEffectId,
-      activeSnapLens: _selectedSnapLens,
+      activeEffectName: usesEngine ? null : _activeEffectId,
+      activeSnapLens: usesEngine ? null : _selectedSnapLens,
       playbackSpeed: 1.0,
     );
 
-    Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => VideoEditorScreen(creationState: state)),
-    );
+    // Close the engine camera while editing (saves battery; the editor plays the video),
+    // and open it again when the creator comes back to record more.
+    final engine = _engine;
+    final reopen = engine != null && _engineReady;
+    if (reopen) {
+      _editing = true;
+      unawaited(engine.stop());
+    }
+    Navigator.of(context)
+        .push(MaterialPageRoute(builder: (_) => VideoEditorScreen(creationState: state)))
+        .then((_) {
+      _editing = false;
+      if (reopen && mounted && !engine.isRunning) unawaited(_startEngine());
+    });
   }
 
   @override
@@ -408,7 +551,9 @@ class _VideoCameraScreenState extends State<VideoCameraScreen>
         fit: StackFit.expand,
         children: [
           // 1. Full-Screen Camera Viewfinder with Live Color Grading
-          if (hasRealCamera)
+          if (_engineReady)
+            _buildEnginePreview()
+          else if (hasRealCamera)
             ColorFiltered(
               colorFilter: activeColorFilter ??
                   const ColorFilter.mode(Colors.transparent, BlendMode.multiply),
@@ -420,7 +565,7 @@ class _VideoCameraScreenState extends State<VideoCameraScreen>
             _buildSimulatedViewfinder(activeColorFilter),
 
           // 2. Snap Lens Studio Live AR Effect Overlay
-          if (_selectedSnapLens != null && !_selectedSnapLens!.isNone)
+          if (!_engineReady && _selectedSnapLens != null && !_selectedSnapLens!.isNone)
             Positioned.fill(
               child: IgnorePointer(
                 child: FilterOverlayWidget(filter: _selectedSnapLens!),
@@ -428,7 +573,7 @@ class _VideoCameraScreenState extends State<VideoCameraScreen>
             ),
 
           // Active Video Filter AR / Atmospheric Overlay
-          if (selectedFilter.overlayType != 'none')
+          if (!_engineReady && selectedFilter.overlayType != 'none')
             Positioned.fill(
               child: IgnorePointer(
                 child: VideoFilterOverlay(
@@ -439,7 +584,7 @@ class _VideoCameraScreenState extends State<VideoCameraScreen>
             ),
 
           // 3. Active AR Visual Effects Overlay
-          CameraEffectsOverlay(activeEffectId: _activeEffectId),
+          if (!_engineReady) CameraEffectsOverlay(activeEffectId: _activeEffectId),
 
           // 4. Countdown Overlay (3, 2, 1)
           if (_currentCountdown > 0)
@@ -462,7 +607,7 @@ class _VideoCameraScreenState extends State<VideoCameraScreen>
             ),
 
           // 5. Active Snap Lens Floating Indicator
-          if (_selectedSnapLens != null && !_selectedSnapLens!.isNone)
+          if (!_engineReady && _selectedSnapLens != null && !_selectedSnapLens!.isNone)
             Positioned(
               top: mq.padding.top + 54,
               left: 20,
@@ -713,8 +858,9 @@ class _VideoCameraScreenState extends State<VideoCameraScreen>
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        // 0. Snap Lens Studio (AR Face & World Filters)
-        _buildToolbarItem(
+        // 0. Snap Lens Studio (AR Face & World Filters). Hidden with the engine: those
+        // lenses are only drawn on the screen, never into the video; face stickers are.
+        if (!_engineReady) _buildToolbarItem(
           icon: Icons.camera_front_rounded,
           label: 'Snap Lens',
           badge: (_selectedSnapLens != null && !_selectedSnapLens!.isNone) ? 'ON' : 'SNAP',
@@ -729,7 +875,7 @@ class _VideoCameraScreenState extends State<VideoCameraScreen>
             );
           },
         ),
-        const SizedBox(height: 16),
+        if (!_engineReady) const SizedBox(height: 16),
 
         // 1. Music
         _buildToolbarItem(
@@ -753,9 +899,17 @@ class _VideoCameraScreenState extends State<VideoCameraScreen>
         _buildToolbarItem(
           icon: Icons.auto_awesome_rounded,
           label: 'Effects',
-          badge: (_activeEffectId != null && _activeEffectId != 'none') ? 'ON' : null,
-          isActive: _activeEffectId != null && _activeEffectId != 'none',
+          badge: _engineReady
+              ? ((_engine?.effect.hasFaceEffect ?? false) ? 'ON' : null)
+              : ((_activeEffectId != null && _activeEffectId != 'none') ? 'ON' : null),
+          isActive: _engineReady
+              ? (_engine?.effect.hasFaceEffect ?? false)
+              : _activeEffectId != null && _activeEffectId != 'none',
           onTap: () {
+            if (_engineReady) {
+              _openFaceEffectsSheet();
+              return;
+            }
             EffectsBottomSheet.show(
               context,
               activeEffectId: _activeEffectId,
@@ -767,8 +921,8 @@ class _VideoCameraScreenState extends State<VideoCameraScreen>
         ),
         const SizedBox(height: 16),
 
-        // 3. Retouch
-        _buildToolbarItem(
+        // 3. Retouch (with the engine, beauty lives in Effects and is recorded)
+        if (!_engineReady) _buildToolbarItem(
           icon: Icons.face_retouching_natural_rounded,
           label: 'Retouch',
           badge: _retouch.isEnabled ? 'ON' : null,
@@ -783,7 +937,7 @@ class _VideoCameraScreenState extends State<VideoCameraScreen>
             );
           },
         ),
-        const SizedBox(height: 16),
+        if (!_engineReady) const SizedBox(height: 16),
 
         // 4. Timer
         _buildToolbarItem(
@@ -927,6 +1081,7 @@ class _VideoCameraScreenState extends State<VideoCameraScreen>
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
+        if (_engineReady) ..._buildEngineCarousel() else ...[
         // Lens Mode Switcher: Snap Lens Studio vs Color Filters
         Container(
           margin: const EdgeInsets.only(bottom: 10),
@@ -988,6 +1143,7 @@ class _VideoCameraScreenState extends State<VideoCameraScreen>
               setState(() => _filterIntensity = val);
             },
           ),
+        ],
         const SizedBox(height: 12),
 
         // 2. Shutter & Gallery Row
@@ -1224,6 +1380,83 @@ class _VideoCameraScreenState extends State<VideoCameraScreen>
   }
 
   // Simulated Luxury Viewfinder (Fallback for emulators / simulators / desktop)
+  Widget _buildEnginePreview() {
+    final engine = _engine!;
+    return ValueListenableBuilder<lk.LocalVideoTrack?>(
+      valueListenable: engine.preview,
+      builder: (context, track, _) {
+        if (track == null) return const ColoredBox(color: Colors.black);
+        final renderer = lk.VideoTrackRenderer(
+          track,
+          fit: lk.VideoViewFit.cover,
+          mirrorMode: engine.isFrontCamera ? lk.VideoViewMirrorMode.mirror : lk.VideoViewMirrorMode.off,
+        );
+        // If the engine couldn't attach, colour the preview here (it won't be in the video).
+        final effect = engine.effect;
+        if (engine.effectsInVideo || !effect.hasColor) return renderer;
+        final matrix = effect.filter.blendedMatrix(effect.filterStrength);
+        return matrix == null ? renderer : ColorFiltered(colorFilter: ColorFilter.matrix(matrix), child: renderer);
+      },
+    );
+  }
+
+  /// Face stickers or colour filters (the same list as Live), drawn into the recording.
+  List<Widget> _buildEngineCarousel() {
+    final engine = _engine!;
+    final effect = engine.effect;
+    return [
+      Container(
+        margin: const EdgeInsets.only(bottom: 10),
+        padding: const EdgeInsets.all(3),
+        decoration: BoxDecoration(
+          color: Colors.black.withValues(alpha: 0.55),
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: Colors.white24, width: 1.2),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _buildFilterModeTab(
+              title: 'Face stickers',
+              isSelected: _useSnapLensMode,
+              onTap: () => setState(() => _useSnapLensMode = true),
+            ),
+            _buildFilterModeTab(
+              title: 'Filters',
+              isSelected: !_useSnapLensMode,
+              onTap: () => setState(() => _useSnapLensMode = false),
+            ),
+          ],
+        ),
+      ),
+      if (_useSnapLensMode)
+        _FaceStickerRow(
+          selected: effect.sticker,
+          onSelected: (sticker) => _setEngineEffect(effect.copyWith(sticker: sticker)),
+        )
+      else ...[
+        if (effect.hasColor)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 48),
+            child: Slider(
+              value: effect.filterStrength,
+              activeColor: const Color(0xFFFF2DC0),
+              inactiveColor: Colors.white24,
+              onChanged: (v) {
+                setState(() {});
+                _setEngineEffect(effect.copyWith(filterStrength: v));
+              },
+            ),
+          ),
+        LiveFilterPicker(
+          filters: LiveFilter.colorFilters,
+          selected: effect.filter,
+          onSelected: (filter) => _setEngineEffect(effect.copyWith(filter: filter, filterStrength: 1)),
+        ),
+      ],
+    ];
+  }
+
   Widget _buildSimulatedViewfinder(ColorFilter? filter) {
     return Stack(
       fit: StackFit.expand,
@@ -1375,5 +1608,71 @@ class _InstagramRecordProgressPainter extends CustomPainter {
         oldDelegate.progressColor != progressColor ||
         oldDelegate.trackColor != trackColor ||
         oldDelegate.strokeWidth != strokeWidth;
+  }
+}
+
+/// A row of face stickers for the Post camera (the same stickers as Live).
+class _FaceStickerRow extends StatelessWidget {
+  const _FaceStickerRow({required this.selected, required this.onSelected});
+
+  final FaceSticker selected;
+  final ValueChanged<FaceSticker> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 84,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        itemCount: FaceSticker.values.length,
+        separatorBuilder: (context, index) => const SizedBox(width: 12),
+        itemBuilder: (context, index) {
+          final sticker = FaceSticker.values[index];
+          final isSelected = sticker == selected;
+          return Semantics(
+            button: true,
+            selected: isSelected,
+            label: '${sticker.label} sticker',
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () {
+                HapticFeedback.selectionClick();
+                onSelected(sticker);
+              },
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
+                    width: 54,
+                    height: 54,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: Colors.black.withValues(alpha: 0.45),
+                      border: Border.all(
+                        color: isSelected ? LuxeColors.gold : Colors.white.withValues(alpha: 0.35),
+                        width: isSelected ? 2.5 : 1,
+                      ),
+                    ),
+                    child: Text(sticker.emoji, style: const TextStyle(fontSize: 26)),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    sticker.label,
+                    style: TextStyle(
+                      color: isSelected ? LuxeColors.gold : Colors.white,
+                      fontSize: 11,
+                      fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
   }
 }

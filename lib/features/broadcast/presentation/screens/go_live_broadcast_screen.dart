@@ -204,20 +204,39 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
     );
   }
 
-  /// The host picks a filter. Once live, the server stores it and tells every viewer.
+  /// What the server should tell viewers to draw. When the engine already drew the colour
+  /// into the video, viewers get "none" (or they would colour it twice); frames, and colour
+  /// on phones without the engine, are still drawn by each viewer.
+  LiveFilter get _serverFilter => _media.colorInVideo ? LiveFilter.none : _filter;
+
+  /// The host picks a filter. The engine draws colour filters into the video; once live, the
+  /// server stores what viewers still need to draw and tells them.
   Future<void> _setFilter(LiveFilter filter) async {
     if (filter == _filter) return;
     final previous = _filter;
+    final previousServer = _serverFilter;
     setState(() => _filter = filter);
+    await _applyFilterToEngine(filter);
+    if (!mounted) return;
+    setState(() {});
     final roomId = _currentStreamId;
     if (!_isLive || roomId == null) return;
+    final server = _serverFilter;
+    if (server == previousServer) return;
     try {
-      await LiveApi.updateSettings(roomId, filter: filter);
+      await LiveApi.updateSettings(roomId, filter: server);
     } on LiveApiException catch (e) {
       if (!mounted) return;
       setState(() => _filter = previous);
+      await _applyFilterToEngine(previous);
+      if (mounted) setState(() {});
       _showSnack(e.message, error: true);
     }
+  }
+
+  Future<void> _applyFilterToEngine(LiveFilter filter) async {
+    if (_useFallbackFeed || !FaceEffects.isSupported) return;
+    await _media.setEffect(_media.effect.copyWith(filter: filter.hasColor ? filter : LiveFilter.none));
   }
 
   Future<String> _uploadCoverIfSelected(String? token) async {
@@ -362,8 +381,9 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
           },
         ).timeout(const Duration(seconds: 10));
       } catch (_) {}
-      if (_filter != LiveFilter.none) {
-        unawaited(LiveApi.updateSettings(streamId, filter: _filter).then((_) {}, onError: (_) {}));
+      final serverFilter = _serverFilter;
+      if (serverFilter != LiveFilter.none) {
+        unawaited(LiveApi.updateSettings(streamId, filter: serverFilter).then((_) {}, onError: (_) {}));
       }
 
       final resolvedAvatar = (user != null && user.avatarUrl.isNotEmpty)
@@ -699,7 +719,7 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
   /// Split screen while in a PK battle; otherwise the normal full-screen camera.
   Widget _buildVideoLayer() {
     final camera = RepaintBoundary(
-      child: LiveFilterView(filter: _filter, child: _buildCameraPreview()),
+      child: LiveFilterView(filter: _filter, colorInVideo: _media.colorInVideo, child: _buildCameraPreview()),
     );
     final roomId = _currentStreamId;
     if (!_isLive || roomId == null) return camera;
@@ -1603,7 +1623,7 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
               SizedBox(height: _pkActionsTop() == null ? 12 : 8),
               _buildRightAction(
                 icon: Icons.face_retouching_natural_rounded,
-                color: _media.effect.isOn ? const Color(0xFFFFD21F) : Colors.white,
+                color: _media.effect.hasFaceEffect ? const Color(0xFFFFD21F) : Colors.white,
                 onTap: _openEffectsSheet,
                 label: 'Effects',
               ),

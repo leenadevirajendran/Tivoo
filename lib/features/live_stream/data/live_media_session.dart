@@ -50,11 +50,18 @@ class LiveHostMedia {
   bool get torchOn => _torch;
   FaceEffect get effect => _effect;
 
-  /// Beauty and face stickers, drawn into the camera's video on the phone, so the preview
-  /// and every viewer see them. Returns false when this phone can't draw them.
+  bool _effectsAttached = false;
+
+  /// True when the engine draws the colour filter into the video itself, so viewers (and
+  /// the host's own preview) must not add it again.
+  bool get colorInVideo => _effectsAttached && _effect.hasColor;
+
+  /// Beauty, face stickers and the colour filter, drawn into the camera's video on the phone,
+  /// so the preview and every viewer see them. Returns false when this phone can't draw them.
   Future<bool> setEffect(FaceEffect effect) async {
     _effect = effect;
     final attached = await _attachEffects();
+    _effectsAttached = attached;
     await FaceEffects.apply(effect);
     return attached;
   }
@@ -176,6 +183,7 @@ class LiveHostMedia {
     final camera = _camera;
     _camera = null;
     preview.value = null;
+    _effectsAttached = false;
     await FaceEffects.detach();
     await camera?.stop();
     await camera?.dispose();
