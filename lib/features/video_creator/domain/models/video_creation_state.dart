@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import '../../../broadcast/domain/models/camera_filter_model.dart';
+import 'music_track.dart';
 
 /// Holds the active state of a video creation and editing session.
 class VideoCreationState {
@@ -20,6 +21,8 @@ class VideoCreationState {
   double playbackSpeed;
   double originalVolume;
   double musicVolume;
+  /// The free song picked in the editor; the server mixes it into the reel.
+  MusicTrack? selectedMusic;
   String? selectedMusicTitle;
   String? selectedMusicArtist;
   String? textOverlay;
@@ -57,6 +60,7 @@ class VideoCreationState {
     this.playbackSpeed = 1.0,
     this.originalVolume = 1.0,
     this.musicVolume = 0.7,
+    this.selectedMusic,
     this.selectedMusicTitle,
     this.selectedMusicArtist,
     this.textOverlay,
@@ -81,6 +85,12 @@ class VideoCreationState {
   })  : trimEnd = trimEnd ?? duration,
         hashtags = hashtags ?? ['#Tivoo', '#Reels'],
         taggedPeople = taggedPeople ?? [];
+
+  void setMusic(MusicTrack? track) {
+    selectedMusic = track;
+    selectedMusicTitle = track?.title;
+    selectedMusicArtist = track?.artist;
+  }
 
   Duration get effectiveDuration {
     final diff = trimEnd - trimStart;

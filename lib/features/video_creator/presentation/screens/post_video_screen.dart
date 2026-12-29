@@ -251,9 +251,12 @@ class _PostVideoScreenState extends ConsumerState<PostVideoScreen> {
     final lensName = (activeLens != null && !activeLens.isNone && activeLens.name.trim().isNotEmpty)
         ? activeLens.name.trim()
         : null;
-    final musicTitle = (_state.selectedMusicTitle != null && _state.selectedMusicTitle!.trim().isNotEmpty)
-        ? _state.selectedMusicTitle!.trim()
-        : null;
+    final music = _state.selectedMusic;
+    final musicTitle = music != null
+        ? music.displayTitle
+        : (_state.selectedMusicTitle != null && _state.selectedMusicTitle!.trim().isNotEmpty)
+            ? _state.selectedMusicTitle!.trim()
+            : null;
     // Everything the upload needs is read now; the screens can close.
     final s = _state;
     final posts = ref.read(postsControllerProvider.notifier);
@@ -277,6 +280,9 @@ class _PostVideoScreenState extends ConsumerState<PostVideoScreen> {
         allowShare: s.allowShare,
         location: s.location,
         musicTitle: musicTitle,
+        musicId: music?.id,
+        musicVolume: music == null ? null : s.musicVolume,
+        originalVolume: music == null ? null : s.originalVolume,
         snapLensName: lensName,
         taggedUsernames: tagged,
         onProgress: (step, p) => step == UploadStep.converting

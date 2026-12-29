@@ -313,6 +313,9 @@ class RemotePostsRepository implements PostsRepository {
     bool allowShare = true,
     String? location,
     String? musicTitle,
+    String? musicId,
+    double? musicVolume,
+    double? originalVolume,
     String? snapLensName,
     List<String> taggedUsernames = const [],
     void Function(double progress)? onProgress,
@@ -337,6 +340,12 @@ class RemotePostsRepository implements PostsRepository {
           'location': location.trim(),
         if (musicTitle != null && musicTitle.trim().isNotEmpty)
           'music_title': musicTitle.trim(),
+        // The server checks the song, names it on the reel and mixes it in.
+        if (musicId != null && musicId.isNotEmpty) ...{
+          'music_id': musicId,
+          'music_volume': (musicVolume ?? 0.8).clamp(0.0, 1.0).toStringAsFixed(2),
+          'original_volume': (originalVolume ?? 1.0).clamp(0.0, 1.0).toStringAsFixed(2),
+        },
         if (snapLensName != null && snapLensName.trim().isNotEmpty)
           'snap_lens_name': snapLensName.trim(),
         if (cleanedTags.isNotEmpty)

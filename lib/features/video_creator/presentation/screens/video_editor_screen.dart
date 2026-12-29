@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -39,6 +42,13 @@ class _VideoEditorScreenState extends State<VideoEditorScreen> {
   double _brightness = 0.0;
   double _contrast = 1.0;
 
+  // The chosen song, played in step with the video. The server mixes it the same way:
+  // the song starts with the video and loops if the video is longer.
+  AudioPlayer? _music;
+  String? _musicUrl; // song loaded in [_music]
+  bool _musicLoading = false;
+  DateTime? _lastMusicSyncAt;
+
   @override
   void initState() {
     super.initState();
@@ -49,7 +59,10 @@ class _VideoEditorScreenState extends State<VideoEditorScreen> {
       (f) => f.name.toLowerCase() == _state.filterName.toLowerCase() || f.id.toLowerCase() == _state.filterName.toLowerCase(),
       orElse: () => VideoFilterRepository.filters.length > 1 ? VideoFilterRepository.filters[1] : VideoFilterRepository.filters.first,
     );
-    _initVideo();
+    _initVideo().then((_) {
+      // A song picked on the camera screen starts playing once the video is ready.
+      if (mounted && _state.selectedMusic != null) _applyMusicChoice();
+    });
   }
 
   Future<void> _initVideo() async {
@@ -136,16 +149,88 @@ class _VideoEditorScreenState extends State<VideoEditorScreen> {
           (c.value.position >= _state.trimEnd || c.value.position < _state.trimStart)) {
         _lastTrimSeekAt = now;
         c.seekTo(_state.trimStart);
+        _lastMusicSyncAt = null; // move the song with the jump
       }
     }
 
+    _syncMusic(c);
     if (mounted) setState(() {});
+  }
+
+  /// Where the song should be for the video's current spot.
+  Duration _musicPositionFor(Duration videoPos) {
+    final lengthMs = ((_state.selectedMusic?.durationSeconds ?? 0) * 1000).round();
+    if (lengthMs <= 0) return videoPos;
+    return Duration(milliseconds: videoPos.inMilliseconds % lengthMs);
+  }
+
+  /// Loads the chosen song (or stops it) and sets both volumes like the server mix.
+  Future<void> _applyMusicChoice() async {
+    final track = _state.selectedMusic;
+    final c = _controller;
+    // The server only changes the video's own sound when a song is added.
+    if (c != null && c.value.isInitialized) {
+      await c.setVolume(track == null ? 1.0 : _state.originalVolume);
+    }
+    if (track == null) {
+      _musicUrl = null;
+      await _music?.stop();
+      return;
+    }
+    final player = _music ??= AudioPlayer();
+    await player.setVolume(_state.musicVolume);
+    if (_musicUrl == track.url) return;
+    _musicLoading = true;
+    try {
+      await player.stop();
+      await player.setReleaseMode(ReleaseMode.loop);
+      await player.setSource(UrlSource(track.url));
+      _musicUrl = track.url;
+      _lastMusicSyncAt = null;
+    } catch (_) {
+      _musicUrl = null;
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          const SnackBar(content: Text('Could not play this song here. It will still be added when you post.')),
+        );
+      }
+    } finally {
+      _musicLoading = false;
+    }
+    final v = _controller;
+    if (v != null && v.value.isInitialized) _syncMusic(v, force: true);
+  }
+
+  /// Keeps the song playing, paused and placed with the video. Checked about once a second.
+  void _syncMusic(VideoPlayerController c, {bool force = false}) {
+    final player = _music;
+    if (player == null || _musicUrl == null || _musicLoading || _previewHidden) return;
+    final now = DateTime.now();
+    if (!force && _lastMusicSyncAt != null && now.difference(_lastMusicSyncAt!).inMilliseconds < 1000) return;
+    _lastMusicSyncAt = now;
+    unawaited(() async {
+      try {
+        final want = _musicPositionFor(c.value.position);
+        if (!c.value.isPlaying) {
+          if (player.state == PlayerState.playing) await player.pause();
+          return;
+        }
+        if (player.state != PlayerState.playing) {
+          await player.seek(want);
+          await player.resume();
+          return;
+        }
+        final at = await player.getCurrentPosition();
+        if (at == null || (at - want).inMilliseconds.abs() > 350) await player.seek(want);
+      } catch (_) {}
+    }());
   }
 
   @override
   void dispose() {
     _controller?.removeListener(_onVideoTick);
     _controller?.dispose();
+    _music?.dispose();
     super.dispose();
   }
 
@@ -153,6 +238,7 @@ class _VideoEditorScreenState extends State<VideoEditorScreen> {
     final c = _controller;
     if (c == null || !c.value.isInitialized) return;
     HapticFeedback.lightImpact();
+    _lastMusicSyncAt = null;
     setState(() {
       if (c.value.isPlaying) {
         c.pause();
@@ -168,16 +254,16 @@ class _VideoEditorScreenState extends State<VideoEditorScreen> {
   void _openMusic() {
     MusicPickerSheet.show(
       context,
-      initialSelectedTitle: _state.selectedMusicTitle,
+      initialTrack: _state.selectedMusic,
       initialOriginalVolume: _state.originalVolume,
       initialMusicVolume: _state.musicVolume,
-      onApply: (title, artist, origVol, musicVol) {
+      onApply: (track, origVol, musicVol) {
         setState(() {
-          _state.selectedMusicTitle = title;
-          _state.selectedMusicArtist = artist;
+          _state.setMusic(track);
           _state.originalVolume = origVol;
           _state.musicVolume = musicVol;
         });
+        _applyMusicChoice();
       },
     );
   }
@@ -674,6 +760,7 @@ class _VideoEditorScreenState extends State<VideoEditorScreen> {
 
   Future<void> _onNext() async {
     await _controller?.pause();
+    await _music?.pause();
     if (!mounted) return;
     setState(() => _previewHidden = true);
     await WidgetsBinding.instance.endOfFrame;
@@ -907,6 +994,7 @@ class _VideoEditorScreenState extends State<VideoEditorScreen> {
                     _state.trimEnd = end;
                   });
                   _controller?.seekTo(start);
+                  _lastMusicSyncAt = null;
                 },
               ),
             ),

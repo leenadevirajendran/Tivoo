@@ -23,6 +23,7 @@ import '../widgets/camera_effects_overlay.dart';
 import '../widgets/camera_settings_sheet.dart';
 import '../widgets/effects_bottom_sheet.dart';
 import '../widgets/filter_carousel.dart';
+import '../../domain/models/music_track.dart';
 import '../widgets/music_picker_sheet.dart';
 import '../widgets/retouch_bottom_sheet.dart';
 import '../widgets/snap_lens_carousel.dart';
@@ -76,7 +77,7 @@ class _VideoCameraScreenState extends State<VideoCameraScreen>
 
   // Controls & Settings
   FlashMode _flashMode = FlashMode.off;
-  String? _selectedMusicTitle;
+  MusicTrack? _selectedMusic;
   String? _activeEffectId; // 'sparkles', 'light_leak', 'bokeh_hearts', etc.
   RetouchSettings _retouch = const RetouchSettings();
 
@@ -508,7 +509,9 @@ class _VideoCameraScreenState extends State<VideoCameraScreen>
       videoBytes: videoBytes,
       filterName: usesEngine ? 'Original' : selectedFilter.name,
       colorFilter: usesEngine ? null : selectedFilter.getColorFilter(_filterIntensity),
-      selectedMusicTitle: _selectedMusicTitle,
+      selectedMusic: _selectedMusic,
+      selectedMusicTitle: _selectedMusic?.title,
+      selectedMusicArtist: _selectedMusic?.artist,
       activeEffectName: usesEngine ? null : _activeEffectId,
       activeSnapLens: usesEngine ? null : _selectedSnapLens,
       playbackSpeed: 1.0,
@@ -881,14 +884,15 @@ class _VideoCameraScreenState extends State<VideoCameraScreen>
         _buildToolbarItem(
           icon: Icons.music_note_rounded,
           label: 'Music',
-          badge: _selectedMusicTitle != null ? '✓' : null,
-          isActive: _selectedMusicTitle != null,
+          badge: _selectedMusic != null ? '✓' : null,
+          isActive: _selectedMusic != null,
           onTap: () {
             MusicPickerSheet.show(
               context,
-              initialSelectedTitle: _selectedMusicTitle,
-              onApply: (title, _, _, _) {
-                setState(() => _selectedMusicTitle = title);
+              initialTrack: _selectedMusic,
+              showVolumes: false,
+              onApply: (track, _, _) {
+                setState(() => _selectedMusic = track);
               },
             );
           },
