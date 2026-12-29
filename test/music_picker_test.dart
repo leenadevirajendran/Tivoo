@@ -163,4 +163,26 @@ void main() {
     expect(body, contains('name="music_volume"\r\n\r\n0.65'));
     expect(body, contains('name="original_volume"\r\n\r\n0.30'));
   });
+
+  test('upload without a song still sends the video sound (muted)', () async {
+    late String body;
+    final client = MockClient((req) async {
+      body = req.body;
+      return http.Response('{"id":"v2","videoUrl":"/media/v2.mp4"}', 201);
+    });
+    final repo = RemotePostsRepository('https://api.tivoo.in', client: client);
+    final dir = await Directory.systemTemp.createTemp('mute_upload');
+    addTearDown(() => dir.delete(recursive: true));
+    final video = File('${dir.path}/v.mp4')..writeAsBytesSync([0, 0, 0, 1]);
+
+    await repo.uploadVideo(
+      video: video,
+      token: 'test-token',
+      author: const PostAuthor(id: 'u1', name: 'A', username: 'a', avatar: ''),
+      originalVolume: 0,
+    );
+
+    expect(body, contains('name="original_volume"\r\n\r\n0.00'));
+    expect(body, isNot(contains('name="music_id"')));
+  });
 }

@@ -282,7 +282,7 @@ class _PostVideoScreenState extends ConsumerState<PostVideoScreen> {
         musicTitle: musicTitle,
         musicId: music?.id,
         musicVolume: music == null ? null : s.musicVolume,
-        originalVolume: music == null ? null : s.originalVolume,
+        originalVolume: s.originalVolume,
         snapLensName: lensName,
         taggedUsernames: tagged,
         onProgress: (step, p) => step == UploadStep.converting

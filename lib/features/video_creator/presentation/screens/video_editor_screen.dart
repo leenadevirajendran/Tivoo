@@ -11,7 +11,9 @@ import '../../../../core/theme/luxe_theme.dart';
 import '../../../../core/utils/video_source.dart';
 import '../../data/music_cache.dart';
 import '../../domain/models/video_creation_state.dart';
+import '../widgets/camera_effects_overlay.dart';
 import '../widgets/editor_trim_timeline.dart';
+import '../widgets/effects_bottom_sheet.dart';
 import '../widgets/music_picker_sheet.dart';
 import '../widgets/video_filters.dart';
 import '../widgets/video_filter_overlay.dart';
@@ -57,13 +59,15 @@ class _VideoEditorScreenState extends State<VideoEditorScreen> {
     _state = widget.creationState;
     _activeText = _state.textOverlay;
     _activeTextColor = _state.textOverlayColor;
+    final camEffect = _state.activeEffectName;
+    _activeEffect = (camEffect == null || camEffect == 'none') ? null : camEffect;
     _activeFilterItem = VideoFilterRepository.filters.firstWhere(
       (f) => f.name.toLowerCase() == _state.filterName.toLowerCase() || f.id.toLowerCase() == _state.filterName.toLowerCase(),
       orElse: () => VideoFilterRepository.filters.length > 1 ? VideoFilterRepository.filters[1] : VideoFilterRepository.filters.first,
     );
     _initVideo().then((_) {
-      // A song picked on the camera screen starts playing once the video is ready.
-      if (mounted && _state.selectedMusic != null) _applyMusicChoice();
+      // Applies the video-sound level, and starts a song picked on the camera screen.
+      if (mounted) _applyMusicChoice();
     });
   }
 
@@ -170,9 +174,9 @@ class _VideoEditorScreenState extends State<VideoEditorScreen> {
   Future<void> _applyMusicChoice() async {
     final track = _state.selectedMusic;
     final c = _controller;
-    // The server only changes the video's own sound when a song is added.
+    // The server applies the video-sound level with or without a song.
     if (c != null && c.value.isInitialized) {
-      await c.setVolume(track == null ? 1.0 : _state.originalVolume);
+      await c.setVolume(_state.originalVolume);
     }
     if (track == null) {
       _musicUrl = null;
@@ -544,52 +548,122 @@ class _VideoEditorScreenState extends State<VideoEditorScreen> {
     );
   }
 
+  /// The same effects as the camera's Effects button.
   void _openEffectsSheet() {
-    final effects = ['None', 'Sparkles ✨', 'Glitch ⚡', 'Cyber Neon 🟣', 'Vignette 🎬', 'Soft Glow 🌟'];
+    EffectsBottomSheet.show(
+      context,
+      activeEffectId: _activeEffect ?? 'none',
+      onSelectEffect: (id) {
+        setState(() {
+          _activeEffect = (id == null || id == 'none') ? null : id;
+          _state.activeEffectName = _activeEffect;
+        });
+      },
+    );
+  }
 
-    showModalBottomSheet(
+  String get _activeEffectLabel {
+    for (final e in EffectsBottomSheet.effects) {
+      if (e.id == _activeEffect) return e.name;
+    }
+    return _activeEffect ?? '';
+  }
+
+  /// Video sound (works with or without a song) and the song's volume.
+  void _openVolumeSheet() {
+    showModalBottomSheet<void>(
       context: context,
       backgroundColor: const Color(0xFF131526),
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-      builder: (ctx) {
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(width: 36, height: 4, decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(2))),
-                const SizedBox(height: 14),
-                const Text('Visual Effects', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800)),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 10,
-                  runSpacing: 10,
-                  children: [
-                    for (final eff in effects)
-                      ChoiceChip(
-                        label: Text(eff, style: const TextStyle(fontWeight: FontWeight.w700)),
-                        selected: _activeEffect == eff || (eff == 'None' && _activeEffect == null),
-                        selectedColor: const Color(0xFF9D4EDD),
-                        backgroundColor: const Color(0x331E1A3C),
-                        labelStyle: TextStyle(
-                          color: (_activeEffect == eff || (eff == 'None' && _activeEffect == null)) ? Colors.white : Colors.white70,
-                        ),
-                        onSelected: (val) {
-                          setState(() {
-                            _activeEffect = eff == 'None' ? null : eff;
-                            _state.activeEffectName = _activeEffect;
-                          });
-                          Navigator.of(ctx).pop();
-                        },
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) {
+          final hasMusic = _state.selectedMusic != null;
+          final muted = _state.originalVolume <= 0.001;
+          void setOriginal(double v) {
+            setSheet(() {});
+            setState(() => _state.originalVolume = v);
+            _controller?.setVolume(v);
+          }
+
+          return SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 36,
+                      height: 4,
+                      decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(2)),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  const Text('Volume', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800)),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Icon(muted ? Icons.volume_off_rounded : Icons.videocam_rounded,
+                          color: muted ? Colors.white38 : const Color(0xFF9D4EDD), size: 20),
+                      const SizedBox(width: 10),
+                      const Expanded(
+                        child: Text('Video sound', style: TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w600)),
                       ),
-                  ],
-                ),
-              ],
+                      Text(muted ? 'Off' : '${(_state.originalVolume * 100).round()}%',
+                          style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                      const SizedBox(width: 6),
+                      Switch(
+                        key: const ValueKey('video_sound_switch'),
+                        value: !muted,
+                        activeThumbColor: const Color(0xFF9D4EDD),
+                        onChanged: (on) => setOriginal(on ? 1.0 : 0.0),
+                      ),
+                    ],
+                  ),
+                  Slider(
+                    value: _state.originalVolume.clamp(0.0, 1.0),
+                    activeColor: const Color(0xFF9D4EDD),
+                    onChanged: setOriginal,
+                  ),
+                  if (hasMusic) ...[
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        const Icon(Icons.music_note_rounded, color: LuxeColors.gold, size: 20),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            'Music · ${_state.selectedMusic!.title}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                        Text('${(_state.musicVolume * 100).round()}%', style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                      ],
+                    ),
+                    Slider(
+                      value: _state.musicVolume.clamp(0.0, 1.0),
+                      activeColor: LuxeColors.gold,
+                      onChanged: (v) {
+                        setSheet(() {});
+                        setState(() => _state.musicVolume = v);
+                        _music?.setVolume(v);
+                      },
+                    ),
+                  ] else
+                    const Padding(
+                      padding: EdgeInsets.only(top: 4),
+                      child: Text('Add a song with Music to set its volume here.',
+                          style: TextStyle(color: Colors.white38, fontSize: 12)),
+                    ),
+                ],
+              ),
             ),
-          ),
-        );
-      },
+          );
+        },
+      ),
     );
   }
 
@@ -718,56 +792,6 @@ class _VideoEditorScreenState extends State<VideoEditorScreen> {
     );
   }
 
-  void _openVoiceoverSheet() {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: const Color(0xFF131526),
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-      builder: (ctx) {
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(width: 36, height: 4, decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(2))),
-                const SizedBox(height: 14),
-                const Text('Record Voice-over', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800)),
-                const SizedBox(height: 6),
-                const Text('Tap & hold the microphone to record commentary', style: TextStyle(color: Colors.white54, fontSize: 12)),
-                const SizedBox(height: 24),
-                GestureDetector(
-                  onTap: () {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Voice-over recorded and mixed to video! 🎙️')),
-                    );
-                    Navigator.of(ctx).pop();
-                  },
-                  child: Container(
-                    width: 72,
-                    height: 72,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: const LinearGradient(colors: [Color(0xFFFF2A85), Color(0xFFFF8F00)]),
-                      boxShadow: [
-                        BoxShadow(color: const Color(0xFFFF2A85).withValues(alpha: 0.4), blurRadius: 18, spreadRadius: 2),
-                      ],
-                    ),
-                    child: const Icon(Icons.mic_rounded, color: Colors.white, size: 34),
-                  ),
-                ),
-                const SizedBox(height: 18),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  /// True while the next screen is open. On older Android phones the preview is a native
-  /// surface drawn above the app, so it must leave the screen or it stays stuck on top of
-  /// the Post screen.
   bool _previewHidden = false;
 
   Future<void> _onNext() async {
@@ -896,6 +920,14 @@ class _VideoEditorScreenState extends State<VideoEditorScreen> {
                                   ),
                                 ),
 
+                              // The camera's effects, drawn over the preview
+                              if (_activeEffect != null)
+                                Positioned.fill(
+                                  child: IgnorePointer(
+                                    child: CameraEffectsOverlay(activeEffectId: _activeEffect),
+                                  ),
+                                ),
+
                               // Play/Pause Overlay Icon
                               if (!_isPlaying)
                                 Center(
@@ -976,7 +1008,7 @@ class _VideoEditorScreenState extends State<VideoEditorScreen> {
                                       borderRadius: BorderRadius.circular(10),
                                     ),
                                     child: Text(
-                                      _activeEffect!,
+                                      _activeEffectLabel,
                                       style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w700),
                                     ),
                                   ),
@@ -1011,9 +1043,9 @@ class _VideoEditorScreenState extends State<VideoEditorScreen> {
               ),
             ),
 
-            // 10 Editing Tools in 2 Rows of 5 (Exact Match to Image 3)
+            // Editing tools: two even rows of four.
             Container(
-              padding: const EdgeInsets.fromLTRB(14, 8, 14, 12),
+              padding: const EdgeInsets.fromLTRB(12, 14, 12, 14),
               decoration: const BoxDecoration(
                 color: Color(0xFF101222),
                 borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
@@ -1022,94 +1054,73 @@ class _VideoEditorScreenState extends State<VideoEditorScreen> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  // Row 1: Trim, Music, Text, Effects
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceAround,
-                    children: [
-                      _buildToolButton(
-                        icon: Icons.content_cut_rounded,
-                        label: 'Trim',
-                        iconColor: const Color(0xFFFF2A85),
-                        onTap: () {
-                          HapticFeedback.selectionClick();
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Drag left and right handles on the timeline strip above to trim.'),
-                              duration: Duration(seconds: 2),
-                              behavior: SnackBarBehavior.floating,
-                            ),
-                          );
-                        },
-                      ),
-                      _buildToolButton(
-                        icon: Icons.music_note_rounded,
-                        label: 'Music',
-                        iconColor: const Color(0xFF00E5FF),
-                        badge: _state.selectedMusicTitle != null ? 'ON' : null,
-                        onTap: _openMusic,
-                      ),
-                      _buildToolButton(
-                        icon: Icons.title_rounded,
-                        label: 'Text',
-                        iconColor: const Color(0xFFFFD700),
-                        badge: _activeText != null ? '✓' : null,
-                        onTap: _openTextDialog,
-                      ),
-                      _buildToolButton(
-                        icon: Icons.auto_awesome_rounded,
-                        label: 'Effects',
-                        iconColor: const Color(0xFF9D4EDD),
-                        badge: _activeEffect != null ? 'ON' : null,
-                        onTap: _openEffectsSheet,
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  // Row 2: Filters, Adjust, Volume, Voice-over, Speed
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: [
-                        const SizedBox(width: 4),
-                        _buildToolButton(
-                          icon: Icons.palette_outlined,
-                          label: 'Filters',
-                          iconColor: const Color(0xFF00E676),
-                          onTap: _openFiltersSheet,
-                        ),
-                        const SizedBox(width: 14),
-                        _buildToolButton(
-                          icon: Icons.tune_rounded,
-                          label: 'Adjust',
-                          iconColor: const Color(0xFF40C4FF),
-                          onTap: _openAdjustDialog,
-                        ),
-                        const SizedBox(width: 14),
-                        _buildToolButton(
-                          icon: Icons.volume_up_rounded,
-                          label: 'Volume',
-                          iconColor: const Color(0xFFFFD700),
-                          onTap: _openMusic,
-                        ),
-                        const SizedBox(width: 14),
-                        _buildToolButton(
-                          icon: Icons.mic_rounded,
-                          label: 'Voice-over',
-                          iconColor: const Color(0xFFFF5252),
-                          onTap: _openVoiceoverSheet,
-                        ),
-                        const SizedBox(width: 14),
-                        _buildToolButton(
-                          icon: Icons.speed_rounded,
-                          label: 'Speed',
-                          iconColor: const Color(0xFFE040FB),
-                          badge: '${_state.playbackSpeed}x',
-                          onTap: _openSpeedSelector,
-                        ),
-                        const SizedBox(width: 4),
-                      ],
+                  _toolRow([
+                    _buildToolButton(
+                      icon: Icons.content_cut_rounded,
+                      label: 'Trim',
+                      iconColor: const Color(0xFFFF2A85),
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('Drag left and right handles on the timeline strip above to trim.'),
+                            duration: Duration(seconds: 2),
+                            behavior: SnackBarBehavior.floating,
+                          ),
+                        );
+                      },
                     ),
-                  ),
+                    _buildToolButton(
+                      icon: Icons.music_note_rounded,
+                      label: 'Music',
+                      iconColor: const Color(0xFF00E5FF),
+                      badge: _state.selectedMusicTitle != null ? 'ON' : null,
+                      onTap: _openMusic,
+                    ),
+                    _buildToolButton(
+                      icon: Icons.title_rounded,
+                      label: 'Text',
+                      iconColor: const Color(0xFFFFD700),
+                      badge: _activeText != null ? '✓' : null,
+                      onTap: _openTextDialog,
+                    ),
+                    _buildToolButton(
+                      icon: Icons.auto_awesome_rounded,
+                      label: 'Effects',
+                      iconColor: const Color(0xFF9D4EDD),
+                      badge: _activeEffect != null ? 'ON' : null,
+                      onTap: _openEffectsSheet,
+                    ),
+                  ]),
+                  const SizedBox(height: 14),
+                  _toolRow([
+                    _buildToolButton(
+                      icon: Icons.palette_outlined,
+                      label: 'Filters',
+                      iconColor: const Color(0xFF00E676),
+                      onTap: _openFiltersSheet,
+                    ),
+                    _buildToolButton(
+                      icon: Icons.tune_rounded,
+                      label: 'Adjust',
+                      iconColor: const Color(0xFF40C4FF),
+                      onTap: _openAdjustDialog,
+                    ),
+                    _buildToolButton(
+                      icon: _state.originalVolume <= 0.001 ? Icons.volume_off_rounded : Icons.volume_up_rounded,
+                      label: 'Volume',
+                      iconColor: const Color(0xFFFFB300),
+                      badge: _state.originalVolume <= 0.001 ? 'OFF' : null,
+                      onTap: _openVolumeSheet,
+                    ),
+                    _buildToolButton(
+                      icon: Icons.speed_rounded,
+                      label: 'Speed',
+                      iconColor: const Color(0xFFE040FB),
+                      badge: _state.playbackSpeed == 1.0 ? null : '${_state.playbackSpeed}x',
+                      onTap: _openSpeedSelector,
+                    ),
+                  ]),
                 ],
               ),
             ),
@@ -1118,6 +1129,12 @@ class _VideoEditorScreenState extends State<VideoEditorScreen> {
       ),
     );
   }
+
+  /// Four tools sharing the width equally, so every row lines up.
+  Widget _toolRow(List<Widget> tools) => Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [for (final t in tools) Expanded(child: Center(child: t))],
+      );
 
   Widget _buildToolButton({
     required IconData icon,
@@ -1133,11 +1150,11 @@ class _VideoEditorScreenState extends State<VideoEditorScreen> {
         mainAxisSize: MainAxisSize.min,
         children: [
           Container(
-            width: 44,
-            height: 44,
+            width: 50,
+            height: 50,
             decoration: BoxDecoration(
               color: const Color(0x441E1A3C),
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(16),
               border: Border.all(
                 color: badge != null ? iconColor : Colors.white12,
                 width: badge != null ? 1.4 : 1,
@@ -1146,7 +1163,7 @@ class _VideoEditorScreenState extends State<VideoEditorScreen> {
             child: Stack(
               alignment: Alignment.center,
               children: [
-                Icon(icon, color: iconColor, size: 21),
+                Icon(icon, color: iconColor, size: 23),
                 if (badge != null)
                   Positioned(
                     top: 2,
@@ -1166,10 +1183,11 @@ class _VideoEditorScreenState extends State<VideoEditorScreen> {
               ],
             ),
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: 6),
           Text(
             label,
-            style: const TextStyle(color: Colors.white70, fontSize: 10.5, fontWeight: FontWeight.w600),
+            maxLines: 1,
+            style: const TextStyle(color: Colors.white70, fontSize: 11.5, fontWeight: FontWeight.w600),
           ),
         ],
       ),

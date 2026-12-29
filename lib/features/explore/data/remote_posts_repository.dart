@@ -344,8 +344,10 @@ class RemotePostsRepository implements PostsRepository {
         if (musicId != null && musicId.isNotEmpty) ...{
           'music_id': musicId,
           'music_volume': (musicVolume ?? 0.8).clamp(0.0, 1.0).toStringAsFixed(2),
-          'original_volume': (originalVolume ?? 1.0).clamp(0.0, 1.0).toStringAsFixed(2),
         },
+        // The video's own sound (0 = off), with or without a song.
+        if (originalVolume != null)
+          'original_volume': originalVolume.clamp(0.0, 1.0).toStringAsFixed(2),
         if (snapLensName != null && snapLensName.trim().isNotEmpty)
           'snap_lens_name': snapLensName.trim(),
         if (cleanedTags.isNotEmpty)
