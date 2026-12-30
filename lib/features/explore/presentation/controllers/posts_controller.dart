@@ -11,6 +11,7 @@ import 'package:tivoo/features/profile/presentation/controllers/profile_controll
 import 'package:tivoo/features/explore/data/posts_repository.dart';
 import 'package:tivoo/features/explore/data/video_processor.dart';
 import 'package:tivoo/features/explore/domain/models/video_post.dart';
+import 'package:tivoo/features/video_creator/domain/models/reel_edits.dart';
 
 enum UploadStep { converting, uploading }
 
@@ -400,6 +401,7 @@ class PostsController extends StateNotifier<PostsState> {
     String? snapLensName,
     List<String> taggedUsernames = const [],
     void Function(UploadStep step, double progress)? onProgress,
+    ReelEdits? edits,
   }) async {
     final playable = kIsWeb
         ? video
@@ -452,6 +454,7 @@ class PostsController extends StateNotifier<PostsState> {
       originalVolume: originalVolume,
       snapLensName: snapLensName,
       taggedUsernames: taggedUsernames,
+      edits: edits,
       onProgress: (p) => onProgress?.call(UploadStep.uploading, p),
       author: PostAuthor(
         id: id,

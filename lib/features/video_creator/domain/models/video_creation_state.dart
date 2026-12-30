@@ -30,6 +30,10 @@ class VideoCreationState {
   String? stickerEmoji;
   String filterName;
   ColorFilter? colorFilter;
+  /// The editor's filter as numbers, sent so the server can apply it (null = none).
+  List<double>? colorMatrix;
+  /// Text and filter overlay drawn for the 9:16 frame, sent so the server can add it.
+  Uint8List? overlayPng;
   double brightness;
   double contrast;
   double saturation;

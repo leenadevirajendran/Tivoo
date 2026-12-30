@@ -14,6 +14,7 @@ import '../../../profile/data/local_drafts_repository.dart';
 import '../../../home/presentation/controllers/home_controller.dart';
 import '../../../profile/domain/models/user_profile_model.dart';
 import '../../../profile/presentation/controllers/profile_controller.dart';
+import '../../domain/models/reel_edits.dart';
 import '../../domain/models/video_creation_state.dart';
 import '../widgets/cover_picker_dialog.dart';
 
@@ -261,6 +262,15 @@ class _PostVideoScreenState extends ConsumerState<PostVideoScreen> {
     final s = _state;
     final posts = ref.read(postsControllerProvider.notifier);
     final tagged = List<String>.from(s.taggedPeople);
+    // Trim, speed, filter and the text layer from the editor: the server bakes them in.
+    final edits = ReelEdits.from(
+      duration: s.duration,
+      trimStart: s.trimStart,
+      trimEnd: s.trimEnd,
+      speed: s.playbackSpeed,
+      colorMatrix: s.colorMatrix,
+      overlayPng: s.overlayPng,
+    );
 
     uploads.start(UploadJob(
       video: s.videoFile,
@@ -285,6 +295,7 @@ class _PostVideoScreenState extends ConsumerState<PostVideoScreen> {
         originalVolume: s.originalVolume,
         snapLensName: lensName,
         taggedUsernames: tagged,
+        edits: edits,
         onProgress: (step, p) => step == UploadStep.converting
             ? report(0.05 + p * 0.45, 'Preparing your reel…')
             : report(0.5 + p * 0.5, 'Uploading…'),

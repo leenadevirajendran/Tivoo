@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 
 import 'package:tivoo/core/services/session_storage.dart';
 import 'package:tivoo/features/explore/domain/models/video_post.dart';
+import 'package:tivoo/features/video_creator/domain/models/reel_edits.dart';
 import 'package:tivoo/features/explore/domain/models/post_comment.dart';
 import 'package:tivoo/features/explore/data/local_posts_repository.dart';
 import 'package:tivoo/features/explore/data/posts_repository.dart';
@@ -319,6 +320,7 @@ class RemotePostsRepository implements PostsRepository {
     String? snapLensName,
     List<String> taggedUsernames = const [],
     void Function(double progress)? onProgress,
+    ReelEdits? edits,
   }) async {
     final effectiveToken = await _resolveToken(token);
     if (effectiveToken == null || effectiveToken.isEmpty) {
@@ -352,6 +354,8 @@ class RemotePostsRepository implements PostsRepository {
           'snap_lens_name': snapLensName.trim(),
         if (cleanedTags.isNotEmpty)
           'tagged_usernames': cleanedTags.join(','),
+        // Trim, speed and filter: the server bakes them into the reel.
+        ...?edits?.toFields(),
     };
 
     final res = await _authorized(effectiveToken, (t) async {
@@ -359,6 +363,11 @@ class RemotePostsRepository implements PostsRepository {
         ..fields.addAll(fields)
         ..headers['Authorization'] = 'Bearer $t';
       await _attachFiles(multipart, video, thumbnail, videoBytes, thumbnailBytes);
+      final layer = edits?.overlayPng;
+      if (layer != null && layer.isNotEmpty) {
+        // Text and filter overlay, drawn for the editor's 9:16 frame.
+        multipart.files.add(http.MultipartFile.fromBytes('overlay', layer, filename: 'overlay.png'));
+      }
       return multipart.sendWith(_client);
     });
     if (res.statusCode != 200 && res.statusCode != 201) _fail(res);

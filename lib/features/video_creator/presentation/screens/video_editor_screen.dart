@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
 
@@ -40,6 +42,8 @@ class _VideoEditorScreenState extends State<VideoEditorScreen> {
   late VideoFilterItem _activeFilterItem;
   double _filterIntensity = 1.0;
   String? _activeEffect;
+  // The text and filter overlay, captured as a picture for the server when posting.
+  final _layerKey = GlobalKey();
 
   // Adjustments
   double _brightness = 0.0;
@@ -63,7 +67,8 @@ class _VideoEditorScreenState extends State<VideoEditorScreen> {
     _activeEffect = (camEffect == null || camEffect == 'none') ? null : camEffect;
     _activeFilterItem = VideoFilterRepository.filters.firstWhere(
       (f) => f.name.toLowerCase() == _state.filterName.toLowerCase() || f.id.toLowerCase() == _state.filterName.toLowerCase(),
-      orElse: () => VideoFilterRepository.filters.length > 1 ? VideoFilterRepository.filters[1] : VideoFilterRepository.filters.first,
+      // No match: start with no filter (the server applies whatever is picked here).
+      orElse: () => VideoFilterRepository.filters.first,
     );
     _initVideo().then((_) {
       // Applies the video-sound level, and starts a song picked on the camera screen.
@@ -95,8 +100,10 @@ class _VideoEditorScreenState extends State<VideoEditorScreen> {
         setState(() {
           _isInitialized = true;
           _isPlaying = true;
+          // An untouched trim ended at the placeholder length: make it the whole video.
+          final untrimmed = _state.trimEnd == _state.duration;
           _state.duration = _controller!.value.duration;
-          if (_state.trimEnd == Duration.zero || _state.trimEnd > _state.duration) {
+          if (untrimmed || _state.trimEnd == Duration.zero || _state.trimEnd > _state.duration) {
             _state.trimEnd = _state.duration;
           }
         });
@@ -794,9 +801,32 @@ class _VideoEditorScreenState extends State<VideoEditorScreen> {
 
   bool _previewHidden = false;
 
+  bool get _hasLayer =>
+      (_activeText != null && _activeText!.isNotEmpty) ||
+      (_activeFilterItem.overlayType != 'none' && _filterIntensity > 0.05);
+
+  /// The text and filter overlay as a 720-wide PNG, or null when there is nothing to add.
+  Future<Uint8List?> _captureLayer() async {
+    if (!_hasLayer) return null;
+    try {
+      final box = _layerKey.currentContext?.findRenderObject();
+      if (box is! RenderRepaintBoundary || !box.hasSize || box.size.width <= 0) return null;
+      final image = await box.toImage(pixelRatio: 720 / box.size.width);
+      final data = await image.toByteData(format: ui.ImageByteFormat.png);
+      image.dispose();
+      return data?.buffer.asUint8List();
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> _onNext() async {
     await _controller?.pause();
     await _music?.pause();
+    if (!mounted) return;
+    // What the server bakes into the reel: the filter's numbers and the picture layer.
+    _state.colorMatrix = _activeFilterItem.blendedMatrix(_filterIntensity);
+    _state.overlayPng = await _captureLayer();
     if (!mounted) return;
     setState(() => _previewHidden = true);
     await WidgetsBinding.instance.endOfFrame;
@@ -909,16 +939,56 @@ class _VideoEditorScreenState extends State<VideoEditorScreen> {
                                   child: CircularProgressIndicator(color: Color(0xFFFF2A85)),
                                 ),
 
-                              // Active Video Filter AR / Atmospheric Overlay
-                              if (_activeFilterItem.overlayType != 'none')
-                                Positioned.fill(
-                                  child: IgnorePointer(
-                                    child: VideoFilterOverlay(
-                                      overlayType: _activeFilterItem.overlayType,
-                                      intensity: _filterIntensity,
-                                    ),
+                              // The filter overlay and the text: one layer, captured as a picture
+                              // when posting so the server adds it to the reel.
+                              Positioned.fill(
+                                child: RepaintBoundary(
+                                  key: _layerKey,
+                                  child: Stack(
+                                    fit: StackFit.expand,
+                                    children: [
+                                      // Active Video Filter AR / Atmospheric Overlay
+                                      if (_activeFilterItem.overlayType != 'none')
+                                        Positioned.fill(
+                                          child: IgnorePointer(
+                                            child: VideoFilterOverlay(
+                                              overlayType: _activeFilterItem.overlayType,
+                                              intensity: _filterIntensity,
+                                            ),
+                                          ),
+                                        ),
+
+                                      // Text Overlay Badge
+                                      if (_activeText != null && _activeText!.isNotEmpty)
+                                        Positioned(
+                                          top: 40,
+                                          left: 20,
+                                          right: 20,
+                                          child: Center(
+                                            child: Container(
+                                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                                              decoration: BoxDecoration(
+                                                color: Colors.black.withValues(alpha: 0.6),
+                                                borderRadius: BorderRadius.circular(16),
+                                                border: Border.all(color: _activeTextColor.withValues(alpha: 0.7), width: 1.2),
+                                              ),
+                                              child: Text(
+                                                _activeText!,
+                                                style: TextStyle(
+                                                  color: _activeTextColor,
+                                                  fontSize: 16,
+                                                  fontWeight: FontWeight.w800,
+                                                  shadows: const [Shadow(color: Colors.black87, blurRadius: 4)],
+                                                ),
+                                                textAlign: TextAlign.center,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                    ],
                                   ),
                                 ),
+                              ),
 
                               // The camera's effects, drawn over the preview
                               if (_activeEffect != null)
@@ -939,34 +1009,6 @@ class _VideoEditorScreenState extends State<VideoEditorScreen> {
                                       color: Colors.black.withValues(alpha: 0.65),
                                     ),
                                     child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 36),
-                                  ),
-                                ),
-
-                              // Text Overlay Badge
-                              if (_activeText != null && _activeText!.isNotEmpty)
-                                Positioned(
-                                  top: 40,
-                                  left: 20,
-                                  right: 20,
-                                  child: Center(
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                                      decoration: BoxDecoration(
-                                        color: Colors.black.withValues(alpha: 0.6),
-                                        borderRadius: BorderRadius.circular(16),
-                                        border: Border.all(color: _activeTextColor.withValues(alpha: 0.7), width: 1.2),
-                                      ),
-                                      child: Text(
-                                        _activeText!,
-                                        style: TextStyle(
-                                          color: _activeTextColor,
-                                          fontSize: 16,
-                                          fontWeight: FontWeight.w800,
-                                          shadows: const [Shadow(color: Colors.black87, blurRadius: 4)],
-                                        ),
-                                        textAlign: TextAlign.center,
-                                      ),
-                                    ),
                                   ),
                                 ),
 

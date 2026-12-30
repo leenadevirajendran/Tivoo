@@ -21,18 +21,23 @@ class VideoFilterItem {
 
   bool get isOriginal => id == 'original';
 
-  /// Generates an interpolated ColorFilter based on user-selected intensity (0.0 to 1.0).
-  ColorFilter? getColorFilter(double intensity) {
+  /// The colour matrix at [intensity] (0.0 to 1.0), or null when it changes nothing.
+  /// The server applies the same numbers to the posted reel.
+  List<double>? blendedMatrix(double intensity) {
     if (isOriginal) return null;
     final clamped = intensity.clamp(0.0, 1.0);
     if (clamped <= 0.01) return null;
 
     final identity = VideoFilterRepository.identityMatrix;
-    final blended = List<double>.generate(20, (i) {
+    return List<double>.generate(20, (i) {
       return identity[i] + (matrix[i] - identity[i]) * clamped;
     });
+  }
 
-    return ColorFilter.matrix(blended);
+  /// Generates an interpolated ColorFilter based on user-selected intensity (0.0 to 1.0).
+  ColorFilter? getColorFilter(double intensity) {
+    final blended = blendedMatrix(intensity);
+    return blended == null ? null : ColorFilter.matrix(blended);
   }
 }
 

@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:path_provider/path_provider.dart';
 
 import 'package:tivoo/features/explore/domain/models/video_post.dart';
+import 'package:tivoo/features/video_creator/domain/models/reel_edits.dart';
 import 'package:tivoo/features/explore/domain/models/post_comment.dart';
 import 'package:tivoo/features/explore/data/posts_repository.dart';
 
@@ -124,6 +125,7 @@ class LocalPostsRepository implements PostsRepository {
     String? snapLensName,
     List<String> taggedUsernames = const [],
     void Function(double progress)? onProgress,
+    ReelEdits? edits,
   }) async {
     final id = 'post_${DateTime.now().millisecondsSinceEpoch}';
     final dir = (await _postsDir()).path;

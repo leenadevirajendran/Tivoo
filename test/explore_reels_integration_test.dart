@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:tivoo/features/video_creator/domain/models/reel_edits.dart';
 import 'package:tivoo/features/activity/domain/models/activity_item_model.dart';
 import 'package:tivoo/features/activity/presentation/controllers/activity_controller.dart';
 import 'package:tivoo/features/explore/data/posts_repository.dart';
@@ -155,6 +156,7 @@ class _FeedTestRepository implements PostsRepository {
     String? snapLensName,
     List<String> taggedUsernames = const [],
     void Function(double progress)? onProgress,
+    ReelEdits? edits,
   }) => throw UnimplementedError();
 }
 

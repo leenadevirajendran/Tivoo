@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:tivoo/core/config/api_config.dart';
 import 'package:tivoo/features/explore/domain/models/video_post.dart';
+import 'package:tivoo/features/video_creator/domain/models/reel_edits.dart';
 import 'package:tivoo/features/explore/domain/models/post_comment.dart';
 import 'package:tivoo/features/explore/data/local_posts_repository.dart';
 import 'package:tivoo/features/explore/data/remote_posts_repository.dart';
@@ -48,6 +49,7 @@ abstract class PostsRepository {
     String? snapLensName,
     List<String> taggedUsernames = const [],
     void Function(double progress)? onProgress,
+    ReelEdits? edits,
   });
 
   Future<void> deletePost(VideoPost post, {String? token});
