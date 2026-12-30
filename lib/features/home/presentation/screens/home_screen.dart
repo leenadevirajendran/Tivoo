@@ -6,6 +6,14 @@ import '../../../pk_battle/lobby/pk_home_screen.dart';
 import '../controllers/home_controller.dart';
 import '../widgets/home_header.dart';
 import '../widgets/home_hero_banner.dart';
+import '../../domain/models/home_banner.dart';
+import 'package:url_launcher/url_launcher.dart';
+import '../../../../core/services/session_storage.dart';
+import '../../../../core/widgets/tivoo_toast.dart';
+import '../../../explore/presentation/controllers/posts_controller.dart';
+import '../../../explore/presentation/screens/video_post_viewer_screen.dart';
+import '../../../live_stream/presentation/screens/live_stream_screen.dart';
+import '../../../profile/presentation/open_user_profile.dart';
 import '../widgets/popular_taalmil_view.dart';
 import '../../../activity/presentation/controllers/activity_controller.dart';
 import '../../../activity/presentation/screens/activity_screen.dart';
@@ -50,6 +58,46 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     setState(() => _tab = index);
   }
 
+  /// A Home banner was tapped: open what it links to (see [BannerLink]).
+  Future<void> _openBannerLink(String type, String value) async {
+    switch (type) {
+      case BannerLink.live:
+        final streams = ref.read(homeControllerProvider).allStreams;
+        if (streams.isEmpty) {
+          _onTab(_live);
+          return;
+        }
+        await Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => LiveStreamScreen(streams: streams, initialIndex: 0)),
+        );
+      case BannerLink.goLive:
+        _openGoLive();
+      case BannerLink.pk:
+        _onTab(_pk);
+      case BannerLink.chatRoom:
+        _onTab(_chat);
+      case BannerLink.wallet:
+        await WalletScreen.push(context);
+      case BannerLink.profile:
+        if (value.isNotEmpty) await openUserProfile(context, userId: value);
+      case BannerLink.reel:
+        if (value.isEmpty) return;
+        try {
+          final token = await SessionStorage.getAccessToken();
+          final post = await ref.read(postsRepositoryProvider).fetchVideo(value, token: token);
+          if (!mounted) return;
+          await Navigator.of(context).push(MaterialPageRoute(builder: (_) => VideoPostViewerScreen(posts: [post])));
+        } catch (_) {
+          if (mounted) TivooToast.show(context, title: 'This reel isn\'t available', isError: true);
+        }
+      case BannerLink.url:
+        final uri = Uri.tryParse(value);
+        if (uri != null && uri.scheme == 'https') {
+          await launchUrl(uri, mode: LaunchMode.externalApplication);
+        }
+    }
+  }
+
   void _openGoLive() {
     Navigator.of(
       context,
@@ -73,8 +121,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           const Positioned.fill(child: LuxeBackdrop()),
           RefreshIndicator(
             color: AppColors.primaryPink,
-            onRefresh: () =>
-                ref.read(homeControllerProvider.notifier).fetchLiveRooms(),
+            onRefresh: () {
+              ref.invalidate(homeBannersProvider);
+              return ref.read(homeControllerProvider.notifier).fetchLiveRooms();
+            },
             child: CustomScrollView(
               physics: const AlwaysScrollableScrollPhysics(
                 parent: BouncingScrollPhysics(),
@@ -109,10 +159,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     ),
                   ),
                 ),
-                const SliverToBoxAdapter(
+                SliverToBoxAdapter(
                   child: Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 14),
-                    child: HomeHeroBanner(),
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    child: HomeHeroBanner(
+                      livesNow: streams.length,
+                      onLink: _openBannerLink,
+                    ),
                   ),
                 ),
                 SliverToBoxAdapter(
