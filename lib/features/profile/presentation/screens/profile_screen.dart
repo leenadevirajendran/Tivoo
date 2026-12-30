@@ -35,6 +35,7 @@ import 'follow_requests_screen.dart';
 import 'package:tivoo/features/messages/messages.dart';
 import 'package:tivoo/features/reports/data/report_api.dart';
 import 'package:tivoo/features/reports/presentation/report_sheet.dart';
+import '../../../live_recordings/presentation/my_lives_screen.dart';
 
 /// Profile screen in the Luxe style: top bar, identity header, bio, actions,
 /// badges, and real server posts / local phone drafts grid.
@@ -1113,6 +1114,13 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                             'Gifter Level & Rewards',
                             () => GifterLevelScreen.push(context),
                             subtitle: 'Milestone frames, badges & perks',
+                          ),
+                          item(
+                            Icons.video_library_rounded,
+                            const Color(0xFFFF2D78),
+                            'My saved lives',
+                            () => MyLivesScreen.push(context),
+                            subtitle: 'Download or post your recorded lives',
                           ),
                         ],
                       ),

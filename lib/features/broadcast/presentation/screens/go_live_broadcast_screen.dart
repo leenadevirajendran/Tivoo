@@ -25,6 +25,8 @@ import '../widgets/live_filter_layer.dart';
 import '../../../auth/presentation/controllers/auth_controller.dart';
 import '../../../home/domain/models/live_stream_card_model.dart';
 import '../../../home/presentation/controllers/home_controller.dart';
+import '../../../live_recordings/data/live_recordings_api.dart';
+import '../../../live_recordings/presentation/my_lives_screen.dart';
 import '../../../live_stream/data/live_api.dart';
 import '../../../live_stream/data/live_media_session.dart';
 import '../../../live_stream/domain/models/live_comment.dart';
@@ -70,6 +72,12 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
   bool _isLive = false;
   bool _isStartingLive = false;
   bool _hasEndedRoom = false;
+
+  /// The server can record lives (LiveKit Egress); shows the Save switch.
+  bool _recordingAvailable = false;
+
+  /// "Save this live": off by default, the host turns it on per live.
+  bool _saveRecording = false;
 
   /// The host tapped End Stream: the clock stops and the badge says ENDED behind the summary.
   bool _liveFinished = false;
@@ -117,6 +125,12 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
     );
     WidgetsBinding.instance.addObserver(this);
     _setup();
+    ref.read(liveRecordingsApiProvider).list().then(
+      (list) {
+        if (mounted) setState(() => _recordingAvailable = list.enabled);
+      },
+      onError: (Object _) {},
+    );
   }
 
   Future<void> _setup() async {
@@ -320,6 +334,7 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
             'category': _selectedCategory,
             if (uploadedCoverUrl.isNotEmpty) 'coverUrl': uploadedCoverUrl,
             'allowPk': true,
+            'saveRecording': _saveRecording,
           }),
         ).timeout(const Duration(seconds: 15));
 
@@ -798,7 +813,14 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
                 ref.read(homeControllerProvider.notifier).removeLiveStream(roomId);
                 unawaited(ref.read(homeControllerProvider.notifier).fetchLiveRooms());
                 // Instagram-style wrap-up: duration, viewers, likes, comments, new followers.
-                await LiveSummarySheet.show(context, roomId: roomId);
+                final openSaved = await LiveSummarySheet.show(context, roomId: roomId);
+                if (openSaved == true && mounted) {
+                  // Leave the live screen first, then open the saved lives on top of what's below.
+                  final nav = Navigator.of(context);
+                  nav.pop();
+                  nav.push(MaterialPageRoute<void>(builder: (_) => const MyLivesScreen()));
+                  return;
+                }
               }
               if (mounted) Navigator.of(context).pop();
             },
@@ -1243,6 +1265,20 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
     if (mounted) setState(() {});
   }
 
+  void _toggleSaveRecording() {
+    HapticFeedback.selectionClick();
+    setState(() => _saveRecording = !_saveRecording);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 3),
+        content: Text(_saveRecording
+            ? 'This live will be saved for you. Find it in My saved lives after you end.'
+            : 'This live will not be saved.'),
+      ));
+  }
+
   Widget _buildPreLiveUI() {
     final topPadding = MediaQuery.paddingOf(context).top;
     final user = ref.watch(authControllerProvider).currentUser;
@@ -1286,6 +1322,16 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
               ),
               const SizedBox(height: 14),
               _SetupTool(icon: Icons.face_retouching_natural_rounded, label: 'Effects', onTap: _openEffectsSheet),
+              if (_recordingAvailable) ...[
+                const SizedBox(height: 14),
+                _SetupTool(
+                  key: const Key('save_live_toggle'),
+                  icon: _saveRecording ? Icons.radio_button_checked_rounded : Icons.save_alt_rounded,
+                  label: _saveRecording ? 'Saving' : 'Save',
+                  active: _saveRecording,
+                  onTap: _toggleSaveRecording,
+                ),
+              ],
             ],
           ),
         ),
@@ -1559,6 +1605,14 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
                       )
                     else
                       const LiveBadge(),
+                    if (_saveRecording && !_liveFinished) ...[
+                      const SizedBox(width: 6),
+                      const MetricBadge(
+                        key: Key('rec_badge'),
+                        text: 'REC',
+                        icon: Icon(Icons.fiber_manual_record, color: AppColors.liveRed, size: 10),
+                      ),
+                    ],
                     const SizedBox(width: 6),
                     MetricBadge(
                       text: _formattedViewers,
@@ -1835,12 +1889,22 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
 
 /// Round tool button down the right side of the Go Live camera (Flip, Cover, Details).
 class _SetupTool extends StatelessWidget {
-  const _SetupTool({required this.icon, required this.label, required this.onTap, this.image});
+  const _SetupTool({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.image,
+    this.active = false,
+  });
 
   final IconData icon;
   final String label;
   final VoidCallback onTap;
   final Uint8List? image;
+
+  /// Switched on (gold ring and icon).
+  final bool active;
 
   @override
   Widget build(BuildContext context) {
@@ -1857,12 +1921,15 @@ class _SetupTool extends StatelessWidget {
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 color: Colors.black.withValues(alpha: 0.4),
-                border: Border.all(color: Colors.white.withValues(alpha: 0.25)),
+                border: Border.all(
+                  color: active ? const Color(0xFFFFD600) : Colors.white.withValues(alpha: 0.25),
+                  width: active ? 2 : 1,
+                ),
               ),
               clipBehavior: Clip.antiAlias,
               child: image != null
                   ? Image.memory(image!, fit: BoxFit.cover)
-                  : Icon(icon, color: Colors.white, size: 22),
+                  : Icon(icon, color: active ? const Color(0xFFFFD600) : Colors.white, size: 22),
             ),
             const SizedBox(height: 4),
             Text(

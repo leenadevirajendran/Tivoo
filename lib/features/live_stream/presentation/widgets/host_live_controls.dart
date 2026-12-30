@@ -367,8 +367,9 @@ class LiveSummarySheet extends StatefulWidget {
 
   final String roomId;
 
-  static Future<void> show(BuildContext context, {required String roomId}) {
-    return _showSheet<void>(context, (ctx) => LiveSummarySheet(roomId: roomId));
+  /// True when the host tapped "My saved lives" (the caller opens it after closing the live).
+  static Future<bool?> show(BuildContext context, {required String roomId}) {
+    return _showSheet<bool>(context, (ctx) => LiveSummarySheet(roomId: roomId));
   }
 
   @override
@@ -437,6 +438,10 @@ class _LiveSummarySheetState extends State<LiveSummarySheet> {
               _Stat('New followers', '${summary.newFollowers}'),
             ],
           ),
+        if (summary != null && summary.recordingStatus.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          _RecordingRow(status: summary.recordingStatus),
+        ],
         const SizedBox(height: 18),
         SizedBox(
           height: 48,
@@ -451,6 +456,43 @@ class _LiveSummarySheetState extends State<LiveSummarySheet> {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// "Save this live" result on the summary, with a way to the saved lives.
+class _RecordingRow extends StatelessWidget {
+  const _RecordingRow({required this.status});
+
+  final String status;
+
+  @override
+  Widget build(BuildContext context) {
+    final failed = status == 'failed';
+    final text = failed
+        ? "Your live couldn't be saved."
+        : (status == 'ready' ? 'Your live is saved.' : 'Saving your live… it will be ready in a minute.');
+    return Container(
+      key: const Key('summary_recording'),
+      padding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Row(
+        children: [
+          Icon(failed ? Icons.error_outline_rounded : Icons.video_library_rounded,
+              color: failed ? const Color(0xFFFF7A7A) : LuxeColors.gold, size: 20),
+          const SizedBox(width: 10),
+          Expanded(child: Text(text, style: const TextStyle(color: Colors.white, fontSize: 13))),
+          if (!failed)
+            TextButton(
+              key: const Key('summary_open_saved_lives'),
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('My saved lives', style: TextStyle(color: LuxeColors.gold, fontWeight: FontWeight.w700)),
+            ),
+        ],
+      ),
     );
   }
 }

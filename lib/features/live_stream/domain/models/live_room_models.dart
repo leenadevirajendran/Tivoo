@@ -139,6 +139,12 @@ class LiveSummary {
   final DateTime? startedAt;
   final DateTime? endedAt;
 
+  /// The saved recording, when the host turned on "Save this live".
+  final String? recordingId;
+
+  /// recording | ready | failed, or empty when the live wasn't saved.
+  final String recordingStatus;
+
   const LiveSummary({
     required this.roomId,
     required this.status,
@@ -152,6 +158,8 @@ class LiveSummary {
     this.totalGiftsStars = 0,
     this.startedAt,
     this.endedAt,
+    this.recordingId,
+    this.recordingStatus = '',
   });
 
   factory LiveSummary.fromJson(Map<String, dynamic> json) => LiveSummary(
@@ -167,5 +175,7 @@ class LiveSummary {
         totalGiftsStars: _int(json['totalGiftsStars']),
         startedAt: _date(json['startedAt']),
         endedAt: _date(json['endedAt']),
+        recordingId: json['recordingId']?.toString(),
+        recordingStatus: json['recordingStatus']?.toString() ?? '',
       );
 }
