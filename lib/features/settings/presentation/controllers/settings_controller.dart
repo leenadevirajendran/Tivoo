@@ -107,6 +107,7 @@ class SettingsController extends StateNotifier<AppSettingsState> {
 
   // Privacy
   void toggleActivityStatus(bool value) => _save({'showActivityStatus': value});
+  void toggleReelDownloads(bool value) => _save({'allowReelDownloads': value});
 
   // Notifications
   void toggleMuteAll(bool value) => _save({'notifyMuteAll': value});

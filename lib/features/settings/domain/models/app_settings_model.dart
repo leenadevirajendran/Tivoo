@@ -28,19 +28,25 @@ class BlockedUserModel {
 
 class PrivacySettings {
   final bool showActivityStatus;
+
+  /// Others may save my reels. Off by default; the server enforces it.
+  final bool allowReelDownloads;
   final List<BlockedUserModel> blockedUsers;
 
   const PrivacySettings({
     this.showActivityStatus = true,
+    this.allowReelDownloads = false,
     this.blockedUsers = const [],
   });
 
   PrivacySettings copyWith({
     bool? showActivityStatus,
+    bool? allowReelDownloads,
     List<BlockedUserModel>? blockedUsers,
   }) {
     return PrivacySettings(
       showActivityStatus: showActivityStatus ?? this.showActivityStatus,
+      allowReelDownloads: allowReelDownloads ?? this.allowReelDownloads,
       blockedUsers: blockedUsers ?? this.blockedUsers,
     );
   }
@@ -187,7 +193,10 @@ class AppSettingsState {
   AppSettingsState withPreferences(Map<String, dynamic> json) {
     bool? flag(String key) => json[key] as bool?;
     return copyWith(
-      privacy: privacy.copyWith(showActivityStatus: flag('showActivityStatus')),
+      privacy: privacy.copyWith(
+        showActivityStatus: flag('showActivityStatus'),
+        allowReelDownloads: flag('allowReelDownloads'),
+      ),
       notifications: notifications.copyWith(
         muteAll: flag('notifyMuteAll'),
         likes: flag('notifyLikes'),

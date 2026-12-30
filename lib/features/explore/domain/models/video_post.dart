@@ -166,7 +166,7 @@ class VideoPost {
         const [],
     audience: json['audience']?.toString() ?? 'Public',
     allowComments: json['allowComments'] as bool? ?? true,
-    allowDownloads: json['allowDownloads'] as bool? ?? true,
+    allowDownloads: json['allowDownloads'] as bool? ?? false,
     allowShare: json['allowShare'] as bool? ?? true,
     location: json['location']?.toString(),
     musicTitle: json['musicTitle']?.toString(),

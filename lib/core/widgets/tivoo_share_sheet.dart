@@ -800,7 +800,7 @@ class _TivooShareSheetState extends State<TivooShareSheet> {
               Icon(Icons.lock_rounded, color: Color(0xFFFF5252), size: 18),
               SizedBox(width: 8),
               Expanded(
-                child: Text('Downloads disabled: Creator has turned off downloads for this video 🔒'),
+                child: Text("The creator hasn't allowed downloads of this reel."),
               ),
             ],
           ),

@@ -289,8 +289,18 @@ class _PrivacySecurityScreenState extends ConsumerState<PrivacySecurityScreen> {
                   subtitle:
                       'Let others see when you are online on Tivoo.',
                   value: privacy.showActivityStatus,
-                  showDivider: false,
                   onChanged: (val) => controller.toggleActivityStatus(val),
+                ),
+                SettingsSwitchTile(
+                  key: const Key('allow_reel_downloads_switch'),
+                  icon: Icons.download_rounded,
+                  title: 'Allow downloads of my reels',
+                  subtitle: privacy.allowReelDownloads
+                      ? 'People can save your reels, only the video. Turn off per reel when posting.'
+                      : 'Nobody else can save your reels to their phone.',
+                  value: privacy.allowReelDownloads,
+                  showDivider: false,
+                  onChanged: (val) => controller.toggleReelDownloads(val),
                 ),
               ],
             ),
