@@ -142,6 +142,10 @@ class MessagesController extends StateNotifier<MessagesState> {
           }
         } else if (event == 'dm_read' && data is Map<String, dynamic>) {
           applyRead(data['readerId']?.toString() ?? '');
+        } else if (event == 'dm_unsent' && data is Map<String, dynamic>) {
+          // A message was unsent (by me on another phone, or by the other person).
+          removeMessageLocally(data['messageId']?.toString() ?? '');
+          fetchConversations();
         }
       },
     );
@@ -390,6 +394,68 @@ class MessagesController extends StateNotifier<MessagesState> {
       );
       unawaited(fetchConversations());
       return null;
+    } catch (_) {
+      return 'Unable to reach server. Please check your internet connection.';
+    }
+  }
+
+  /// Takes a message out of whichever chat holds it (after an unsend or a delete).
+  void removeMessageLocally(String messageId) {
+    if (messageId.isEmpty) return;
+    var changed = false;
+    final updated = <String, List<ChatMessage>>{};
+    state.threadMessages.forEach((peer, list) {
+      final kept = list.where((m) => m.id != messageId).toList();
+      if (kept.length != list.length) changed = true;
+      updated[peer] = kept;
+    });
+    if (changed) state = state.copyWith(threadMessages: updated);
+  }
+
+  /// Unsend my own message for both people. Returns null on success, or a message to show.
+  Future<String?> unsendMessage(String messageId) => _deleteMessage(messageId, 'everyone');
+
+  /// Delete a message only for me; the other person keeps it.
+  Future<String?> deleteMessageForMe(String messageId) => _deleteMessage(messageId, 'me');
+
+  Future<String?> _deleteMessage(String messageId, String scope) async {
+    if (messageId.isEmpty) return 'This message is still sending.';
+    final error = await _sendDelete(
+      '/api/dm/messages/${Uri.encodeComponent(messageId)}?scope=$scope',
+    );
+    if (error != null) return error;
+    removeMessageLocally(messageId);
+    unawaited(fetchConversations());
+    return null;
+  }
+
+  /// Delete the whole chat with [peerId] for me only. It comes back if they message again.
+  Future<String?> deleteChat(String peerId) async {
+    final conv = state.conversations.where((c) => c.peerId == peerId).firstOrNull;
+    if (conv == null || conv.id.isEmpty) return 'This chat is already gone.';
+    final error = await _sendDelete('/api/dm/conversations/${Uri.encodeComponent(conv.id)}');
+    if (error != null) return error;
+    final threads = Map<String, List<ChatMessage>>.from(state.threadMessages)..remove(peerId);
+    state = state.copyWith(
+      conversations: state.conversations.where((c) => c.peerId != peerId).toList(),
+      threadMessages: threads,
+    );
+    return null;
+  }
+
+  Future<String?> _sendDelete(String path) async {
+    String? token = _ref?.read(authControllerProvider).accessToken;
+    if (token == null || token.isEmpty) token = await SessionStorage.getAccessToken();
+    if (token == null || token.isEmpty) return 'Please log in first.';
+    try {
+      final res = await _http.delete(
+        Uri.parse('${ApiConfig.baseUrl}$path'),
+        headers: {'Authorization': 'Bearer $token'},
+      ).timeout(const Duration(seconds: 15));
+      if (res.statusCode == 200) return null;
+      final body = res.body.isEmpty ? null : jsonDecode(res.body);
+      final error = body is Map<String, dynamic> ? body['error'] ?? body['detail'] : null;
+      return error is String && error.isNotEmpty ? error : 'Could not delete. Please try again.';
     } catch (_) {
       return 'Unable to reach server. Please check your internet connection.';
     }

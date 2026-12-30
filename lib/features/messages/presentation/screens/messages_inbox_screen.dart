@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/theme/luxe_theme.dart';
 import '../../../../core/widgets/custom_avatar.dart';
+import '../../../../core/widgets/tivoo_toast.dart';
 import '../../domain/models/chat_message.dart';
 import '../controllers/messages_controller.dart';
 import '../widgets/new_chat_sheet.dart';
@@ -475,6 +476,28 @@ class _MessagesInboxScreenState extends ConsumerState<MessagesInboxScreen> {
     );
   }
 
+  /// Long-press a chat: delete it for me (Instagram style).
+  Future<void> _showChatOptions(ChatConversation conv) async {
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => const ChatOptionsSheet(
+        options: [ChatSheetOption('delete_chat', Icons.delete_outline_rounded, 'Delete chat', danger: true)],
+      ),
+    );
+    if (!mounted || choice != 'delete_chat') return;
+    final name = conv.peerUsername.isNotEmpty ? conv.peerUsername : conv.peerName;
+    if (!await confirmDeleteChat(context, name) || !mounted) return;
+    final error = await ref.read(messagesControllerProvider.notifier).deleteChat(conv.peerId);
+    if (!mounted) return;
+    TivooToast.show(
+      context,
+      title: error ?? 'Chat deleted',
+      isError: error != null,
+      icon: error == null ? Icons.check_rounded : Icons.error_outline_rounded,
+    );
+  }
+
   Widget _buildConversationCard(ChatConversation conv) {
     final isUnread = conv.unreadCount > 0;
 
@@ -486,6 +509,7 @@ class _MessagesInboxScreenState extends ConsumerState<MessagesInboxScreen> {
         child: InkWell(
           borderRadius: BorderRadius.circular(18),
           onTap: () => _openChat(conv),
+          onLongPress: () => _showChatOptions(conv),
           child: Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(

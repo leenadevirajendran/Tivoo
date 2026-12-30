@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:tivoo/features/profile/presentation/open_user_profile.dart';
@@ -203,7 +204,11 @@ class _DirectChatScreenState extends ConsumerState<DirectChatScreen> {
                               children: [
                                 if (showDateHeader) _buildDateHeader(msg.timestamp),
                                 if (msg.id == _firstUnreadId) _buildUnreadDivider(),
-                                _buildMessageBubble(msg),
+                                GestureDetector(
+                                  behavior: HitTestBehavior.translucent,
+                                  onLongPress: () => _showMessageOptions(msg),
+                                  child: _buildMessageBubble(msg),
+                                ),
                                 if (index == lastMine || msg.status == MessageStatus.failed) _buildSeenLabel(msg),
                               ],
                             );
@@ -447,9 +452,73 @@ class _DirectChatScreenState extends ConsumerState<DirectChatScreen> {
               );
             },
           ),
+          const SizedBox(width: 6),
+          LuxeCircleButton(
+            key: const Key('chat_more_button'),
+            icon: Icons.more_vert_rounded,
+            label: 'More',
+            size: 38,
+            onTap: _showChatOptions,
+          ),
         ],
       ),
     );
+  }
+
+  /// Long-press on a message: Copy, Unsend (my own) and Delete for you, like Instagram.
+  Future<void> _showMessageOptions(ChatMessage msg) async {
+    if (msg.status == MessageStatus.sending) return;
+    final failed = msg.status == MessageStatus.failed;
+    final canCopy = msg.type == MessageType.text && msg.text.trim().isNotEmpty;
+    HapticFeedback.mediumImpact();
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => ChatOptionsSheet(
+        options: [
+          if (canCopy) const ChatSheetOption('copy', Icons.copy_rounded, 'Copy'),
+          if (msg.isMe && !failed) const ChatSheetOption('unsend', Icons.undo_rounded, 'Unsend', danger: true),
+          const ChatSheetOption('delete', Icons.delete_outline_rounded, 'Delete for you', danger: true),
+        ],
+      ),
+    );
+    if (!mounted || choice == null) return;
+    switch (choice) {
+      case 'copy':
+        await Clipboard.setData(ClipboardData(text: msg.text));
+        if (mounted) TivooToast.show(context, title: 'Copied');
+      case 'unsend':
+        final error = await _messages.unsendMessage(msg.id);
+        if (mounted && error != null) TivooToast.show(context, title: error, isError: true, icon: Icons.error_outline_rounded);
+      case 'delete':
+        if (failed) {
+          _messages.removeMessageLocally(msg.id); // never reached the server
+          return;
+        }
+        final error = await _messages.deleteMessageForMe(msg.id);
+        if (mounted && error != null) TivooToast.show(context, title: error, isError: true, icon: Icons.error_outline_rounded);
+    }
+  }
+
+  /// The ⋮ button: delete the whole chat for me.
+  Future<void> _showChatOptions() async {
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => const ChatOptionsSheet(
+        options: [ChatSheetOption('delete_chat', Icons.delete_outline_rounded, 'Delete chat', danger: true)],
+      ),
+    );
+    if (!mounted || choice != 'delete_chat') return;
+    final ok = await confirmDeleteChat(context, widget.peerName);
+    if (!mounted || !ok) return;
+    final error = await _messages.deleteChat(widget.peerId);
+    if (!mounted) return;
+    if (error != null) {
+      TivooToast.show(context, title: error, isError: true, icon: Icons.error_outline_rounded);
+      return;
+    }
+    Navigator.of(context).pop();
   }
 
   Widget _buildFollowersOnlyWarning(BuildContext context) {
@@ -1155,6 +1224,84 @@ class _DirectChatScreenState extends ConsumerState<DirectChatScreen> {
             iconColor: const Color(0xFF161200),
             onTap: (_isComposing && canMessage) ? _handleSend : null,
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// "Delete chat?" with the reason it only affects you. True when confirmed.
+Future<bool> confirmDeleteChat(BuildContext context, String peerName) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      backgroundColor: LuxeColors.panel,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      title: const Text('Delete chat?', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+      content: Text(
+        'This deletes the chat only for you. $peerName can still see it. '
+        'If they message you again, the chat comes back with the new messages.',
+        style: const TextStyle(color: Colors.white70, height: 1.4),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(ctx).pop(false),
+          child: const Text('Cancel', style: TextStyle(color: Colors.white70)),
+        ),
+        TextButton(
+          key: const Key('confirm_delete_chat'),
+          onPressed: () => Navigator.of(ctx).pop(true),
+          child: const Text('Delete', style: TextStyle(color: Color(0xFFFF4B6E), fontWeight: FontWeight.w800)),
+        ),
+      ],
+    ),
+  );
+  return ok ?? false;
+}
+
+class ChatSheetOption {
+  const ChatSheetOption(this.id, this.icon, this.label, {this.danger = false});
+  final String id;
+  final IconData icon;
+  final String label;
+  final bool danger;
+}
+
+/// A short list of actions in a bottom sheet; pops with the chosen option's id.
+class ChatOptionsSheet extends StatelessWidget {
+  const ChatOptionsSheet({super.key, required this.options});
+  final List<ChatSheetOption> options;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: EdgeInsets.fromLTRB(12, 10, 12, 12 + MediaQuery.paddingOf(context).bottom),
+      decoration: const BoxDecoration(
+        color: Color(0xFF141226),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 40,
+            height: 4,
+            margin: const EdgeInsets.only(bottom: 8),
+            decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(2)),
+          ),
+          for (final o in options)
+            ListTile(
+              key: Key('option_${o.id}'),
+              leading: Icon(o.icon, color: o.danger ? const Color(0xFFFF4B6E) : Colors.white),
+              title: Text(
+                o.label,
+                style: TextStyle(
+                  color: o.danger ? const Color(0xFFFF4B6E) : Colors.white,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              onTap: () => Navigator.of(context).pop(o.id),
+            ),
         ],
       ),
     );
