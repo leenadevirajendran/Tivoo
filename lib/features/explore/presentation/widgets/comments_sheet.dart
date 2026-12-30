@@ -8,6 +8,8 @@ import '../../../profile/presentation/open_user_profile.dart';
 import '../../../profile/presentation/controllers/profile_controller.dart';
 import '../../domain/models/post_comment.dart';
 import '../controllers/comments_controller.dart';
+import '../../../reports/data/report_api.dart';
+import '../../../reports/presentation/report_sheet.dart';
 
 const _gold = Color(0xFFFFC928);
 const _sheetBg = Color(0xFF121218);
@@ -136,6 +138,51 @@ class _CommentsSheetState extends ConsumerState<CommentsSheet> {
         .toggleLike(c.id);
     if (err != null) {
       _showError(err);
+    }
+  }
+
+  /// Long-press: Delete (own comment or reel owner) and Report (someone else's comment).
+  Future<void> _commentOptions(PostComment c, bool canDelete) async {
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: const Color(0xFF1C1C24),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (!c.isMine)
+              ListTile(
+                key: const Key('comment_report'),
+                leading: const Icon(Icons.flag_outlined, color: Colors.redAccent),
+                title: const Text('Report comment',
+                    style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.w600)),
+                onTap: () => Navigator.pop(ctx, 'report'),
+              ),
+            if (canDelete)
+              ListTile(
+                leading: const Icon(Icons.delete_outline_rounded, color: Colors.redAccent),
+                title: const Text('Delete comment',
+                    style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.w600)),
+                onTap: () => Navigator.pop(ctx, 'delete'),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (choice == 'delete') {
+      final err = await ref.read(commentsProvider(_key).notifier).delete(c.id);
+      if (err != null) _showError(err);
+    } else if (choice == 'report') {
+      await ReportSheet.show(
+        context,
+        targetType: ReportTarget.comment,
+        targetId: c.id,
+        title: 'Report comment',
+        userId: c.authorId,
+        username: c.authorName,
+      );
     }
   }
 
@@ -334,7 +381,8 @@ class _CommentsSheetState extends ConsumerState<CommentsSheet> {
                                 comment: c,
                                 onLike: () => _likeComment(c),
                                 onReply: widget.allowComments ? () => _reply(c) : null,
-                                onLongPress: canDelete ? () => _confirmDelete(c) : null,
+                                onDelete: canDelete ? () => _confirmDelete(c) : null,
+                                onLongPress: (canDelete || !c.isMine) ? () => _commentOptions(c, canDelete) : null,
                               );
                             },
                           ),
@@ -508,11 +556,15 @@ class _CommentTile extends StatelessWidget {
   final VoidCallback? onReply;
   final VoidCallback? onLongPress;
 
+  /// The "Delete" link under the comment (own comments, or the reel owner).
+  final VoidCallback? onDelete;
+
   const _CommentTile({
     required this.comment,
     required this.onLike,
     this.onReply,
     this.onLongPress,
+    this.onDelete,
   });
 
   /// Name or picture: open the commenter's profile (above the comments, like Instagram).
@@ -628,11 +680,11 @@ class _CommentTile extends StatelessWidget {
                           ),
                         ),
                       ),
-                    if (onLongPress != null) ...[
+                    if (onDelete != null) ...[
                       if (onReply != null) const SizedBox(width: 14),
                       GestureDetector(
                         behavior: HitTestBehavior.opaque,
-                        onTap: onLongPress,
+                        onTap: onDelete,
                         child: const Padding(
                           padding: EdgeInsets.symmetric(vertical: 4),
                           child: Text(

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../../../../core/widgets/tivoo_toast.dart';
 import '../widgets/reel_actions.dart';
+import '../../../reports/data/report_api.dart';
+import '../../../reports/presentation/report_sheet.dart';
 import '../widgets/reel_glass_action.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:video_player/video_player.dart';
@@ -345,6 +347,7 @@ class _PostPageState extends ConsumerState<_PostPage> {
       const ReelOption('share', Icons.send_outlined, 'Share to…'),
       const ReelOption('copy', Icons.link_rounded, 'Copy link'),
       if (widget.isMine) const ReelOption('delete', Icons.delete_outline_rounded, 'Delete reel', destructive: true),
+      if (!widget.isMine) const ReelOption('report', Icons.flag_outlined, 'Report', destructive: true),
     ]);
     if (!mounted) return;
     switch (action) {
@@ -354,6 +357,15 @@ class _PostPageState extends ConsumerState<_PostPage> {
         await copyReelLink(context, widget.post);
       case 'delete':
         widget.onDelete();
+      case 'report':
+        await ReportSheet.show(
+          context,
+          targetType: ReportTarget.reel,
+          targetId: widget.post.id,
+          title: 'Report reel',
+          userId: widget.post.authorId,
+          username: widget.post.authorUsername,
+        );
     }
   }
 

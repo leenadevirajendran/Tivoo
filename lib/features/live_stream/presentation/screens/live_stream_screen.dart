@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'package:tivoo/features/reports/data/report_api.dart';
+import 'package:tivoo/features/reports/presentation/report_sheet.dart';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:tivoo/core/services/share_links.dart';
@@ -1239,8 +1241,15 @@ class _LiveStreamPageState extends ConsumerState<_LiveStreamPage> {
       streamerId: stream.id,
       streamerAvatar: stream.streamerAssetPath ?? stream.streamerAvatarUrl,
       category: stream.category,
-      onReport: () {},
-      onBlock: () {},
+      onReport: () => ReportSheet.show(
+        context,
+        targetType: ReportTarget.live,
+        targetId: stream.id,
+        title: 'Report live',
+        userId: _hostUserId,
+        username: stream.streamerName,
+      ),
+      onBlock: () => ref.read(followControllerProvider.notifier).blockUser(_hostUserId),
       onNotInterested: () {},
     );
   }

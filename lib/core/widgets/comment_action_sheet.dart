@@ -1,12 +1,15 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/widgets/custom_avatar.dart';
 import '../../features/live_stream/domain/models/live_comment.dart';
+import '../../features/profile/presentation/controllers/follow_controller.dart';
+import '../../features/reports/data/report_api.dart';
+import '../../features/reports/presentation/report_sheet.dart';
 
-/// Instant Report and Block User Popup:
-/// Options:
-/// - Report (shows "[ ✓ Comment reported ]" green glowing banner)
-/// - Block user (shows "[ 🚫 User blocked ]" red glowing banner and removes user comments)
+/// Report and Block popup for a live or chat-room comment:
+/// - Report opens the real report form (sent to the admin panel); [onReported] runs once sent.
+/// - Block blocks the sender on the server; [onBlocked] runs when that worked.
 class CommentActionSheet {
   CommentActionSheet._();
 
@@ -40,22 +43,30 @@ class CommentActionSheet {
               child: Center(
                 child: _InstantReportDialog(
                   comment: comment,
-                  onReport: () {
+                  onReport: () async {
                     Navigator.of(ctx).pop();
-                    onReported?.call();
-                    showSuccessBanner(
+                    final sent = await ReportSheet.show(
                       context,
-                      text: 'Comment reported',
-                      icon: Icons.check_rounded,
-                      accentColor: const Color(0xFF00E676),
+                      targetType: ReportTarget.liveComment,
+                      targetId: comment.id,
+                      title: 'Report comment',
+                      userId: comment.senderId,
+                      username: comment.userName,
                     );
+                    if (sent) onReported?.call();
                   },
-                  onBlock: () {
+                  onBlock: () async {
                     Navigator.of(ctx).pop();
-                    onBlocked?.call();
+                    final senderId = comment.senderId ?? '';
+                    final ok = senderId.isNotEmpty &&
+                        await ProviderScope.containerOf(context, listen: false)
+                            .read(followControllerProvider.notifier)
+                            .blockUser(senderId);
+                    if (!context.mounted) return;
+                    if (ok) onBlocked?.call();
                     showSuccessBanner(
                       context,
-                      text: 'User blocked',
+                      text: ok ? 'User blocked' : 'Could not block this user',
                       icon: Icons.block_rounded,
                       accentColor: const Color(0xFFFF2D55),
                     );

@@ -15,6 +15,8 @@ import '../controllers/comments_controller.dart';
 import '../controllers/posts_controller.dart';
 import 'comments_sheet.dart';
 import 'reel_actions.dart';
+import '../../../reports/data/report_api.dart';
+import '../../../reports/presentation/report_sheet.dart';
 import 'reel_glass_action.dart';
 
 /// One full-screen Explore video with the creator info and the action rail.
@@ -135,6 +137,29 @@ class _ExploreReelCardState extends ConsumerState<ExploreReelCard> with SingleTi
       videoUrl: post.videoUrl,
       isMine: _isOwnPost,
     );
+  }
+
+  Future<void> _showOptions() async {
+    final post = _s.post;
+    if (post == null) return;
+    final action = await ReelOptionsSheet.show(context, const [
+      ReelOption('copy', Icons.link_rounded, 'Copy link'),
+      ReelOption('report', Icons.flag_outlined, 'Report', destructive: true),
+    ]);
+    if (!mounted) return;
+    switch (action) {
+      case 'copy':
+        await copyReelLink(context, post);
+      case 'report':
+        await ReportSheet.show(
+          context,
+          targetType: ReportTarget.reel,
+          targetId: post.id,
+          title: 'Report reel',
+          userId: post.authorId,
+          username: post.authorUsername,
+        );
+    }
   }
 
   @override
@@ -395,6 +420,16 @@ class _ExploreReelCardState extends ConsumerState<ExploreReelCard> with SingleTi
                     icon: muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
                   ),
                 ),
+                if (!_isOwnPost && _s.post != null) ...[
+                  SizedBox(height: gap),
+                  ReelGlassAction(
+                    key: const Key('reel_more_button'),
+                    size: button,
+                    semantics: 'More options',
+                    onTap: _showOptions,
+                    icon: Icons.more_horiz_rounded,
+                  ),
+                ],
                 SizedBox(height: gap + 4),
                 // Own layer: its rotation repaints only the disc, not the whole reel.
                 RepaintBoundary(

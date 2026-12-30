@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'package:tivoo/features/reports/data/report_api.dart';
+import 'package:tivoo/features/reports/presentation/report_sheet.dart';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -492,11 +494,21 @@ class _DirectChatScreenState extends ConsumerState<DirectChatScreen> {
           if (canCopy) const ChatSheetOption('copy', Icons.copy_rounded, 'Copy'),
           if (msg.isMe && !failed) const ChatSheetOption('unsend', Icons.undo_rounded, 'Unsend', danger: true),
           const ChatSheetOption('delete', Icons.delete_outline_rounded, 'Delete for you', danger: true),
+          if (!msg.isMe && !failed) const ChatSheetOption('report', Icons.flag_outlined, 'Report', danger: true),
         ],
       ),
     );
     if (!mounted || choice == null) return;
     switch (choice) {
+      case 'report':
+        await ReportSheet.show(
+          context,
+          targetType: ReportTarget.message,
+          targetId: msg.id,
+          title: 'Report message',
+          userId: widget.peerId,
+          username: widget.peerUsername.isNotEmpty ? widget.peerUsername : widget.peerName,
+        );
       case 'copy':
         await Clipboard.setData(ClipboardData(text: msg.text));
         if (mounted) TivooToast.show(context, title: 'Copied');
@@ -513,16 +525,32 @@ class _DirectChatScreenState extends ConsumerState<DirectChatScreen> {
     }
   }
 
-  /// The ⋮ button: delete the whole chat for me.
+  /// The ⋮ button: report the person, or delete the whole chat for me.
   Future<void> _showChatOptions() async {
+    final name = widget.peerUsername.isNotEmpty ? widget.peerUsername : widget.peerName;
     final choice = await showModalBottomSheet<String>(
       context: context,
       backgroundColor: Colors.transparent,
-      builder: (ctx) => const ChatOptionsSheet(
-        options: [ChatSheetOption('delete_chat', Icons.delete_outline_rounded, 'Delete chat', danger: true)],
+      builder: (ctx) => ChatOptionsSheet(
+        options: [
+          ChatSheetOption('report', Icons.flag_outlined, 'Report @$name', danger: true),
+          const ChatSheetOption('delete_chat', Icons.delete_outline_rounded, 'Delete chat', danger: true),
+        ],
       ),
     );
-    if (!mounted || choice != 'delete_chat') return;
+    if (!mounted) return;
+    if (choice == 'report') {
+      await ReportSheet.show(
+        context,
+        targetType: ReportTarget.user,
+        targetId: widget.peerId,
+        title: 'Report @$name',
+        userId: widget.peerId,
+        username: name,
+      );
+      return;
+    }
+    if (choice != 'delete_chat') return;
     final ok = await confirmDeleteChat(context, widget.peerName);
     if (!mounted || !ok) return;
     final error = await _messages.deleteChat(widget.peerId);

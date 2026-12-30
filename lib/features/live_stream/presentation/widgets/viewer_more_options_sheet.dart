@@ -171,7 +171,7 @@ class ViewerMoreOptionsSheet extends StatelessWidget {
                   glowColor: const Color(0x55FF1744),
                   onTap: () {
                     Navigator.of(context).pop();
-                    _showReportLiveDialog(context);
+                    onReport?.call();
                   },
                 ),
                 _ViewerOptionItem(
@@ -223,18 +223,6 @@ class ViewerMoreOptionsSheet extends StatelessWidget {
         ),
         ),
       ),
-    );
-  }
-
-  // ---------------------------------------------------------------------------
-  // Report LIVE Dialog
-  // ---------------------------------------------------------------------------
-  void _showReportLiveDialog(BuildContext context) {
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) => _ReportLiveSheet(streamerName: streamerName),
     );
   }
 
@@ -395,161 +383,6 @@ class _ViewerOptionItem extends StatelessWidget {
               fontSize: 12,
               fontWeight: FontWeight.w600,
               height: 1.2,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// =============================================================================
-// SUB-SHEET: Report LIVE
-// =============================================================================
-class _ReportLiveSheet extends StatefulWidget {
-  final String streamerName;
-  const _ReportLiveSheet({required this.streamerName});
-
-  @override
-  State<_ReportLiveSheet> createState() => _ReportLiveSheetState();
-}
-
-class _ReportLiveSheetState extends State<_ReportLiveSheet> {
-  int _selectedReasonIndex = -1;
-  final TextEditingController _detailsController = TextEditingController();
-
-  final List<Map<String, String>> _reasons = [
-    {'title': 'Harassment or Bullying', 'desc': 'Insults, threats, or targeted harassment'},
-    {'title': 'Inappropriate or Adult Content', 'desc': 'Sexually explicit or suggestive behavior'},
-    {'title': 'Spam, Scams or Fraud', 'desc': 'Deceptive practices, phishing, or bot activity'},
-    {'title': 'Hate Speech or Symbols', 'desc': 'Discrimination based on race, religion, etc.'},
-    {'title': 'Violence or Dangerous Acts', 'desc': 'Self-harm, physical violence, or threats'},
-    {'title': 'Other Violation', 'desc': 'Does not follow community guidelines'},
-  ];
-
-  @override
-  void dispose() {
-    _detailsController.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final bottomInset = MediaQuery.paddingOf(context).bottom;
-
-    return Container(
-      height: 540,
-      decoration: const BoxDecoration(
-        color: Color(0xFF141724),
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-      ),
-      padding: EdgeInsets.fromLTRB(20, 14, 20, 16 + bottomInset),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Center(
-            child: Container(
-              width: 38,
-              height: 4,
-              margin: const EdgeInsets.only(bottom: 12),
-              decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(2)),
-            ),
-          ),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'Report @${widget.streamerName}',
-                style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w800),
-              ),
-              GestureDetector(
-                onTap: () => Navigator.of(context).pop(),
-                child: Container(
-                  width: 30,
-                  height: 30,
-                  decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.white.withValues(alpha: 0.1)),
-                  child: const Icon(Icons.close_rounded, color: Colors.white70, size: 16),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          const Text(
-            'Select a reason why you are reporting this broadcast:',
-            style: TextStyle(color: Colors.white54, fontSize: 12),
-          ),
-          const SizedBox(height: 12),
-
-          Expanded(
-            child: ListView.separated(
-              itemCount: _reasons.length,
-              separatorBuilder: (context, index) => const SizedBox(height: 6),
-              itemBuilder: (context, index) {
-                final reason = _reasons[index];
-                final isSelected = _selectedReasonIndex == index;
-                return Container(
-                  decoration: BoxDecoration(
-                    color: isSelected ? const Color(0x22FF1744) : const Color(0xFF1B2033),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color: isSelected ? const Color(0xFFFF1744) : Colors.transparent,
-                      width: 1.2,
-                    ),
-                  ),
-                  child: ListTile(
-                    dense: true,
-                    title: Text(
-                      reason['title']!,
-                      style: TextStyle(
-                        color: isSelected ? const Color(0xFFFF5252) : Colors.white,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 13,
-                      ),
-                    ),
-                    subtitle: Text(
-                      reason['desc']!,
-                      style: const TextStyle(color: Colors.white54, fontSize: 11),
-                    ),
-                    trailing: isSelected
-                        ? const Icon(Icons.check_circle_rounded, color: Color(0xFFFF1744), size: 20)
-                        : const Icon(Icons.circle_outlined, color: Colors.white24, size: 20),
-                    onTap: () => setState(() => _selectedReasonIndex = index),
-                  ),
-                );
-              },
-            ),
-          ),
-          const SizedBox(height: 12),
-
-          SizedBox(
-            width: double.infinity,
-            height: 46,
-            child: ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: _selectedReasonIndex >= 0 ? const Color(0xFFFF1744) : const Color(0xFF2C324B),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(23)),
-              ),
-              onPressed: _selectedReasonIndex >= 0
-                  ? () {
-                      Navigator.of(context).pop();
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('Report submitted. Thank you for keeping Tivoo safe! 🛡️'),
-                          backgroundColor: Color(0xFF192233),
-                          behavior: SnackBarBehavior.floating,
-                          duration: Duration(seconds: 3),
-                        ),
-                      );
-                    }
-                  : null,
-              child: Text(
-                'Submit Report',
-                style: TextStyle(
-                  color: _selectedReasonIndex >= 0 ? Colors.white : Colors.white38,
-                  fontSize: 14,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
             ),
           ),
         ],

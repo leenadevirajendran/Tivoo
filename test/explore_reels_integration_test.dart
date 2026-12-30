@@ -391,7 +391,8 @@ void main() {
       expect(seedsBefore.contains(repo.seeds.last), isFalse);
     });
 
-    testWidgets('Explore has no ⋯ menu, follow button, search or delete', (tester) async {
+    testWidgets('Explore: ⋯ on others\' reels has only Copy link and Report; no follow, search or delete',
+        (tester) async {
       final repo = _FeedTestRepository();
       await tester.pumpWidget(
         ProviderScope(
@@ -403,11 +404,17 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
 
       expect(find.text('Maya'), findsOneWidget);
-      expect(find.bySemanticsLabel('More options'), findsNothing);
-      expect(find.byIcon(Icons.more_horiz_rounded), findsNothing);
       expect(find.byIcon(Icons.search_rounded), findsNothing);
       expect(find.byIcon(Icons.delete_outline_rounded), findsNothing);
       expect(find.text('Follow'), findsNothing);
+
+      await tester.tap(find.byKey(const Key('reel_more_button')).first);
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.text('Copy link'), findsOneWidget);
+      expect(find.text('Report'), findsOneWidget);
+      expect(find.text('Delete reel'), findsNothing);
     });
 
     testWidgets('profile viewer: Delete is in the ⋯ menu of your own reel, behind a confirmation',

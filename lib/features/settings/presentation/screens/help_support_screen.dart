@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:tivoo/features/reports/data/report_api.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/glow_icon_button.dart';
 import '../../../../core/widgets/gradient_button.dart';
@@ -18,6 +19,15 @@ class _HelpSupportScreenState extends State<HelpSupportScreen> {
 
   final TextEditingController _problemDescController = TextEditingController();
   String _selectedCategory = 'Live Stream Issue';
+
+  /// Help categories -> problem reasons the server accepts.
+  static const _problemReasons = {
+    'Live Stream Issue': 'live',
+    'Account & Login': 'account',
+    'Wallet & Coins': 'payment',
+    'Harassment or Abuse': 'other',
+    'Bug Report': 'bug',
+  };
 
   final List<String> _categories = [
     'Live Stream Issue',
@@ -191,21 +201,34 @@ class _HelpSupportScreenState extends State<HelpSupportScreen> {
               const SizedBox(height: 20),
               GradientButton(
                 text: 'Submit Problem Report',
-                onPressed: () {
-                  if (_problemDescController.text.trim().isEmpty) {
+                onPressed: () async {
+                  if (_problemDescController.text.trim().length < 10) {
                     ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(
-                        content: Text('Please describe the problem.'),
+                        content: Text('Please describe the problem in a few words.'),
                         backgroundColor: Color(0xFFFF453A),
                       ),
                     );
                     return;
                   }
-                  Navigator.pop(ctx);
+                  final messenger = ScaffoldMessenger.of(context);
+                  final error = await submitReport(
+                    context,
+                    targetType: ReportTarget.problem,
+                    reason: _problemReasons[_selectedCategory] ?? 'other',
+                    details: '$_selectedCategory: ${_problemDescController.text.trim()}',
+                  );
+                  if (error != null) {
+                    messenger.showSnackBar(
+                      SnackBar(content: Text(error), backgroundColor: const Color(0xFFFF453A)),
+                    );
+                    return;
+                  }
+                  if (ctx.mounted) Navigator.pop(ctx);
                   _problemDescController.clear();
-                  ScaffoldMessenger.of(context).showSnackBar(
+                  messenger.showSnackBar(
                     const SnackBar(
-                      content: Text('Report submitted! Our team will review within 24 hours.'),
+                      content: Text('Thanks! Your report was sent to the Tivoo team.'),
                     ),
                   );
                 },

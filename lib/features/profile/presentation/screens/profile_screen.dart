@@ -33,6 +33,8 @@ import '../widgets/tiki_verification_sheet.dart';
 import 'follow_list_screen.dart';
 import 'follow_requests_screen.dart';
 import 'package:tivoo/features/messages/messages.dart';
+import 'package:tivoo/features/reports/data/report_api.dart';
+import 'package:tivoo/features/reports/presentation/report_sheet.dart';
 
 /// Profile screen in the Luxe style: top bar, identity header, bio, actions,
 /// badges, and real server posts / local phone drafts grid.
@@ -142,6 +144,44 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           duration: const Duration(milliseconds: 1400),
         ),
       );
+  }
+
+  /// ⋯ on someone else's profile: Report or Block / Unblock, like Instagram.
+  Future<void> _profileOptions(
+    BuildContext context,
+    String userId,
+    String name,
+    String username,
+    bool isBlocked,
+  ) async {
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (_) => ChatOptionsSheet(
+        options: [
+          ChatSheetOption('report', Icons.flag_outlined, 'Report', danger: true),
+          ChatSheetOption(
+            'block',
+            isBlocked ? Icons.lock_open_rounded : Icons.block_rounded,
+            isBlocked ? 'Unblock' : 'Block',
+            danger: !isBlocked,
+          ),
+        ],
+      ),
+    );
+    if (!context.mounted) return;
+    if (choice == 'block') {
+      _toggleBlock(context, userId, name, isBlocked);
+    } else if (choice == 'report') {
+      await ReportSheet.show(
+        context,
+        targetType: ReportTarget.user,
+        targetId: userId,
+        title: username.isEmpty ? 'Report $name' : 'Report @$username',
+        userId: isBlocked ? null : userId,
+        username: username.isEmpty ? name : username,
+      );
+    }
   }
 
   void _toggleBlock(
@@ -817,24 +857,20 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                         borderRadius: BorderRadius.circular(14),
                                       ),
                                     ),
-                                    onPressed: () => _toggleBlock(
+                                    key: const Key('profile_more_button'),
+                                    onPressed: () => _profileOptions(
                                       context,
                                       targetId,
                                       displayName,
+                                      _viewedProfile?.username ?? '',
                                       relationship?.isBlocked ?? false,
                                     ),
-                                    icon: Icon(
-                                      (relationship?.isBlocked ?? false)
-                                          ? Icons.lock_open_rounded
-                                          : Icons.block_rounded,
-                                      size: 18,
-                                      color: (relationship?.isBlocked ?? false)
-                                          ? Colors.white70
-                                          : const Color(0xFFFF4B6E),
+                                    icon: const Icon(
+                                      Icons.more_horiz_rounded,
+                                      size: 20,
+                                      color: Colors.white,
                                     ),
-                                    tooltip: (relationship?.isBlocked ?? false)
-                                        ? 'Unblock'
-                                        : 'Block',
+                                    tooltip: 'More options',
                                   ),
                                 ),
                               ],
