@@ -99,10 +99,7 @@ class MessagesButton extends ConsumerWidget {
                     color: Colors.black.withValues(alpha: 0.35),
                     border: Border.all(color: AppColors.primaryYellow.withValues(alpha: 0.35)),
                   ),
-                  child: Transform.rotate(
-                    angle: -0.4,
-                    child: const Icon(Icons.forum_outlined, color: Colors.white, size: 21),
-                  ),
+                  child: const Icon(Icons.chat_outlined, color: Colors.white, size: 21),
                 ),
               ),
               if (unread > 0)

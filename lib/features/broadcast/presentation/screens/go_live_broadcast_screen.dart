@@ -1286,8 +1286,6 @@ class _GoLiveBroadcastScreenState extends ConsumerState<GoLiveBroadcastScreen>
               ),
               const SizedBox(height: 14),
               _SetupTool(icon: Icons.face_retouching_natural_rounded, label: 'Effects', onTap: _openEffectsSheet),
-              const SizedBox(height: 14),
-              _SetupTool(icon: Icons.tune_rounded, label: 'Details', onTap: _openDetailsSheet),
             ],
           ),
         ),

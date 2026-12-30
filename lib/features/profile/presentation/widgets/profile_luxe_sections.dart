@@ -214,6 +214,9 @@ class ProfileTopBar extends StatelessWidget {
   final int pendingRequestsCount;
   final VoidCallback? onMenu;
   final VoidCallback? onSettings;
+
+  /// Share someone else's profile (your own has the share button in the badges row).
+  final VoidCallback? onShare;
   final bool showActions;
 
   const ProfileTopBar({
@@ -223,6 +226,7 @@ class ProfileTopBar extends StatelessWidget {
     this.pendingRequestsCount = 0,
     this.onMenu,
     this.onSettings,
+    this.onShare,
     this.showActions = true,
   });
 
@@ -295,6 +299,13 @@ class ProfileTopBar extends StatelessWidget {
             label: 'Settings',
             size: size,
             onTap: onSettings!,
+          ),
+        if (showActions && onShare != null)
+          _RingButton(
+            icon: Icons.share_rounded,
+            label: 'Share profile',
+            size: size,
+            onTap: onShare!,
           ),
       ],
     );

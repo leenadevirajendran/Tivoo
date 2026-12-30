@@ -700,6 +700,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                             onSettings: isViewingStreamer
                                 ? null
                                 : () => _open(const SettingsScreen()),
+                            onShare: isViewingStreamer &&
+                                    (_viewedProfile?.username.trim().isNotEmpty ?? false)
+                                ? () => _shareOtherProfile(displayName, _viewedProfile!.username.trim())
+                                : null,
                             showActions: true,
                           ),
                           SizedBox(height: 20 * s),
@@ -913,6 +917,17 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   // ---------------------------------------------------------------------------
   // Menu sheet
   // ---------------------------------------------------------------------------
+
+  void _shareOtherProfile(String name, String username) {
+    final shareUrl = ShareLinks.profile(username);
+    TivooShareSheet.show(
+      context,
+      title: 'Share Profile',
+      subtitle: '@$username',
+      shareUrl: shareUrl,
+      shareText: 'Check out $name (@$username) on Tivoo! $shareUrl',
+    );
+  }
 
   void _showMenu() {
     final profile = ref.read(profileControllerProvider).profile;
