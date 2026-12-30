@@ -6,7 +6,13 @@ import '../../../core/config/api_config.dart';
 import '../../../core/theme/luxe_theme.dart';
 import '../../../core/widgets/tivoo_toast.dart';
 import '../../explore/data/reel_downloader.dart';
+import '../../explore/presentation/controllers/posts_controller.dart';
 import '../data/live_recordings_api.dart';
+
+/// Called with the new reel's id after a saved live is posted, so it shows on the profile right away.
+final liveReelPostedProvider = Provider<Future<void> Function(String videoId)>(
+  (ref) => (videoId) => ref.read(postsControllerProvider.notifier).addMyPost(videoId),
+);
 
 /// "My saved lives": recordings of the host's lives. Download, post as a reel, or delete.
 class MyLivesScreen extends ConsumerWidget {
@@ -352,9 +358,13 @@ class _PostRecordingSheetState extends ConsumerState<PostRecordingSheet> {
       _error = null;
     });
     try {
-      await ref
+      final videoId = await ref
           .read(liveRecordingsApiProvider)
           .postAsReel(widget.recording.id, caption: _caption.text.trim(), audience: _audience);
+      // Show the new reel on the profile now; if this fails it still appears after a refresh.
+      try {
+        await ref.read(liveReelPostedProvider)(videoId);
+      } catch (_) {}
       if (!mounted) return;
       Navigator.of(context).pop(true);
       TivooToast.show(context, title: 'Posted as a reel', message: 'It shows on your profile once it is processed.');

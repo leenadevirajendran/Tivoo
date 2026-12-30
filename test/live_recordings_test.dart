@@ -44,7 +44,10 @@ Future<_FakeServer> _pump(WidgetTester tester, Map<String, dynamic> list) async 
   final server = _FakeServer(list);
   await tester.pumpWidget(ProviderScope(
     key: UniqueKey(),
-    overrides: [liveRecordingsApiProvider.overrideWithValue(LiveRecordingsApi(server.send))],
+    overrides: [
+      liveRecordingsApiProvider.overrideWithValue(LiveRecordingsApi(server.send)),
+      liveReelPostedProvider.overrideWithValue((id) async => server.calls.add('posted $id')),
+    ],
     child: const MaterialApp(home: MyLivesScreen()),
   ));
   await tester.pumpAndSettle();
@@ -98,6 +101,7 @@ void main() {
     await tester.tap(find.byKey(const Key('recording_post_submit')));
     await tester.pumpAndSettle();
     expect(server.calls, contains('POST /api/live/recordings/a/post {"caption":"My best live","audience":"Followers Only"}'));
+    expect(server.calls, contains('posted reel1'));
 
     await tester.tap(find.byKey(const Key('recording_delete')));
     await tester.pumpAndSettle();

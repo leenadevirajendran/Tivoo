@@ -225,6 +225,20 @@ class PostsController extends StateNotifier<PostsState> {
     return _repo.fetchVideo(videoId, token: await _resolveToken());
   }
 
+  /// Puts a reel the user just posted some other way (for example a saved live)
+  /// at the top of the list, so it shows on their profile right away.
+  Future<void> addMyPost(String videoId) async {
+    if (videoId.isEmpty) return;
+    final post = await _repo.fetchVideo(videoId, token: await _resolveToken());
+    final myId = await _resolveMyId();
+    if (!mounted) return;
+    _localChanges++;
+    state = state.copyWith(
+      myId: myId,
+      posts: [post, ...state.posts.where((p) => p.id != post.id)],
+    );
+  }
+
   /// Hides one reel from this feed for the rest of the session ("Not interested").
   void hidePost(String videoId) {
     _hiddenIds.add(videoId);
