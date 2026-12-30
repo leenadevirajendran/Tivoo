@@ -50,7 +50,7 @@ class LiveStreamCardModel {
     this.streamTitle,
     this.videoAssetPath,
     this.videoUrl,
-    this.isVerified = true,
+    this.isVerified = false,
     required this.viewersCount,
     required this.diamondsCount,
     this.isLive = true,

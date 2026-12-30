@@ -222,6 +222,7 @@ LiveStreamCardModel liveCardFromRoomJson(Map<String, dynamic> r, {UserProfileMod
     likesCount: '$likesCount',
     heatScore: likesCount,
     isLive: r['status'] == 'live',
+    isVerified: r['hostVerified'] == true,
     activeFilter: LiveFilter.fromId(r['activeFilter']?.toString()),
     pkBattleId: (r['pkBattleId']?.toString() ?? '').isEmpty ? null : r['pkBattleId'].toString(),
     isPk: (r['pkBattleId']?.toString() ?? '').isNotEmpty,

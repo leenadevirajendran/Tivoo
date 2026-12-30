@@ -37,7 +37,7 @@ class ExploreStreamModel {
     required this.viewersCount,
     this.diamondsCount = '0',
     this.isLive = true,
-    this.isVerified = true,
+    this.isVerified = false,
     this.isLiked = false,
     this.allowDownloads = true,
     this.commentsCount = 0,
