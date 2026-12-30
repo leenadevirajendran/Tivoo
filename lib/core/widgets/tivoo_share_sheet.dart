@@ -791,6 +791,7 @@ class _TivooShareSheetState extends State<TivooShareSheet> {
 
   Future<void> _handleDownload(BuildContext context) async {
     final messenger = ScaffoldMessenger.of(context);
+    final container = ProviderScope.containerOf(context, listen: false);
     Navigator.of(context).pop();
     if (!widget.allowDownload) {
       messenger.showSnackBar(
@@ -813,7 +814,8 @@ class _TivooShareSheetState extends State<TivooShareSheet> {
     }
 
     final url = widget.downloadUrl ?? '';
-    if (url.isEmpty) {
+    final videoId = widget.downloadId ?? '';
+    if (url.isEmpty || videoId.isEmpty) {
       messenger.showSnackBar(const SnackBar(
         content: Text('This video can\'t be downloaded.'),
         behavior: SnackBarBehavior.floating,
@@ -848,9 +850,17 @@ class _TivooShareSheetState extends State<TivooShareSheet> {
 
     String? error;
     try {
+      if (url.endsWith('.m3u8')) {
+        throw const ReelDownloadException('This reel is still processing. Try again in a minute.');
+      }
+      // The server checks the rules again and gives a link that works for 5 minutes.
+      final signed = await ReelDownloader.fetchSignedUrl(
+        videoId,
+        (path) => container.read(authControllerProvider.notifier).sendAuthorized('GET', path),
+      );
       await ReelDownloader.saveToGallery(
-        url,
-        videoId: widget.downloadId ?? DateTime.now().millisecondsSinceEpoch.toString(),
+        signed,
+        videoId: videoId,
         onProgress: (p) => progress.value = p,
       );
     } on ReelDownloadException catch (e) {

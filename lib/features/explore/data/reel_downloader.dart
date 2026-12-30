@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:gal/gal.dart';
@@ -9,6 +10,37 @@ import '../../../core/config/api_config.dart';
 /// Saves a reel's MP4 into the phone's gallery (album "Tivoo").
 class ReelDownloader {
   ReelDownloader._();
+
+  /// Asks the server for a short-lived download link (`GET /api/videos/{id}/download-link`).
+  /// The server checks the rules: the creator allows downloads, or it is your own reel.
+  /// [send] makes a signed-in GET request for a path. Throws [ReelDownloadException].
+  static Future<String> fetchSignedUrl(
+    String videoId,
+    Future<http.Response> Function(String path) send,
+  ) async {
+    final http.Response res;
+    try {
+      res = await send('/api/videos/${Uri.encodeComponent(videoId)}/download-link');
+    } on SocketException {
+      throw const ReelDownloadException('No internet connection.');
+    }
+    Map<String, dynamic>? data;
+    try {
+      final decoded = jsonDecode(res.body);
+      if (decoded is Map<String, dynamic>) data = decoded;
+    } catch (_) {}
+    final url = data?['url']?.toString() ?? '';
+    if (res.statusCode == 200 && url.isNotEmpty) return url;
+    final message = data?['detail']?.toString() ?? data?['error']?.toString() ?? '';
+    if (res.statusCode == 403 || res.statusCode == 404) {
+      throw ReelDownloadException(
+          message.isNotEmpty ? message : "The creator hasn't allowed downloads of this reel.");
+    }
+    if (res.statusCode == 401) {
+      throw const ReelDownloadException('Please log in again to download.');
+    }
+    throw ReelDownloadException('Download failed (${res.statusCode}).');
+  }
 
   /// Downloads [videoUrl] and saves it. Throws [ReelDownloadException] with a
   /// message for the user when it can't.
