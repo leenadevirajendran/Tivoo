@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/theme/luxe_theme.dart';
@@ -20,6 +21,7 @@ class MessagesInboxScreen extends ConsumerStatefulWidget {
 class _MessagesInboxScreenState extends ConsumerState<MessagesInboxScreen> {
   final TextEditingController _searchController = TextEditingController();
   MessageFilter _activeFilter = MessageFilter.all;
+  Timer? _activityTimer;
 
   @override
   void initState() {
@@ -27,10 +29,16 @@ class _MessagesInboxScreenState extends ConsumerState<MessagesInboxScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref.read(messagesControllerProvider.notifier).fetchConversations();
     });
+    // Keeps "Active now" current while the inbox is open.
+    _activityTimer = Timer.periodic(
+      const Duration(minutes: 1),
+      (_) => ref.read(messagesControllerProvider.notifier).refreshActivity(),
+    );
   }
 
   @override
   void dispose() {
+    _activityTimer?.cancel();
     _searchController.dispose();
     super.dispose();
   }

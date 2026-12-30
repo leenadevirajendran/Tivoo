@@ -74,7 +74,7 @@ class ProfileMessageButton extends ConsumerWidget {
           peerAvatar: conv.peerAvatar,
           peerUsername: conv.peerUsername,
           isVerified: conv.isVerified,
-          isOnline: true,
+          isOnline: conv.isOnline,
         ),
       ),
     );

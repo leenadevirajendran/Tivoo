@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -22,6 +23,7 @@ class DirectChatScreen extends ConsumerStatefulWidget {
   final String peerAvatar;
   final String peerUsername;
   final bool isVerified;
+  /// Not used for the status any more (that comes from the server); kept for callers.
   final bool isOnline;
 
   const DirectChatScreen({
@@ -31,7 +33,7 @@ class DirectChatScreen extends ConsumerStatefulWidget {
     required this.peerAvatar,
     this.peerUsername = '',
     this.isVerified = false,
-    this.isOnline = true,
+    this.isOnline = false,
   });
 
   @override
@@ -43,6 +45,7 @@ class _DirectChatScreenState extends ConsumerState<DirectChatScreen> {
   final ScrollController _scrollController = ScrollController();
   bool _isComposing = false;
   late final MessagesController _messages;
+  Timer? _activityTimer;
 
   /// Unread messages when the chat opened, and the first of them: the "N new messages"
   /// divider sits above it (Instagram style) and the chat opens there.
@@ -59,6 +62,7 @@ class _DirectChatScreenState extends ConsumerState<DirectChatScreen> {
       if (c.peerId == widget.peerId) _unreadAtOpen = c.unreadCount;
     }
     _messages.setOpenChat(widget.peerId);
+    _activityTimer = Timer.periodic(const Duration(minutes: 1), (_) => _messages.refreshActivity());
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       final load = _messages.fetchThreadMessages(widget.peerId);
       _messages.markAsRead(widget.peerId);
@@ -99,6 +103,7 @@ class _DirectChatScreenState extends ConsumerState<DirectChatScreen> {
 
   @override
   void dispose() {
+    _activityTimer?.cancel();
     _messages.setOpenChat(null);
     _textController.dispose();
     _scrollController.dispose();
@@ -303,6 +308,14 @@ class _DirectChatScreenState extends ConsumerState<DirectChatScreen> {
   }
 
   Widget _buildAppBar(BuildContext context) {
+    // Real status from the server (refreshed every minute), not what the opener guessed.
+    final peerConv = ref.watch(
+      messagesControllerProvider.select(
+        (s) => s.conversations.where((c) => c.peerId == widget.peerId).firstOrNull,
+      ),
+    );
+    final online = peerConv?.isOnline ?? false;
+    final activity = activityLabel(isOnline: online, lastActiveAt: peerConv?.lastActiveAt);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
       decoration: BoxDecoration(
@@ -348,7 +361,7 @@ class _DirectChatScreenState extends ConsumerState<DirectChatScreen> {
                   imageUrl: !widget.peerAvatar.startsWith('assets/') ? widget.peerAvatar : null,
                 ),
               ),
-              if (widget.isOnline)
+              if (online)
                 Positioned(
                   right: 0,
                   bottom: 0,
@@ -400,7 +413,7 @@ class _DirectChatScreenState extends ConsumerState<DirectChatScreen> {
                 const SizedBox(height: 2),
                 Row(
                   children: [
-                    if (widget.isOnline) ...[
+                    if (online) ...[
                       Container(
                         width: 6,
                         height: 6,
@@ -412,9 +425,9 @@ class _DirectChatScreenState extends ConsumerState<DirectChatScreen> {
                       ),
                     ],
                     Text(
-                      widget.isOnline ? 'Active now' : (widget.peerUsername.isNotEmpty ? widget.peerUsername : 'Offline'),
+                      activity ?? (widget.peerUsername.isNotEmpty ? widget.peerUsername : ''),
                       style: TextStyle(
-                        color: widget.isOnline ? const Color(0xFF00E676) : LuxeColors.textDim,
+                        color: online ? const Color(0xFF00E676) : LuxeColors.textDim,
                         fontSize: 11.5,
                         fontWeight: FontWeight.w600,
                       ),

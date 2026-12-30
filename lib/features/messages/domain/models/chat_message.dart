@@ -180,7 +180,11 @@ class ChatConversation {
   final String peerUsername;
   final String peerAvatar;
   final bool isVerified;
+  /// Had the app open in the last 2 minutes (server `peerOnline`).
   final bool isOnline;
+
+  /// When they last had the app open; null when hidden or more than 24 hours ago.
+  final DateTime? lastActiveAt;
   final String lastMessage;
   final DateTime lastMessageTime;
   final int unreadCount;
@@ -194,6 +198,7 @@ class ChatConversation {
     required this.peerAvatar,
     this.isVerified = false,
     this.isOnline = false,
+    this.lastActiveAt,
     required this.lastMessage,
     required this.lastMessageTime,
     this.unreadCount = 0,
@@ -221,6 +226,7 @@ class ChatConversation {
       peerAvatar: peerAvatar ?? this.peerAvatar,
       isVerified: isVerified ?? this.isVerified,
       isOnline: isOnline ?? this.isOnline,
+      lastActiveAt: lastActiveAt,
       lastMessage: lastMessage ?? this.lastMessage,
       lastMessageTime: lastMessageTime ?? this.lastMessageTime,
       unreadCount: unreadCount ?? this.unreadCount,
@@ -241,4 +247,16 @@ int firstUnreadIndex(List<ChatMessage> thread, int unread) {
   }
   // Fewer loaded than unread: start at the oldest loaded message from them.
   return thread.indexWhere((m) => !m.isMe);
+}
+
+/// "Active now", "Active 12m ago", "Active 3h ago", or null when there is nothing to show
+/// (hidden, or more than 24 hours ago), like Instagram.
+String? activityLabel({required bool isOnline, DateTime? lastActiveAt, DateTime? now}) {
+  if (isOnline) return 'Active now';
+  if (lastActiveAt == null) return null;
+  final ago = (now ?? DateTime.now()).difference(lastActiveAt);
+  if (ago.inMinutes < 2) return 'Active now';
+  if (ago.inMinutes < 60) return 'Active ${ago.inMinutes}m ago';
+  if (ago.inHours < 24) return 'Active ${ago.inHours}h ago';
+  return null;
 }

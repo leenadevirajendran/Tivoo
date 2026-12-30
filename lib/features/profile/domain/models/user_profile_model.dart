@@ -64,7 +64,11 @@ class UserProfileModel {
   final List<String> roles;
   final bool isVerified;
   final bool isPrivate;
+  /// Had the app open in the last 2 minutes (always true for your own profile).
   final bool isOnline;
+
+  /// When they last had the app open; null when hidden or more than 24 hours ago.
+  final DateTime? lastActiveAt;
   final int postsCount;
   final int followingCount;
   final String followersCount;
@@ -99,6 +103,7 @@ class UserProfileModel {
     this.isVerified = false,
     this.isPrivate = false,
     this.isOnline = true,
+    this.lastActiveAt,
     this.postsCount = 0,
     required this.followingCount,
     required this.followersCount,
@@ -201,6 +206,7 @@ class UserProfileModel {
       isVerified: isVerified ?? this.isVerified,
       isPrivate: isPrivate ?? this.isPrivate,
       isOnline: isOnline ?? this.isOnline,
+      lastActiveAt: lastActiveAt,
       postsCount: postsCount ?? this.postsCount,
       followingCount: followingCount ?? this.followingCount,
       followersCount: followersCount ?? this.followersCount,
@@ -262,7 +268,8 @@ class UserProfileModel {
           const ['Creator'],
       isVerified: json['isVerified'] == true,
       isPrivate: json['isPrivate'] == true,
-      isOnline: json['isOnline'] != false,
+      isOnline: json['isOnline'] == true,
+      lastActiveAt: parseServerTime(json['lastActiveAt']),
       postsCount: (json['postsCount'] as num?)?.toInt() ?? posts.length,
       followingCount: (json['followingCount'] as num?)?.toInt() ?? 0,
       followersCount: json['followersCount']?.toString() ?? '0',
@@ -297,6 +304,7 @@ class UserProfileModel {
     'isVerified': isVerified,
     'isPrivate': isPrivate,
     'isOnline': isOnline,
+    if (lastActiveAt != null) 'lastActiveAt': lastActiveAt!.toUtc().toIso8601String(),
     'postsCount': postsCount,
     'followingCount': followingCount,
     'followersCount': followersCount,

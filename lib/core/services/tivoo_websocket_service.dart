@@ -30,6 +30,35 @@ class TivooWebSocketClient {
 
   bool get isConnected => _isConnected;
 
+  /// Whether Tivoo is on screen. Every check-in says so, and the server counts only those
+  /// for "Active now"; connections may stay open in the background without counting.
+  static bool _appOnScreen = true;
+  static bool get appOnScreen => _appOnScreen;
+  static final Set<TivooWebSocketClient> _open = {};
+
+  /// Called from main.dart when the app comes to the screen or leaves it.
+  static void setAppOnScreen(bool onScreen) {
+    if (_appOnScreen == onScreen) return;
+    _appOnScreen = onScreen;
+    for (final client in _open.toList()) {
+      client._sendPresence(away: !onScreen);
+    }
+  }
+
+  /// Only the /ws/dm channel understands presence; live and PK channels just answer pings.
+  bool get _isPresenceChannel => path == '/ws/dm';
+
+  void _sendPresence({bool away = false}) {
+    if (!_isConnected || _socket == null || _socket!.readyState != WebSocket.open) return;
+    try {
+      if (away) {
+        if (_isPresenceChannel) _socket!.add(jsonEncode({'type': 'away'}));
+      } else {
+        _socket!.add(jsonEncode({'type': 'ping', 'active': _appOnScreen}));
+      }
+    } catch (_) {}
+  }
+
   Future<void> _connect() async {
     if (_isDisposed) return;
 
@@ -46,8 +75,10 @@ class TivooWebSocketClient {
       _isConnected = true;
       _reconnectAttempts = 0;
       onConnectionChanged?.call(true);
+      _open.add(this);
 
       _startPing();
+      if (_isPresenceChannel) _sendPresence(); // "Active now" right away, not after 20 s
 
       _socket!.listen(
         (message) {
@@ -83,16 +114,13 @@ class TivooWebSocketClient {
   void _startPing() {
     _pingTimer?.cancel();
     _pingTimer = Timer.periodic(const Duration(seconds: 20), (_) {
-      if (_isConnected && _socket != null && _socket!.readyState == WebSocket.open) {
-        try {
-          _socket!.add(jsonEncode({'type': 'ping'}));
-        } catch (_) {}
-      }
+      _sendPresence();
     });
   }
 
   void _handleDisconnect() {
     _isConnected = false;
+    _open.remove(this);
     _pingTimer?.cancel();
     onConnectionChanged?.call(false);
 
@@ -125,6 +153,7 @@ class TivooWebSocketClient {
   void dispose() {
     _isDisposed = true;
     _isConnected = false;
+    _open.remove(this);
     _pingTimer?.cancel();
     _reconnectTimer?.cancel();
     try {

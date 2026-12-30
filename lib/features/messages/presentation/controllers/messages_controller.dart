@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import '../../../../core/config/api_config.dart';
@@ -115,6 +116,35 @@ class MessagesController extends StateNotifier<MessagesState> {
     if (_ref != null) {
       fetchConversations();
       _initDmWebSocket();
+      _lifecycle = _AppLifecycleWatcher(_onLifecycle);
+      WidgetsBinding.instance.addObserver(_lifecycle!);
+    }
+  }
+
+  _AppLifecycleWatcher? _lifecycle;
+  bool _inForeground = true;
+
+  /// Called every minute by the Messages and chat screens while they are open, so
+  /// "Active now" / "Active 5m ago" stay current.
+  void refreshActivity() {
+    if (_inForeground) fetchConversations();
+  }
+
+  /// The live connection is what tells the server the app is open ("Active now"), so it is
+  /// closed when the app goes to the background and opened again when the person comes back.
+  void _onLifecycle(AppLifecycleState s) {
+    if (s == AppLifecycleState.paused || s == AppLifecycleState.hidden || s == AppLifecycleState.detached) {
+      if (!_inForeground) return;
+      _inForeground = false;
+      _dmWsClient?.dispose();
+      _dmWsClient = null;
+    } else if (s == AppLifecycleState.resumed) {
+      if (_inForeground && _dmWsClient != null) return;
+      _inForeground = true;
+      if (_dmWsClient == null) _initDmWebSocket();
+      fetchConversations();
+      final open = _openPeerId;
+      if (open != null) fetchThreadMessages(open); // messages that came while away
     }
   }
 
@@ -124,6 +154,8 @@ class MessagesController extends StateNotifier<MessagesState> {
       token = await SessionStorage.getAccessToken();
     }
     if (token == null || token.isEmpty) return;
+    // Went to the background while the token loaded, or already connected.
+    if (!_inForeground || _dmWsClient != null) return;
 
     _dmWsClient = TivooWebSocketClient(
       path: '/ws/dm',
@@ -223,6 +255,7 @@ class MessagesController extends StateNotifier<MessagesState> {
 
   @override
   void dispose() {
+    if (_lifecycle != null) WidgetsBinding.instance.removeObserver(_lifecycle!);
     _dmWsClient?.dispose();
     super.dispose();
   }
@@ -262,6 +295,7 @@ class MessagesController extends StateNotifier<MessagesState> {
               peerAvatar: avatar,
               isVerified: c['peerVerified'] == true,
               isOnline: c['peerOnline'] == true,
+              lastActiveAt: parseServerTime(c['peerLastActiveAt']),
               lastMessage: c['lastMessage']?.toString() ?? '',
               lastMessageTime: parseServerTime(c['lastMessageTime']) ?? DateTime.now(),
               unreadCount: (c['unreadCount'] as num?)?.toInt() ?? 0,
@@ -517,7 +551,6 @@ class MessagesController extends StateNotifier<MessagesState> {
           : '@${peerName.toLowerCase().replaceAll(' ', '')}',
       peerAvatar: peerAvatar,
       isVerified: isVerified,
-      isOnline: true,
       lastMessage: '',
       lastMessageTime: DateTime.now(),
       unreadCount: 0,
@@ -772,3 +805,11 @@ final messagesControllerProvider =
 
 /// Number of chats with unread messages (badge on the Messages button).
 final unreadChatsCountProvider = Provider<int>((ref) => ref.watch(messagesControllerProvider).unreadChats);
+
+class _AppLifecycleWatcher with WidgetsBindingObserver {
+  _AppLifecycleWatcher(this.onChange);
+  final void Function(AppLifecycleState) onChange;
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) => onChange(state);
+}

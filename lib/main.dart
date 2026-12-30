@@ -1,3 +1,4 @@
+import 'core/services/tivoo_websocket_service.dart';
 import 'core/services/share_links.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -12,6 +13,7 @@ import 'features/onboarding/presentation/screens/splash_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  WidgetsBinding.instance.addObserver(_PresenceObserver());
   await DeviceProfile.init();
 
   // Live streams are one-way, so their sound plays like a video (loudspeaker, media volume)
@@ -79,5 +81,19 @@ class TivooApp extends ConsumerWidget {
       },
       home: const SplashScreen(),
     );
+  }
+}
+
+/// Tells the live connections whether Tivoo is on screen, for a real "Active now".
+class _PresenceObserver with WidgetsBindingObserver {
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      TivooWebSocketClient.setAppOnScreen(true);
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      TivooWebSocketClient.setAppOnScreen(false);
+    }
   }
 }

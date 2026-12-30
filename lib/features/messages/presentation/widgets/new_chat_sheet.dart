@@ -353,7 +353,7 @@ class _NewChatSheetState extends ConsumerState<NewChatSheet> {
                                           peerAvatar: conv.peerAvatar,
                                           peerUsername: conv.peerUsername,
                                           isVerified: conv.isVerified,
-                                          isOnline: true,
+                                          isOnline: conv.isOnline,
                                         ),
                                       ),
                                     );
