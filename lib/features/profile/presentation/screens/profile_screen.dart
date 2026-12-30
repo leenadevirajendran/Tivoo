@@ -756,8 +756,11 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                             isVerified: isViewingStreamer
                                 ? (_viewedProfile?.isVerified ?? streamer!.isVerified)
                                 : ownProfile.isVerified,
+                            // Other people: their server level, hidden until they have one.
                             level: isViewingStreamer
-                                ? null
+                                ? ((_viewedProfile?.gifterLevel ?? 0) > 0
+                                      ? _viewedProfile!.gifterLevel
+                                      : null)
                                 : ref
                                       .watch(gifterLevelControllerProvider)
                                       .userStatus
@@ -804,7 +807,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                     displayName: displayName,
                                     username: ownProfile.username,
                                   ),
-                            onLevelTap: () => GifterLevelScreen.push(context),
+                            onLevelTap: isViewingStreamer
+                                ? null
+                                : () => GifterLevelScreen.push(context),
                           ),
                           SizedBox(height: 10 * s),
                           ProfileBio(

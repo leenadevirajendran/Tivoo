@@ -317,6 +317,7 @@ class LiveStreamController extends StateNotifier<LiveStreamState> {
             message: giftText,
             timestamp: DateTime.now(),
             type: LiveCommentType.gift,
+            gifterLevel: (data['senderVipLevel'] as num?)?.toInt() ?? 0,
           );
 
           final alreadyExists = state.comments.any((c) => c.id == giftComment.id);

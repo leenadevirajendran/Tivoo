@@ -24,6 +24,12 @@ class LiveComment {
   /// Pinned to the top of the live by the host (backend `isPinned`).
   final bool isPinned;
 
+  /// Sender has the verified tick (backend `senderVerified`).
+  final bool senderVerified;
+
+  /// Sender's gifter level from the server (`senderGifterLevel`, or `senderVipLevel` on gifts); 0 = none.
+  final int gifterLevel;
+
   const LiveComment({
     required this.id,
     this.senderId,
@@ -37,6 +43,8 @@ class LiveComment {
     this.isReported = false,
     this.isBarrage = false,
     this.isPinned = false,
+    this.senderVerified = false,
+    this.gifterLevel = 0,
   });
 
   factory LiveComment.fromJson(Map<String, dynamic> json, {String? baseUrl}) {
@@ -88,6 +96,8 @@ class LiveComment {
       isReported: json['isReported'] == true,
       isBarrage: barrage,
       isPinned: json['isPinned'] == true,
+      senderVerified: json['senderVerified'] == true,
+      gifterLevel: (json['senderGifterLevel'] as num?)?.toInt() ?? 0,
     );
   }
 
@@ -104,6 +114,8 @@ class LiveComment {
     bool? isReported,
     bool? isBarrage,
     bool? isPinned,
+    bool? senderVerified,
+    int? gifterLevel,
   }) {
     return LiveComment(
       id: id ?? this.id,
@@ -118,6 +130,8 @@ class LiveComment {
       isReported: isReported ?? this.isReported,
       isBarrage: isBarrage ?? this.isBarrage,
       isPinned: isPinned ?? this.isPinned,
+      senderVerified: senderVerified ?? this.senderVerified,
+      gifterLevel: gifterLevel ?? this.gifterLevel,
     );
   }
 }

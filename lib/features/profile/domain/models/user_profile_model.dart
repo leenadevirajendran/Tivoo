@@ -63,6 +63,9 @@ class UserProfileModel {
   final String phoneNumber;
   final List<String> roles;
   final bool isVerified;
+
+  /// Gifter level from coins spent on gifts (0 = none yet). Set by the server only.
+  final int gifterLevel;
   final bool isPrivate;
   /// Had the app open in the last 2 minutes (always true for your own profile).
   final bool isOnline;
@@ -101,6 +104,7 @@ class UserProfileModel {
     this.phoneNumber = '',
     this.roles = const ['Creator'],
     this.isVerified = false,
+    this.gifterLevel = 0,
     this.isPrivate = false,
     this.isOnline = true,
     this.lastActiveAt,
@@ -175,6 +179,7 @@ class UserProfileModel {
     String? phoneNumber,
     List<String>? roles,
     bool? isVerified,
+    int? gifterLevel,
     bool? isPrivate,
     bool? isOnline,
     int? postsCount,
@@ -204,6 +209,7 @@ class UserProfileModel {
       phoneNumber: phoneNumber ?? this.phoneNumber,
       roles: roles ?? this.roles,
       isVerified: isVerified ?? this.isVerified,
+      gifterLevel: gifterLevel ?? this.gifterLevel,
       isPrivate: isPrivate ?? this.isPrivate,
       isOnline: isOnline ?? this.isOnline,
       lastActiveAt: lastActiveAt,
@@ -267,6 +273,7 @@ class UserProfileModel {
               .toList() ??
           const ['Creator'],
       isVerified: json['isVerified'] == true,
+      gifterLevel: (json['gifterLevel'] as num?)?.toInt() ?? 0,
       isPrivate: json['isPrivate'] == true,
       isOnline: json['isOnline'] == true,
       lastActiveAt: parseServerTime(json['lastActiveAt']),
@@ -302,6 +309,7 @@ class UserProfileModel {
     'phoneNumber': phoneNumber,
     'roles': roles,
     'isVerified': isVerified,
+    'gifterLevel': gifterLevel,
     'isPrivate': isPrivate,
     'isOnline': isOnline,
     if (lastActiveAt != null) 'lastActiveAt': lastActiveAt!.toUtc().toIso8601String(),

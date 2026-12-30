@@ -203,13 +203,23 @@ class _LiveChatListViewState extends State<LiveChatListView> {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(
-                  comment.userName,
-                  style: const TextStyle(
-                    color: Color(0xFFFFE082),
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                  ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        comment.userName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Color(0xFFFFE082),
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    LiveSenderBadges(comment: comment),
+                  ],
                 ),
                 Text(
                   comment.message,
@@ -258,14 +268,19 @@ class _LiveChatListViewState extends State<LiveChatListView> {
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(
-                      comment.userName,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
+                    Flexible(
+                      child: Text(
+                        comment.userName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                     ),
+                    LiveSenderBadges(comment: comment),
                     const SizedBox(width: 8),
                     Text(
                       timeStr,
@@ -291,6 +306,55 @@ class _LiveChatListViewState extends State<LiveChatListView> {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Verified tick and gifter level next to a name in live chat (server values only).
+class LiveSenderBadges extends StatelessWidget {
+  final LiveComment comment;
+
+  const LiveSenderBadges({super.key, required this.comment});
+
+  @override
+  Widget build(BuildContext context) {
+    if (!comment.senderVerified && comment.gifterLevel <= 0) {
+      return const SizedBox.shrink();
+    }
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (comment.senderVerified) ...[
+          const SizedBox(width: 3),
+          const Icon(
+            Icons.verified_rounded,
+            key: Key('live_chat_verified'),
+            color: Color(0xFF2E9BFF),
+            size: 13,
+          ),
+        ],
+        if (comment.gifterLevel > 0) ...[
+          const SizedBox(width: 4),
+          Container(
+            key: const Key('live_chat_level'),
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                colors: [Color(0xFFFFD600), Color(0xFFFF9F1A)],
+              ),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Text(
+              'Lv ${comment.gifterLevel}',
+              style: const TextStyle(
+                color: Colors.black,
+                fontSize: 9,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+        ],
+      ],
     );
   }
 }
