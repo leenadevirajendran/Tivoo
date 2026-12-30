@@ -270,6 +270,54 @@ class ActivityController extends StateNotifier<ActivityState> {
     } catch (_) {}
   }
 
+  /// Hides one notification (DELETE /api/notifications/{id}). It disappears at once and
+  /// comes back if the server says no. Returns true when it was removed.
+  Future<bool> hideNotification(String notificationId) async {
+    if (notificationId.isEmpty) return false;
+    final before = state;
+    state = state.copyWith(
+      allActivities: [
+        for (final a in state.allActivities)
+          if (a.id != notificationId) a,
+      ],
+    );
+    final ok = await _sendHide('/api/notifications/$notificationId');
+    if (!ok && mounted) {
+      state = state.copyWith(allActivities: before.allActivities, unreadCount: before.unreadCount);
+    }
+    return ok;
+  }
+
+  /// Clear all (DELETE /api/notifications). Returns true when the list was cleared.
+  Future<bool> clearAll() async {
+    final before = state;
+    state = state.copyWith(allActivities: const [], unreadCount: 0);
+    final ok = await _sendHide('/api/notifications');
+    if (!ok && mounted) {
+      state = state.copyWith(allActivities: before.allActivities, unreadCount: before.unreadCount);
+    }
+    return ok;
+  }
+
+  Future<bool> _sendHide(String path) async {
+    try {
+      final token = await _resolveToken();
+      if (token == null || token.isEmpty) return false;
+      final res = await _httpClient.delete(
+        Uri.parse('${ApiConfig.baseUrl}$path'),
+        headers: {'Authorization': 'Bearer $token'},
+      ).timeout(const Duration(seconds: 10));
+      if (res.statusCode != 200) return false;
+      final decoded = jsonDecode(res.body);
+      if (mounted && decoded is Map<String, dynamic> && decoded['unreadCount'] is num) {
+        state = state.copyWith(unreadCount: (decoded['unreadCount'] as num).toInt());
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Marks all notifications read on the server via POST /api/notifications/read-all.
   /// When [preserveSessionHighlight] is true, server unread badge resets to 0
   /// immediately while visible rows retain their unread dot during the current view.

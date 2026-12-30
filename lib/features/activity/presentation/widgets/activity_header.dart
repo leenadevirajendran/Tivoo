@@ -5,7 +5,10 @@ import '../../../../core/theme/app_text_styles.dart';
 class ActivityHeader extends StatelessWidget {
   final VoidCallback? onNotificationTap;
 
-  const ActivityHeader({super.key, this.onNotificationTap});
+  /// Shown as "Clear all" on the right when there is something to clear.
+  final VoidCallback? onClearAll;
+
+  const ActivityHeader({super.key, this.onNotificationTap, this.onClearAll});
 
   @override
   Widget build(BuildContext context) {
@@ -68,6 +71,16 @@ class ActivityHeader extends StatelessWidget {
               ],
             ),
           ),
+          if (onClearAll != null)
+            TextButton(
+              key: const Key('clear_all_notifications'),
+              onPressed: onClearAll,
+              style: TextButton.styleFrom(
+                foregroundColor: const Color(0xFFFFD600),
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+              ),
+              child: const Text('Clear all', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+            ),
         ],
       ),
     );

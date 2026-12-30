@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/utils/responsive.dart';
+import '../../../../core/widgets/tivoo_toast.dart';
+import '../../../messages/presentation/screens/direct_chat_screen.dart' show ChatOptionsSheet, ChatSheetOption;
 import '../../../../core/widgets/luxury_atmosphere_background.dart';
 import '../../../explore/presentation/screens/video_post_viewer_screen.dart';
 import '../../../home/domain/models/live_stream_card_model.dart';
@@ -208,7 +210,7 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
     final rel = actorId.isNotEmpty ? followMap[actorId] : null;
     final displayItem = item.copyWith(isFollowing: rel?.isFollowingOrMutual ?? item.isFollowing);
 
-    return Padding(
+    final card = Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: ActivityCard(
         activity: displayItem,
@@ -230,7 +232,74 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
         onTap: () => _onNotificationTap(item, allActivities),
       ),
     );
+    // Swipe left or long-press to hide, like Instagram.
+    return Dismissible(
+      key: ValueKey('notification_${item.id}'),
+      direction: DismissDirection.endToStart,
+      background: const _HideBackground(),
+      onDismissed: (_) => _hide(item),
+      child: GestureDetector(onLongPress: () => _showOptions(item), child: card),
+    );
   }
+
+  Future<void> _hide(ActivityItemModel item) async {
+    final ok = await ref.read(activityControllerProvider.notifier).hideNotification(item.id);
+    if (!ok && mounted) {
+      TivooToast.show(context, title: 'Could not hide this notification. Try again.', isError: true);
+    }
+  }
+
+  Future<void> _showOptions(ActivityItemModel item) async {
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (_) => const ChatOptionsSheet(
+        options: [ChatSheetOption('hide', Icons.visibility_off_outlined, 'Hide notification')],
+      ),
+    );
+    if (choice == 'hide' && mounted) await _hide(item);
+  }
+
+  Future<void> _confirmClearAll() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF16152B),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text(
+          'Clear all notifications?',
+          style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800),
+        ),
+        content: const Text(
+          'This removes every notification from this list. Follow requests and messages stay.',
+          style: TextStyle(color: Colors.white70, height: 1.4),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel', style: TextStyle(color: Colors.white70)),
+          ),
+          TextButton(
+            key: const Key('confirm_clear_all'),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text(
+              'Clear all',
+              style: TextStyle(color: Color(0xFFFF4B6E), fontWeight: FontWeight.w800),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final cleared = await ref.read(activityControllerProvider.notifier).clearAll();
+    if (!mounted) return;
+    TivooToast.show(
+      context,
+      title: cleared ? 'Notifications cleared' : 'Could not clear notifications. Try again.',
+      isError: !cleared,
+    );
+  }
+
 
   @override
   Widget build(BuildContext context) {
@@ -275,7 +344,11 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
               child: CustomScrollView(
                 physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
                 slivers: [
-                  const SliverToBoxAdapter(child: ActivityHeader()),
+                  SliverToBoxAdapter(
+                    child: ActivityHeader(
+                      onClearAll: state.allActivities.isEmpty ? null : _confirmClearAll,
+                    ),
+                  ),
 
                   const SliverToBoxAdapter(child: SizedBox(height: 12)),
 
@@ -394,6 +467,35 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
                 ],
               ),
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Red "Hide" strip behind a notification while it is swiped away.
+class _HideBackground extends StatelessWidget {
+  const _HideBackground();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.only(right: 24),
+      alignment: Alignment.centerRight,
+      decoration: BoxDecoration(
+        color: const Color(0xFFFF4B6E).withValues(alpha: 0.85),
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: const Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.visibility_off_outlined, color: Colors.white, size: 20),
+          SizedBox(width: 6),
+          Text(
+            'Hide',
+            style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800),
           ),
         ],
       ),
