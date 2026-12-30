@@ -15,7 +15,7 @@ class VisualEffectItem {
   });
 }
 
-class EffectsBottomSheet extends StatelessWidget {
+class EffectsBottomSheet extends StatefulWidget {
   final String? activeEffectId;
   final ValueChanged<String?> onSelectEffect;
 
@@ -91,6 +91,16 @@ class EffectsBottomSheet extends StatelessWidget {
       ),
     );
   }
+
+  @override
+  State<EffectsBottomSheet> createState() => _EffectsBottomSheetState();
+}
+
+class _EffectsBottomSheetState extends State<EffectsBottomSheet> {
+  // The highlight follows each pick while the sheet stays open.
+  late String? activeEffectId = widget.activeEffectId;
+
+  List<VisualEffectItem> get effects => EffectsBottomSheet.effects;
 
   @override
   Widget build(BuildContext context) {
@@ -169,7 +179,8 @@ class EffectsBottomSheet extends StatelessWidget {
                 return GestureDetector(
                   onTap: () {
                     HapticFeedback.selectionClick();
-                    onSelectEffect(item.id == 'none' ? null : item.id);
+                    setState(() => activeEffectId = item.id);
+                    widget.onSelectEffect(item.id == 'none' ? null : item.id);
                   },
                   child: Column(
                     children: [
