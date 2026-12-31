@@ -1,4 +1,4 @@
-package com.example.tivoo.effects
+package app.tivoo.effects
 
 import android.graphics.Bitmap
 import android.graphics.BlurMaskFilter

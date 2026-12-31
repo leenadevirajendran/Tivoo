@@ -10,5 +10,5 @@
 -keepclassmembers class * implements com.google.firebase.components.ComponentRegistrar { <init>(); }
 
 # Tivoo's effects engine and the WebRTC classes it extends.
--keep class com.example.tivoo.effects.** { *; }
+-keep class app.tivoo.effects.** { *; }
 -keep class org.webrtc.TivooBeautyDrawer { *; }

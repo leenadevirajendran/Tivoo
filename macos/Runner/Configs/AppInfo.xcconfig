@@ -8,7 +8,7 @@
 PRODUCT_NAME = tivoo
 
 // The application's bundle identifier
-PRODUCT_BUNDLE_IDENTIFIER = com.example.tivoo
+PRODUCT_BUNDLE_IDENTIFIER = in.tivoo.app
 
 // The copyright displayed in application information
-PRODUCT_COPYRIGHT = Copyright © 2026 com.example. All rights reserved.
+PRODUCT_COPYRIGHT = Copyright © 2026 Tivoo. All rights reserved.

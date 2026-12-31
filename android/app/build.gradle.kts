@@ -5,7 +5,7 @@ plugins {
 }
 
 android {
-    namespace = "com.example.tivoo"
+    namespace = "app.tivoo"
     compileSdk = 37
     ndkVersion = "28.2.13676358"
 
@@ -15,8 +15,9 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.example.tivoo"
+        // The app's ID on phones, the Play Store and Firebase. It can never change once published.
+        // (The Kotlin code lives in package app.tivoo, see `namespace`: `in` is a Kotlin keyword.)
+        applicationId = "in.tivoo.app"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion

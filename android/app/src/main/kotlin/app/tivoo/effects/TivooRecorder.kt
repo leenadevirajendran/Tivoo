@@ -1,4 +1,4 @@
-package com.example.tivoo.effects
+package app.tivoo.effects
 
 import android.annotation.SuppressLint
 import android.media.AudioFormat

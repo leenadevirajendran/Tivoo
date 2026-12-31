@@ -1,10 +1,10 @@
-package com.example.tivoo
+package app.tivoo
 
 import android.os.Build
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
-import com.example.tivoo.effects.FaceEffectsChannel
+import app.tivoo.effects.FaceEffectsChannel
 
 class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
