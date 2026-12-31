@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "215021358568",
+    "project_id": "tivoo-fd266",
+    "storage_bucket": "tivoo-fd266.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:215021358568:android:146fc37e74c90beeeba85d",
+        "android_client_info": {
+          "package_name": "in.tivoo.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCAhPS_QtN8EBzmdRmaNp4mJvRa7b-n5GY"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
