@@ -13,12 +13,12 @@ void main() {
         'authorUsername': 'leenaraj',
         'authorAvatar': 'https://cdn.example/a.jpg',
       },
-      baseUrl: 'http://72.62.66.99',
+      baseUrl: 'https://api.tivoo.in',
     );
 
     expect(reel, isNotNull);
     expect(reel!.videoId, 'v1');
-    expect(reel.thumbnailUrl, 'http://72.62.66.99/media/v1.jpg');
+    expect(reel.thumbnailUrl, 'https://api.tivoo.in/media/v1.jpg');
     expect(reel.authorAvatar, 'https://cdn.example/a.jpg');
     expect(reel.authorUsername, 'leenaraj');
   });

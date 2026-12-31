@@ -235,14 +235,14 @@ void main() {
           'createdAt': '2026-12-16T09:00:00Z',
         },
         currentUserId: 'u10',
-        baseUrl: 'http://72.62.66.99',
+        baseUrl: 'https://api.tivoo.in',
       );
 
       expect(comment.likes, 4);
       expect(comment.isLiked, isTrue);
       expect(comment.isMine, isTrue);
       expect(comment.parentCommentId, 'c50');
-      expect(comment.authorAvatar, 'http://72.62.66.99/storage/avatars/u10.jpg');
+      expect(comment.authorAvatar, 'https://api.tivoo.in/storage/avatars/u10.jpg');
     });
   });
 

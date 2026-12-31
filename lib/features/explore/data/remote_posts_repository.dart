@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
+import 'package:tivoo/core/config/api_config.dart';
 import 'package:tivoo/core/services/session_storage.dart';
 import 'package:tivoo/features/explore/domain/models/video_post.dart';
 import 'package:tivoo/features/video_creator/domain/models/reel_edits.dart';
@@ -35,8 +36,8 @@ class RemotePostsRepository implements PostsRepository {
   String _absolute(String? url) {
     final trimmed = url?.trim() ?? '';
     if (trimmed.isEmpty) return '';
-    if (trimmed.startsWith('http://') ||
-        trimmed.startsWith('https://') ||
+    if (trimmed.startsWith('http://')) return ApiConfig.upgradeLegacyUrl(trimmed);
+    if (trimmed.startsWith('https://') ||
         trimmed.startsWith('assets/') ||
         trimmed.startsWith('blob:') ||
         trimmed.startsWith('file://')) {

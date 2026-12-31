@@ -7,8 +7,20 @@ class ApiConfig {
 
   static const String _envUrl = String.fromEnvironment('TIVOO_API_URL');
 
-  /// Production backend and database on the Hostinger VPS.
-  static const String vpsUrl = 'http://72.62.66.99';
+  /// Production backend and database on the Hostinger VPS, over HTTPS (wss:// for sockets).
+  static const String vpsUrl = 'https://api.tivoo.in';
+
+  /// Old plain-HTTP addresses of the same server. Links that still use them are moved to HTTPS.
+  static const List<String> _legacyHttpBases = ['http://72.62.66.99', 'http://api.tivoo.in'];
+
+  /// Moves an old `http://` link to this server onto the HTTPS address; other links are unchanged.
+  static String upgradeLegacyUrl(String url) {
+    if (!baseUrl.startsWith('https://')) return url;
+    for (final old in _legacyHttpBases) {
+      if (url == old || url.startsWith('$old/')) return '$baseUrl${url.substring(old.length)}';
+    }
+    return url;
+  }
 
   static final String baseUrl = _normalizeBase(_envUrl.isNotEmpty ? _envUrl : vpsUrl);
 
@@ -26,8 +38,8 @@ class ApiConfig {
   static String resolveMediaUrl(String? raw) {
     final trimmed = raw?.trim() ?? '';
     if (trimmed.isEmpty) return '';
-    if (trimmed.startsWith('http://') ||
-        trimmed.startsWith('https://') ||
+    if (trimmed.startsWith('http://')) return upgradeLegacyUrl(trimmed);
+    if (trimmed.startsWith('https://') ||
         trimmed.startsWith('assets/') ||
         trimmed.startsWith('blob:') ||
         trimmed.startsWith('file://')) {

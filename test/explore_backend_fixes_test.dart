@@ -98,10 +98,19 @@ void main() {
   });
 
   group('RemotePostsRepository', () {
-    test('the whole app talks to the VPS only', () {
-      expect(ApiConfig.baseUrl, 'http://72.62.66.99');
-      expect(ApiConfig.wsBaseUrl, 'ws://72.62.66.99');
+    test('the whole app talks to the VPS only, over HTTPS', () {
+      expect(ApiConfig.baseUrl, 'https://api.tivoo.in');
+      expect(ApiConfig.wsBaseUrl, 'wss://api.tivoo.in');
       expect((PostsRepository.create() as RemotePostsRepository).baseUrl, ApiConfig.baseUrl);
+    });
+
+    test('old plain-HTTP links to the server move to HTTPS', () {
+      expect(ApiConfig.resolveMediaUrl('http://72.62.66.99/media/a.jpg'), 'https://api.tivoo.in/media/a.jpg');
+      expect(ApiConfig.resolveMediaUrl('http://api.tivoo.in/media/b.mp4'), 'https://api.tivoo.in/media/b.mp4');
+      expect(ApiConfig.resolveMediaUrl('/media/c.jpg'), 'https://api.tivoo.in/media/c.jpg');
+      // Other sites, and look-alike hosts, are left alone.
+      expect(ApiConfig.resolveMediaUrl('http://cdn.example/d.jpg'), 'http://cdn.example/d.jpg');
+      expect(ApiConfig.resolveMediaUrl('http://72.62.66.990/e.jpg'), 'http://72.62.66.990/e.jpg');
     });
 
     test('an expired token is refreshed once and the comment is still posted', () async {
