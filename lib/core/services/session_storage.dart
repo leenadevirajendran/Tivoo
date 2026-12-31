@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../network/media_auth.dart';
+
 /// Centralized local session persistence service.
 /// Stores and restores JWT tokens and user profile securely across app restarts.
 class SessionStorage {
@@ -14,6 +16,7 @@ class SessionStorage {
     required String refreshToken,
     required Map<String, dynamic> userJson,
   }) async {
+    MediaAuth.setToken(accessToken);
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_keyAccessToken, accessToken);
     await prefs.setString(_keyRefreshToken, refreshToken);
@@ -25,6 +28,7 @@ class SessionStorage {
     required String accessToken,
     String? refreshToken,
   }) async {
+    MediaAuth.setToken(accessToken);
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_keyAccessToken, accessToken);
     if (refreshToken != null && refreshToken.isNotEmpty) {
@@ -42,7 +46,9 @@ class SessionStorage {
   static Future<String?> getAccessToken() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      return prefs.getString(_keyAccessToken);
+      final token = prefs.getString(_keyAccessToken);
+      MediaAuth.setToken(token);
+      return token;
     } catch (_) {
       return null;
     }
@@ -75,6 +81,7 @@ class SessionStorage {
 
   /// Clears stored credentials when user explicitly logs out.
   static Future<void> clearSession() async {
+    MediaAuth.setToken(null);
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_keyAccessToken);
     await prefs.remove(_keyRefreshToken);

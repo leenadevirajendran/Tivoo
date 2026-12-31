@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:video_player/video_player.dart';
 
+import '../network/media_auth.dart';
 import '../services/device_profile.dart';
 
 /// Builds the right [VideoPlayerController] for a video path:
@@ -25,6 +26,8 @@ VideoPlayerController videoControllerFor(
   if (isNetworkVideo(path)) {
     return VideoPlayerController.networkUrl(
       Uri.parse(path),
+      // Private reels' files need the viewer's login (see MediaAuth).
+      httpHeaders: MediaAuth.headersFor(path),
       videoPlayerOptions: options,
       viewType: viewType,
     );

@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'core/services/tivoo_websocket_service.dart';
 import 'core/services/share_links.dart';
 import 'package:flutter/material.dart';
@@ -6,6 +8,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:livekit_client/livekit_client.dart' as lk;
 import 'package:visibility_detector/visibility_detector.dart';
 import 'core/services/device_profile.dart';
+import 'core/network/media_auth.dart';
+import 'core/services/session_storage.dart';
 import 'core/services/page_route_tracker.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/theme_provider.dart';
@@ -15,6 +19,11 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   WidgetsBinding.instance.addObserver(_PresenceObserver());
   await DeviceProfile.init();
+
+  // Reel files of private reels need the viewer's login: thumbnails get it here, the video
+  // player in videoControllerFor. Loading the saved token also hands it to MediaAuth.
+  HttpOverrides.global = MediaAuthHttpOverrides();
+  await SessionStorage.getAccessToken();
 
   // Live streams are one-way, so their sound plays like a video (loudspeaker, media volume)
   // instead of like a phone call, which can come out of the earpiece or stay silent.
