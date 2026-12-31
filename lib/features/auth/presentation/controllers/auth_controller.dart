@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import 'package:http/http.dart' as http;
 import '../../../../core/config/api_config.dart';
 import '../../../../core/network/tivoo_http_client.dart';
@@ -549,6 +550,8 @@ class AuthController extends StateNotifier<AuthState> {
     await _clearLocalSession();
     // Stop this account's phone alerts on this phone.
     unawaited(PushNotifications.unregister(aToken));
+    // Next Google sign-in shows the account picker again instead of reusing this account.
+    if (_googleInit != null) unawaited(GoogleSignIn.instance.signOut().catchError((_) {}));
 
     if (rToken != null && rToken.isNotEmpty) {
       try {
@@ -643,6 +646,62 @@ class AuthController extends StateNotifier<AuthState> {
         isLoading: false,
         errorMessage: _formatNetworkError(e),
       );
+      return false;
+    }
+  }
+
+  static Future<void>? _googleInit;
+
+  /// Sign in with Google: the phone's account picker gives a signed proof (ID token) that
+  /// the server checks with Google before signing in. Returns false without an error
+  /// message when the user closes the picker.
+  Future<bool> signInWithGoogle() async {
+    state = state.copyWith(isLoading: true, errorMessage: null);
+    final String? idToken;
+    try {
+      final google = GoogleSignIn.instance;
+      await (_googleInit ??= google.initialize(serverClientId: ApiConfig.googleWebClientId));
+      final account = await google.authenticate();
+      idToken = account.authentication.idToken;
+    } on GoogleSignInException catch (e) {
+      final cancelled = e.code == GoogleSignInExceptionCode.canceled ||
+          e.code == GoogleSignInExceptionCode.interrupted;
+      state = state.copyWith(
+        isLoading: false,
+        errorMessage: cancelled ? null : "Couldn't open Google sign-in. Please try again.",
+      );
+      return false;
+    } catch (_) {
+      state = state.copyWith(
+        isLoading: false,
+        errorMessage: "Couldn't open Google sign-in. Please try again.",
+      );
+      return false;
+    }
+    if (idToken == null || idToken.isEmpty) {
+      state = state.copyWith(isLoading: false, errorMessage: 'Google sign-in failed. Please try again.');
+      return false;
+    }
+    try {
+      final res = await _httpClient
+          .post(
+            Uri.parse('${ApiConfig.baseUrl}/api/auth/google'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'idToken': idToken, 'deviceInfo': 'flutter-app'}),
+          )
+          .timeout(_requestTimeout);
+      final data = _decodeJsonMap(res.body);
+      if (res.statusCode == 200 && data != null) {
+        await _applyAuthSession(data);
+        return true;
+      }
+      state = state.copyWith(
+        isLoading: false,
+        errorMessage: _extractErrorMessage(res, 'Google sign-in failed. Please try again.'),
+      );
+      return false;
+    } catch (e) {
+      state = state.copyWith(isLoading: false, errorMessage: _formatNetworkError(e));
       return false;
     }
   }

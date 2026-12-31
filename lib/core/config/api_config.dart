@@ -10,6 +10,12 @@ class ApiConfig {
   /// Production backend and database on the Hostinger VPS, over HTTPS (wss:// for sockets).
   static const String vpsUrl = 'https://api.tivoo.in';
 
+  /// Sign in with Google: the Web client ID (google-services.json, client_type 3). Google
+  /// puts it in the sign-in proof so the server knows the proof was made for Tivoo.
+  /// Public, not a secret; the server's GOOGLE_WEB_CLIENT_ID must match it.
+  static const String googleWebClientId =
+      '215021358568-r56oesll8hbssa2457vjo3d34lf74qm0.apps.googleusercontent.com';
+
   /// Old plain-HTTP addresses of the same server. Links that still use them are moved to HTTPS.
   static const List<String> _legacyHttpBases = ['http://72.62.66.99', 'http://api.tivoo.in'];
 

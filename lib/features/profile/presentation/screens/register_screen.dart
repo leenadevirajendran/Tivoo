@@ -162,14 +162,21 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen>
     }
   }
 
-  void _onGoogleSignUp() {
+  /// Google makes the account (or signs into the one with that email) in one step.
+  Future<void> _onGoogleSignUp() async {
+    final ok = await ref.read(authControllerProvider.notifier).signInWithGoogle();
+    if (!mounted) return;
+    if (ok) {
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute(builder: (_) => const MainNavigationScreen()),
+        (_) => false,
+      );
+      return;
+    }
+    final error = ref.read(authControllerProvider).errorMessage;
+    if (error == null) return; // closed the account picker
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text(
-          'Google sign-up is coming soon. Please create an account with your email above.',
-        ),
-        duration: Duration(seconds: 3),
-      ),
+      SnackBar(content: Text(error), backgroundColor: Colors.redAccent),
     );
   }
 

@@ -130,6 +130,22 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       );
   }
 
+  Future<void> _onGoogleTap() async {
+    final ok = await ref.read(authControllerProvider.notifier).signInWithGoogle();
+    if (!mounted) return;
+    if (ok) {
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute(builder: (context) => const MainNavigationScreen()),
+      );
+      return;
+    }
+    final error = ref.read(authControllerProvider).errorMessage;
+    if (error == null) return; // closed the account picker
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(error), backgroundColor: Colors.redAccent),
+    );
+  }
+
   void _onSocialLoginTap(String provider) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -526,7 +542,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
                       // Social Logins: Google, Apple, Facebook
                       SocialLoginButtons(
-                        onGoogleTap: () => _onSocialLoginTap('Google'),
+                        onGoogleTap: _onGoogleTap,
                         onAppleTap: () => _onSocialLoginTap('Apple'),
                         onFacebookTap: () => _onSocialLoginTap('Facebook'),
                       ),

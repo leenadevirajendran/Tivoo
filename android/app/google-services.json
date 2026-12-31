@@ -12,7 +12,20 @@
           "package_name": "in.tivoo.app"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "215021358568-4ss08d6v3ok6njg25litl0jrmaq5aih0.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "in.tivoo.app",
+            "certificate_hash": "9e429a2cec3f9218e83a303f5a1c6eb0180281d2"
+          }
+        },
+        {
+          "client_id": "215021358568-r56oesll8hbssa2457vjo3d34lf74qm0.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyCAhPS_QtN8EBzmdRmaNp4mJvRa7b-n5GY"
@@ -20,7 +33,12 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "215021358568-r56oesll8hbssa2457vjo3d34lf74qm0.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
         }
       }
     }
