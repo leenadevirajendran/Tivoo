@@ -9,6 +9,7 @@ import 'package:livekit_client/livekit_client.dart' as lk;
 import 'package:visibility_detector/visibility_detector.dart';
 import 'core/services/device_profile.dart';
 import 'core/network/media_auth.dart';
+import 'core/services/push_notifications.dart';
 import 'core/services/session_storage.dart';
 import 'core/services/page_route_tracker.dart';
 import 'core/theme/app_theme.dart';
@@ -55,6 +56,9 @@ Future<void> main() async {
       systemNavigationBarIconBrightness: Brightness.light,
     ),
   );
+
+  // Phone alerts. Stays off where Firebase isn't set up yet (iOS for now).
+  await PushNotifications.init();
 
   // tivoo.in links (share links) that open the app, now or while it runs.
   DeepLinks.start();

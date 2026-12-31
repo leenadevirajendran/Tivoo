@@ -352,29 +352,23 @@ class ActivityController extends StateNotifier<ActivityState> {
     } catch (_) {}
   }
 
-  Future<void> registerDeviceToken(
-    String fcmToken, {
-    String platform = 'android',
-  }) async {
-    try {
-      final token = await _resolveToken();
-      if (token == null || token.isEmpty) return;
-      final url = Uri.parse('${ApiConfig.baseUrl}/api/notifications/devices');
-      await _httpClient
-          .post(
-            url,
-            headers: {
-              'Content-Type': 'application/json',
-              'Authorization': 'Bearer $token',
-            },
-            body: jsonEncode({
-              'fcmToken': fcmToken,
-              'platform': platform,
-            }),
-          )
-          .timeout(const Duration(seconds: 10));
-    } catch (_) {}
-  }
+  /// A tapped phone alert as a list row, so it opens the same screen as in Notifications.
+  /// The alert's data holds the same fields as a notification's `data`, plus
+  /// `notificationId` and `actorId`.
+  ActivityItemModel itemFromPush(
+    Map<String, dynamic> data, {
+    String title = '',
+    String body = '',
+  }) =>
+      _parseItem({
+        'id': data['notificationId']?.toString() ?? '',
+        'notificationType': data['type']?.toString() ?? '',
+        'actorId': data['actorId']?.toString(),
+        'title': title,
+        'body': body,
+        'data': data,
+        'isRead': false,
+      });
 
   /// One server notification (`NotificationResponse`) as a list row.
   ActivityItemModel _parseItem(Map<String, dynamic> raw) {
