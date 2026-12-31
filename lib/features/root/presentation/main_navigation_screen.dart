@@ -6,6 +6,7 @@ import 'package:tivoo/features/root/presentation/push_notification_listener.dart
 import 'package:tivoo/features/root/presentation/share_link_listener.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../../core/services/push_notifications.dart';
 import '../../../../core/services/reel_video_manager.dart';
 import '../../../../core/widgets/luxury_atmosphere_background.dart';
 import '../../../../core/widgets/tivoo_toast.dart';
@@ -20,6 +21,18 @@ import '../../home/presentation/widgets/floating_bottom_nav_bar.dart';
 import '../../profile/presentation/controllers/follow_requests_controller.dart';
 import '../../profile/presentation/screens/profile_screen.dart';
 
+bool _appOnScreen() =>
+    WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+
+/// The in-app banner's title. List titles like "liked your post" sit beside the name in
+/// Notifications; alone in a banner they get the name in front, like the phone alert.
+String bannerTitle(ActivityItemModel item) {
+  final title = item.title.trim();
+  if (title.isEmpty) return item.userName;
+  final startsLower = title[0] != title[0].toUpperCase();
+  return startsLower && item.userName.isNotEmpty ? '${item.userName} $title' : title;
+}
+
 class MainNavigationScreen extends ConsumerWidget {
   const MainNavigationScreen({super.key});
 
@@ -33,7 +46,9 @@ class MainNavigationScreen extends ConsumerWidget {
       final item = ref.read(activityControllerProvider).live;
       if (item == null || item.rawType == 'dm_received') return;
       if (ref.read(bottomNavIndexProvider) == 2) return;
-      final title = item.title.isNotEmpty ? item.title : item.userName;
+      // Arrived while Tivoo was in the background: the phone alert already showed it.
+      if (!_appOnScreen() || PushNotifications.wasOpened(item.id)) return;
+      final title = bannerTitle(item);
       final body = item.subtitle?.trim() ?? '';
       TivooToast.show(
         context,
@@ -47,7 +62,7 @@ class MainNavigationScreen extends ConsumerWidget {
     // Tapping opens that chat (or the inbox when several people wrote).
     ref.listen<int>(messagesControllerProvider.select((s) => s.incomingId), (_, _) {
       final alert = ref.read(messagesControllerProvider).incoming;
-      if (alert == null) return;
+      if (alert == null || !_appOnScreen()) return;
       TivooToast.show(
         context,
         title: alert.title,

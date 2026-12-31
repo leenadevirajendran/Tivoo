@@ -45,6 +45,7 @@ class _PushNotificationListenerState extends ConsumerState<PushNotificationListe
   Future<void> _open(RemoteMessage message) async {
     if (!mounted) return;
     final data = message.data;
+    PushNotifications.markOpened(data['notificationId']?.toString() ?? '');
     if (data['type'] == 'dm_received') {
       final senderId = data['senderId']?.toString() ?? '';
       final username = data['senderUsername']?.toString() ?? '';

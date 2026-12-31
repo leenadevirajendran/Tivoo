@@ -28,6 +28,14 @@ class PushNotifications {
 
   static bool _ready = false;
   static StreamSubscription<String>? _refreshSub;
+  static final Set<String> _opened = {};
+
+  /// A tapped alert's notification id, so the in-app banner doesn't announce it again.
+  static void markOpened(String notificationId) {
+    if (notificationId.isNotEmpty) _opened.add(notificationId);
+  }
+
+  static bool wasOpened(String notificationId) => _opened.contains(notificationId);
 
   /// Whether Firebase started. It doesn't on platforms without a Firebase config file
   /// yet (iOS until GoogleService-Info.plist is added); push then simply stays off.
