@@ -87,6 +87,7 @@ flutter:
 
   assets:
     - assets/
+    - assets/branding/
     - assets/sounds/
     - assets/sounds/gift/
     - assets/gifts/

@@ -18,7 +18,7 @@ class LiveKeepAlive {
 
   /// Call when the live starts (while the app is on screen: Android only allows a
   /// camera service to start from the foreground).
-  static Future<void> start({String title = "You're live on TiVOO", String text = 'Tap to return to your live'}) async {
+  static Future<void> start({String title = "You're live on Tivoo", String text = 'Tap to return to your live'}) async {
     if (kIsWeb || !Platform.isAndroid || _running) return;
     try {
       if (!_initialized) {

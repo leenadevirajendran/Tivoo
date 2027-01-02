@@ -21,10 +21,18 @@
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
 
     <application
-        android:label="TiVOO"
+        android:label="Tivoo"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:networkSecurityConfig="@xml/network_security_config">
+        <!-- Push notifications: white crown in the status bar, tinted violet in the shade. -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_stat_tivoo" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_color"
+            android:resource="@color/notification_accent" />
         <!-- Live keep-alive (flutter_foreground_task). Do not rename. -->
         <service
             android:name="com.pravera.flutter_foreground_task.service.ForegroundService"

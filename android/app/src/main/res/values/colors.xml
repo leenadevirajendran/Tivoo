@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Splash background: the dark violet at the edge of the Tivoo logo (branding/splash_colour.txt). -->
+    <color name="splash_background">#16003C</color>
+    <!-- Tint of the push icon in the notification shade. -->
+    <color name="notification_accent">#B04DFF</color>
+</resources>
