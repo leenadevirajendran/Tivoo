@@ -287,7 +287,7 @@ class StarBalanceHeroIcon extends StatelessWidget {
       child: ClipRRect(
         borderRadius: BorderRadius.circular(12),
         child: Image.asset(
-          'assets/wallet/gstar.png',
+          'assets/wallet/gstar.webp',
           width: size,
           height: size,
           fit: BoxFit.contain,
@@ -320,7 +320,7 @@ class TCoinBalanceHeroIcon extends StatelessWidget {
       child: ClipRRect(
         borderRadius: BorderRadius.circular(12),
         child: Image.asset(
-          'assets/wallet/tcoin.png',
+          'assets/wallet/tcoin.webp',
           width: size,
           height: size,
           fit: BoxFit.contain,
@@ -363,7 +363,7 @@ class WalletTreasureChestWidget extends StatelessWidget {
       child: ClipRRect(
         borderRadius: BorderRadius.circular(10),
         child: Image.asset(
-          'assets/wallet/treasure.png',
+          'assets/wallet/treasure.webp',
           width: width,
           height: height,
           fit: BoxFit.contain,
@@ -410,7 +410,7 @@ class GoldExchangeArrowsIcon extends StatelessWidget {
       child: ClipRRect(
         borderRadius: BorderRadius.circular(8),
         child: Image.asset(
-          'assets/wallet/startocoin.png',
+          'assets/wallet/startocoin.webp',
           width: w,
           height: h,
           fit: BoxFit.contain,
@@ -453,7 +453,7 @@ class CoinsExchangeBlueArrowIcon extends StatelessWidget {
       child: ClipRRect(
         borderRadius: BorderRadius.circular(8),
         child: Image.asset(
-          'assets/wallet/cointostar.png',
+          'assets/wallet/cointostar.webp',
           width: w,
           height: h,
           fit: BoxFit.contain,
@@ -496,7 +496,7 @@ class BankTempleCyanIcon extends StatelessWidget {
       child: ClipRRect(
         borderRadius: BorderRadius.circular(8),
         child: Image.asset(
-          'assets/wallet/withdraw.png',
+          'assets/wallet/withdraw.webp',
           width: w,
           height: h,
           fit: BoxFit.contain,

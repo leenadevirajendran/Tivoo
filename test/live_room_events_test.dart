@@ -104,7 +104,7 @@ void main() {
         'giftCode': 'gift_rose',
         'giftName': 'Rose',
         'icon': '🌹',
-        'animationUrl': 'assets/gift_rose.png',
+        'animationUrl': 'assets/gift_rose.webp',
         'senderId': 'u-2',
         'senderName': 'Rohan Verma',
         'senderUsername': 'rohan_v',

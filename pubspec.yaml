@@ -97,7 +97,6 @@ flutter:
     - assets/stars/
     - assets/wallet/
     - assets/drafts/
-    - assets/pk/
     - assets/new gift/
 
   fonts:

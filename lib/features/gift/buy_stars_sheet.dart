@@ -23,15 +23,15 @@ class StarPack {
     StarPack(stars: 500, price: '₹100', image: 'assets/stars/pack_500.png'),
     StarPack(stars: 1000, price: '₹200', image: 'assets/stars/pack_1000.png', isPopular: true),
     StarPack(stars: 2000, price: '₹400', image: 'assets/stars/pack_1000.png'),
-    StarPack(stars: 3000, price: '₹600', image: 'assets/stars/coinpouch.png'),
-    StarPack(stars: 4000, price: '₹800', image: 'assets/stars/coinpouch.png'),
-    StarPack(stars: 5000, price: '₹1,000', image: 'assets/stars/chest_of_golden_stars.png'),
+    StarPack(stars: 3000, price: '₹600', image: 'assets/stars/coinpouch.webp'),
+    StarPack(stars: 4000, price: '₹800', image: 'assets/stars/coinpouch.webp'),
+    StarPack(stars: 5000, price: '₹1,000', image: 'assets/stars/chest_of_golden_stars.webp'),
   ];
 
   static const StarPack grandPack = StarPack(
     stars: 10000,
     price: '₹2,000',
-    image: 'assets/stars/treasure_chest.png',
+    image: 'assets/stars/treasure_chest.webp',
   );
 }
 
@@ -610,7 +610,7 @@ class _BuyStarsScreenState extends ConsumerState<BuyStarsScreen> {
                       Padding(
                         padding: EdgeInsets.only(top: topPadding * 0.4),
                         child: Image.asset(
-                          'assets/stars/stars_hero_banner.png',
+                          'assets/stars/stars_hero_banner.webp',
                           fit: BoxFit.contain,
                           alignment: Alignment.center,
                           errorBuilder: (context, error, stackTrace) => Center(

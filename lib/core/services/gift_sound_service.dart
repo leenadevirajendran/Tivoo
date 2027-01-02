@@ -33,62 +33,62 @@ class GiftSoundService {
   static String soundFor(String category) {
     switch (category.toLowerCase()) {
       case 'fox':
-        return 'sounds/gift/sound_fox.wav';
+        return 'sounds/gift/sound_fox.m4a';
       case 'dragon':
-        return 'sounds/gift/sound_dragon.wav';
+        return 'sounds/gift/sound_dragon.m4a';
       case 'bunny':
-        return 'sounds/gift/sound_bunny.wav';
+        return 'sounds/gift/sound_bunny.m4a';
       case 'target':
-        return 'sounds/gift/sound_target.wav';
+        return 'sounds/gift/sound_target.m4a';
       case 'lion':
-        return 'sounds/gift/sound_lion.wav';
+        return 'sounds/gift/sound_lion.m4a';
       case 'horse':
-        return 'sounds/gift/sound_horse.wav';
+        return 'sounds/gift/sound_horse.m4a';
       case 'car':
-        return 'sounds/gift/sound_car.wav';
+        return 'sounds/gift/sound_car.m4a';
       case 'rocket':
-        return 'sounds/gift/sound_rocket.wav';
+        return 'sounds/gift/sound_rocket.m4a';
       case 'yacht':
-        return 'sounds/gift/sound_yacht.wav';
+        return 'sounds/gift/sound_yacht.m4a';
       case 'whale':
       case 'dolphin':
-        return 'sounds/gift/sound_ocean_dolphin.wav';
+        return 'sounds/gift/sound_ocean_dolphin.m4a';
       case 'wings':
-        return 'sounds/gift/sound_diamond_wings.wav';
+        return 'sounds/gift/sound_diamond_wings.m4a';
       case 'angel_vehicle':
-        return 'sounds/gift/sound_angel_vehicle.wav';
+        return 'sounds/gift/sound_angel_vehicle.m4a';
       case 'crown':
-        return 'sounds/gift/sound_crown.wav';
+        return 'sounds/gift/sound_crown.m4a';
       case 'throne':
-        return 'sounds/gift/sound_throne.wav';
+        return 'sounds/gift/sound_throne.m4a';
       case 'castle':
-        return 'sounds/gift/sound_love_castle.wav';
+        return 'sounds/gift/sound_love_castle.m4a';
       case 'roses':
-        return 'sounds/gift/sound_roses.wav';
+        return 'sounds/gift/sound_roses.m4a';
       case 'diamond':
       case 'meteor':
       case 'shower':
-        return 'sounds/sound_diamond.wav';
+        return 'sounds/sound_diamond.m4a';
       case 'rose':
       case 'flowers':
       case 'flower':
       case 'chariot':
-        return 'sounds/sound_rose.wav';
+        return 'sounds/sound_rose.m4a';
       case 'world_tour':
       case 'tour':
-        return 'sounds/sound_castle.wav';
+        return 'sounds/sound_castle.m4a';
       case 'love':
       case 'tiki':
-        return 'sounds/sound_love.wav';
+        return 'sounds/sound_love.m4a';
       case 'kitty':
       case 'teddy':
       case 'cat':
       case 'panda':
-        return 'sounds/sound_kitty.wav';
+        return 'sounds/sound_kitty.m4a';
       case 'cake':
-        return 'sounds/sound_cake.wav';
+        return 'sounds/sound_cake.m4a';
       default:
-        return 'sounds/sound_generic.wav';
+        return 'sounds/sound_generic.m4a';
     }
   }
 
